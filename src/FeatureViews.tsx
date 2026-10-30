@@ -141,8 +141,9 @@ function CalendarView({ properties, selectedProperty, onError }: { properties: P
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [year, setYear] = useState(new Date().getFullYear());
-  const [data, setData] = useState<{ bookings: Booking[]; occupied_nights: number; days_in_month: number; occupancy_rate: number } | null>(null);
-  useEffect(() => { if (!propertyId) { setData(null); return; } api<typeof data>(`/calendar?property_id=${propertyId}&year=${year}&month=${month}`).then(setData).catch((error: unknown) => onError(errorText(error))); }, [month, onError, propertyId, year]);
+  const [data, setData] = useState<{ bookings: Booking[]; blocks: Array<{ id: number; start_date: string; end_date: string; description: string }>; occupied_nights: number; days_in_month: number; occupancy_rate: number } | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => { if (!propertyId) { setData(null); return; } api<typeof data>(`/calendar?property_id=${propertyId}&year=${year}&month=${month}`).then(setData).catch((error: unknown) => onError(errorText(error))); }, [month, onError, propertyId, refresh, year]);
   const firstDay = new Date(year, month - 1, 1);
   const cells = useMemo(() => {
     const offset = (firstDay.getDay() + 6) % 7;
@@ -153,12 +154,26 @@ function CalendarView({ properties, selectedProperty, onError }: { properties: P
     const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     return booking.arrival <= date && booking.departure > date;
   });
+  const blockAt = (day: number) => data?.blocks.find((block) => {
+    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return block.start_date <= date && block.end_date > date;
+  });
+  const saveBlock = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    try {
+      await api('/calendar/blocks', 'POST', { property_id: Number(propertyId), start_date: form.get('start_date'), end_date: form.get('end_date'), description: form.get('description') });
+      formElement.reset();
+      setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+  };
   const occupiedNights = data?.occupied_nights ?? 0;
   const avgNightlyRate = occupiedNights ? data!.bookings.reduce((sum, booking) => sum + Number(booking.payout || booking.amount), 0) / occupiedNights : 0;
   return <section className="feature-stack">
     <FeatureHeading eyebrow="BELEGUNG" title="Belegungskalender" description="Anreise und Abreise aus importierten Reservierungen auf einen Blick." />
     <article className="panel feature-card"><div className="calendar-toolbar"><label>Ferienwohnung<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="calendar-month"><button className="icon-button" aria-label="Vorheriger Monat" onClick={() => changeMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(firstDay)}</strong><button className="icon-button" aria-label="Nächster Monat" onClick={() => changeMonth(1)}>›</button></div></div>
-      {propertyId ? <><div className="calendar-kpis"><span><small>Belegte Nächte</small><strong>{occupiedNights} / {data?.days_in_month ?? 0}</strong></span><span><small>Auslastung</small><strong>{(data?.occupancy_rate ?? 0).toLocaleString('de-DE')} %</strong></span><span><small>Ø Erlös pro belegter Nacht</small><strong>{euro(avgNightlyRate)}</strong></span></div><div className="calendar-grid">{['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => { const booking = day ? bookingAt(day) : undefined; return <div key={`${day ?? 'blank'}-${index}`} className={`calendar-day${booking ? ' occupied' : ''}`} title={booking ? `${booking.guest_name || booking.booking_number} · ${booking.platform}` : 'Frei'}><span>{day}</span>{booking && day && booking.arrival === `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` && <small>{booking.guest_name || booking.platform}</small>}</div>; })}</div><div className="calendar-legend"><span><i className="legend-dot income-dot" /> Gebucht</span><span><i className="calendar-free-dot" /> Frei</span></div></> : <EmptyFeature text="Bitte wähle eine Ferienwohnung für den Kalender." />}
+      {propertyId ? <><div className="calendar-kpis"><span><small>Belegte Nächte</small><strong>{occupiedNights} / {data?.days_in_month ?? 0}</strong></span><span><small>Auslastung</small><strong>{(data?.occupancy_rate ?? 0).toLocaleString('de-DE')} %</strong></span><span><small>Ø Erlös pro belegter Nacht</small><strong>{euro(avgNightlyRate)}</strong></span></div><div className="calendar-grid">{['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => { const booking = day ? bookingAt(day) : undefined; const block = day ? blockAt(day) : undefined; return <div key={`${day ?? 'blank'}-${index}`} className={`calendar-day${booking ? ' occupied' : block ? ' blocked' : ''}`} title={booking ? `${booking.guest_name || booking.booking_number} · ${booking.platform}` : block ? `Blockiert · ${block.description || 'Eigene Sperrung'}` : 'Frei'}><span>{day}</span>{booking && day && booking.arrival === `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` && <small>{booking.guest_name || booking.platform}</small>}{block && day && block.start_date === `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` && <small>{block.description || 'Blockiert'}</small>}</div>; })}</div><div className="calendar-legend"><span><i className="legend-dot income-dot" /> Gebucht</span><span><i className="calendar-blocked-dot" /> Blockiert</span><span><i className="calendar-free-dot" /> Frei</span></div><form className="calendar-block-form" onSubmit={saveBlock}><label>Von<input name="start_date" type="date" required /></label><label>Bis (exklusiv)<input name="end_date" type="date" required /></label><label>Grund<input name="description" maxLength={255} placeholder="z. B. Eigennutzung" /></label><button className="button button-light">Zeitraum sperren</button></form></> : <EmptyFeature text="Bitte wähle eine Ferienwohnung für den Kalender." />}
     </article>
   </section>;
 }

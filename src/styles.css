@@ -243,10 +243,15 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .calendar-weekday { padding: 9px 5px; color: #89958d; font-size: 9px; text-align: center; }
 .calendar-day { min-height: 66px; padding: 7px; color: #69766e; font-size: 10px; }
 .calendar-day.occupied { background: #edf4ee; color: #315d49; }
+.calendar-day.blocked { background: #f5eee5; color: #8a6040; }
 .calendar-day small { display: block; overflow: hidden; margin-top: 6px; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .calendar-legend { display: flex; gap: 16px; padding-top: 12px; color: #87938b; font-size: 9px; }
 .calendar-legend span { display: flex; align-items: center; gap: 6px; }
 .calendar-free-dot { width: 7px; height: 7px; border: 1px solid #b9c3bc; border-radius: 50%; }
+.calendar-blocked-dot { width: 7px; height: 7px; border-radius: 50%; background: #b98a63; }
+.calendar-block-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-top: 20px; }
+.calendar-block-form label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
+.calendar-block-form input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
 .document-upload-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .document-upload-form > button { height: 39px; }
 .document-list { margin-top: 8px; }
@@ -316,6 +321,7 @@ input::placeholder { color: #aeb7b0; }
 .dark .chart-style-switch, .dark .chart-controls select, .dark .chart-controls input, .dark .tax-toolbar select { background: #1e2823; color: var(--ink); border-color: var(--line); }
 .dark .chart-style-switch button.selected { background: #405047; color: #e7ece8; }
 .dark .calendar-day.occupied { background: #304337; color: #c6dfcc; }
+.dark .calendar-day.blocked { background: #49392c; color: #e4c2a4; }
 .dark .document-icon { background: #304337; color: #bedac4; }
 
 @media (max-width: 1050px) {
@@ -367,6 +373,7 @@ input::placeholder { color: #aeb7b0; }
   .calendar-kpis { gap: 8px; }
   .calendar-kpis strong { font-size: 11px; }
   .calendar-day { min-height: 52px; padding: 5px 3px; font-size: 9px; }
+  .calendar-block-form { grid-template-columns: 1fr 1fr; }
   .document-upload-form { grid-template-columns: 1fr; }
   .document-row { gap: 7px; }
   .document-row .text-button { padding: 4px; font-size: 8px; white-space: nowrap; }

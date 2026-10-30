@@ -114,8 +114,29 @@ post_json /api/bookings/import "{\"bookings\":[$booking]}" >"$temp_dir/import.js
 grep -q '"inserted":1' "$temp_dir/import.json"
 post_json /api/bookings/import "{\"bookings\":[$booking]}" >"$temp_dir/duplicate.json"
 grep -q '"duplicates":1' "$temp_dir/duplicate.json"
+post_json /api/calendar/blocks "{\"property_id\":$property_id,\"start_date\":\"2026-11-10\",\"end_date\":\"2026-11-12\",\"description\":\"Eigennutzung\"}" >"$temp_dir/block.json"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/calendar?property_id=$property_id&year=2026&month=11" >"$temp_dir/calendar.json"
 grep -q '"occupied_nights":3' "$temp_dir/calendar.json"
+grep -q '"description":"Eigennutzung"' "$temp_dir/calendar.json"
+blocked_booking='{"property_id":%s,"booking_number":"BLOCKED-DEMO","arrival":"2026-11-10","departure":"2026-11-11","amount":100,"fees":0,"payout":100}'
+printf -v blocked_booking "$blocked_booking" "$property_id"
+blocked_booking_status="$(curl --silent --output "$temp_dir/blocked-booking.json" --write-out '%{http_code}' \
+  --cookie "$temp_dir/cookies" --cookie-jar "$temp_dir/cookies" \
+  --header "X-CSRF-Token: $csrf" --header 'Content-Type: application/json' \
+  --data "{\"bookings\":[$blocked_booking]}" "$base_url/api/bookings/import")"
+if [[ "$blocked_booking_status" != 422 ]]; then
+  echo "Ein Buchungsimport konnte eine gesperrte Zeit belegen." >&2
+  exit 1
+fi
+block_conflict_status="$(curl --silent --output "$temp_dir/block-conflict.json" --write-out '%{http_code}' \
+  --cookie "$temp_dir/cookies" --cookie-jar "$temp_dir/cookies" \
+  --header "X-CSRF-Token: $csrf" --header 'Content-Type: application/json' \
+  --data "{\"property_id\":$property_id,\"start_date\":\"2026-11-04\",\"end_date\":\"2026-11-06\",\"description\":\"Konflikt\"}" \
+  "$base_url/api/calendar/blocks")"
+if [[ "$block_conflict_status" != 409 ]]; then
+  echo "Eine Kalendersperrung konnte eine Buchung überschneiden." >&2
+  exit 1
+fi
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/analytics?from=2026-11-01&to=2026-11-30&group=week" >"$temp_dir/analytics.json"
 grep -q '"group":"week"' "$temp_dir/analytics.json"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/forecast?method=seasonal" >"$temp_dir/forecast.json"

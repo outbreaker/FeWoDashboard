@@ -362,7 +362,7 @@ try {
             || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 500) {
             respond(['error' => 'Bitte prüfen Sie Datum, Betrag und Kategorie.'], 422);
         }
-        $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?');
+        $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
         $owner->execute([$propertyId, $userId]);
         if (!$owner->fetch()) {
             respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
@@ -519,6 +519,11 @@ try {
                     $duplicates++;
                     continue;
                 }
+                $block = $db->prepare('SELECT id FROM calendar_blocks WHERE user_id = ? AND property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
+                $block->execute([$userId, $propertyId, $departure, $arrival]);
+                if ($block->fetchColumn()) {
+                    throw new InvalidArgumentException('Eine Buchung im Import überschneidet sich mit einer Kalendersperrung.');
+                }
                 $insert = $db->prepare('INSERT INTO bookings (user_id, property_id, booking_number, guest_name, platform, arrival, departure, amount, fees, payout) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
                 $insert->execute([$userId, $propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout]);
                 $inserted++;
@@ -551,6 +556,9 @@ try {
         $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout FROM bookings WHERE user_id = ? AND property_id = ? AND arrival < ? AND departure > ? ORDER BY arrival');
         $statement->execute([$userId, $propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
         $bookings = $statement->fetchAll();
+        $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description FROM calendar_blocks WHERE user_id = ? AND property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
+        $blocksQuery->execute([$userId, $propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
+        $blocks = $blocksQuery->fetchAll();
         $nights = 0;
         foreach ($bookings as $booking) {
             $start = max($first->getTimestamp(), (new DateTimeImmutable((string)$booking['arrival']))->getTimestamp());
@@ -559,10 +567,51 @@ try {
         }
         respond([
             'bookings' => $bookings,
+            'blocks' => $blocks,
             'occupied_nights' => $nights,
             'days_in_month' => (int)$first->format('t'),
             'occupancy_rate' => round($nights / (int)$first->format('t') * 100, 1),
         ]);
+    }
+
+    if ($path === '/calendar/blocks' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $startDate = $input['start_date'] ?? '';
+        $endDate = $input['end_date'] ?? '';
+        $description = trim((string)($input['description'] ?? ''));
+        if (!$propertyId || !valid_date($startDate) || !valid_date($endDate) || $endDate <= $startDate
+            || (new DateTimeImmutable($startDate))->diff(new DateTimeImmutable($endDate))->days > 366
+            || mb_strlen($description) > 255) {
+            respond(['error' => 'Bitte prüfen Sie Zeitraum und Beschreibung der Sperrung.'], 422);
+        }
+        $db->beginTransaction();
+        try {
+            $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
+            $owner->execute([$propertyId, $userId]);
+            if (!$owner->fetch()) {
+                $db->rollBack();
+                respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
+            }
+            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE user_id = ? AND property_id = ? AND arrival < ? AND departure > ? LIMIT 1');
+            $bookingConflict->execute([$userId, $propertyId, $endDate, $startDate]);
+            $blockConflict = $db->prepare('SELECT id FROM calendar_blocks WHERE user_id = ? AND property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
+            $blockConflict->execute([$userId, $propertyId, $endDate, $startDate]);
+            if ($bookingConflict->fetchColumn() || $blockConflict->fetchColumn()) {
+                $db->rollBack();
+                respond(['error' => 'Der Zeitraum überschneidet sich mit einer Buchung oder bestehenden Sperrung.'], 409);
+            }
+            $insert = $db->prepare('INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, description) VALUES (?, ?, ?, ?, ?)');
+            $insert->execute([$userId, $propertyId, $startDate, $endDate, $description]);
+            $id = (int)$db->lastInsertId();
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+        respond(['id' => $id], 201);
     }
 
     if ($path === '/documents' && $method === 'GET') {
