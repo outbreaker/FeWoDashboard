@@ -192,9 +192,13 @@ try {
         $loans->execute($propertyId === null ? [$userId] : [$userId, $propertyId]);
         $totals['loan_balance'] = $loans->fetchColumn();
 
-        $monthlyQuery = "SELECT DATE_FORMAT(transaction_date, '%Y-%m') AS month, kind, SUM(amount) AS total FROM transactions WHERE user_id = ? AND transaction_date >= DATE_SUB(CURRENT_DATE, INTERVAL 11 MONTH)" . $filter . ' GROUP BY month, kind ORDER BY month';
+        $chartStart = (new DateTimeImmutable('first day of this month'))->modify('-11 months')->format('Y-m-d');
+        $monthExpression = getenv('DB_DRIVER') === 'sqlite'
+            ? "strftime('%Y-%m', transaction_date)"
+            : "DATE_FORMAT(transaction_date, '%Y-%m')";
+        $monthlyQuery = "SELECT {$monthExpression} AS month, kind, SUM(amount) AS total FROM transactions WHERE user_id = ? AND transaction_date >= ?" . $filter . ' GROUP BY month, kind ORDER BY month';
         $monthly = $db->prepare($monthlyQuery);
-        $monthly->execute($propertyId === null ? [$userId] : [$userId, $propertyId]);
+        $monthly->execute($propertyId === null ? [$userId, $chartStart] : [$userId, $chartStart, $propertyId]);
         respond(['totals' => $totals, 'monthly' => $monthly->fetchAll()]);
     }
 

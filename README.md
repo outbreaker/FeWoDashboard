@@ -10,14 +10,25 @@ Responsive Finanzübersicht für Ferienwohnungen. Das Frontend wird als statisch
 
 ## Lokal starten
 
-1. `cp .env.example .env` und die MySQL-Zugangsdaten als Prozessumgebung setzen. PHP lädt `.env` nicht automatisch; Zugangsdaten gehören nicht ins Repository.
-2. Datenbank und Benutzer in MySQL anlegen.
-3. Migrationen ausführen: `php database/migrate.php`
-4. Abhängigkeiten installieren und Frontend bauen: `npm ci && npm run build`
-5. PHP-API starten: `php -S 127.0.0.1:8000 -t public public/api/index.php`
-6. In einem zweiten Terminal `npm run dev` ausführen und die angezeigte Vite-Adresse öffnen.
+Für einen fertigen lokalen Testcontainer genügt:
+
+```sh
+./test.sh
+```
+
+Das Script baut das Docker-Image, startet die Anwendung auf `http://127.0.0.1:8080` und prüft API-Anmeldung sowie Beispieldaten. Der Container bleibt danach laufen; mit `docker stop fewodashboard-local` wird er gestoppt. Das SQLite-Datenbankverzeichnis liegt in einem flüchtigen Docker-tmpfs und benötigt weder MySQL noch persistenten Speicher.
+
+Demo-Anmeldung: `demo@fewodashboard.local` / `DemoPass1234!`. Die Beispieldaten enthalten die Ferienwohnung „Dünenblick“, eine Einnahme und eine Ausgabe. Dieses Konto und Passwort sind ausschließlich für die lokale Demo gedacht.
+
+Für Entwicklung ohne Docker: `cp .env.example .env`, MySQL-Zugangsdaten als Prozessumgebung setzen, die Datenbank anlegen, `php database/migrate.php` ausführen, danach `npm ci && npm run build`; API und Vite-Frontend wie unten starten. PHP lädt `.env` nicht automatisch.
 
 Das Vite-Frontend leitet `/api` während der Entwicklung an den PHP-Server weiter. Für ein Deployment muss der Inhalt von `public/` das Web-Document-Root bilden.
+
+## 1Blu-Deployment
+
+Der `main`-Push startet nach bestandener Validierung einen separaten Job im GitHub-Environment `PROD`. Die Datenbank-Credentials werden aus den Environment-Secrets gelesen und zuerst für die Schema-Migration genutzt. Der Datenbankserver muss daher Verbindungen vom GitHub-Runner erlauben. Anschließend wird die DB-Konfiguration als PHP-Datei erstellt und per FTPS **neben** `FTP_TARGET_DIR` abgelegt – nicht im Website-Document-Root. Die API lädt diese Datei von dort. Daher muss `FTP_TARGET_DIR` exakt auf das Document-Root der Domain zeigen und dessen übergeordnetes Verzeichnis darf nicht öffentlich ausgeliefert werden.
+
+Der Workflow unterstützt `DB_HOST`/`DB_DATABASE` (alternativ `DB_SERVER`/`DB_NAME`) sowie `FTP_TARGET_DIR` (alternativ `FTP_DIR`). Die Datenbankdatei wird nicht in den Website-Ordner synchronisiert; der Upload nutzt FTPS und die temporäre Datei wird anschließend serverseitig umbenannt.
 
 ## Enthaltene Funktionen
 

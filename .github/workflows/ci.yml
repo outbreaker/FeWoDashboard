@@ -21,6 +21,7 @@ jobs:
         run: |
           php -v
           php -m | grep -q pdo_mysql
+          php -m | grep -q pdo_sqlite
           npm test
           find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Install frontend dependencies
@@ -29,15 +30,71 @@ jobs:
         run: npm audit --audit-level=moderate
       - name: Build frontend
         run: npm run build
-      - name: Deploy over FTPS
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_USER: ${{ secrets.FTP_USER }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+
+      - name: Test Docker image and demo account
+        run: ./test.sh
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: PROD
+    permissions:
+      contents: read
+    env:
+      DB_HOST: ${{ secrets.DB_HOST || secrets.DB_SERVER }}
+      DB_DATABASE: ${{ secrets.DB_DATABASE || secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build production frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Prepare private database configuration
+        run: |
+          : "${DB_HOST:?Missing DB_HOST or DB_SERVER secret}"
+          : "${DB_DATABASE:?Missing DB_DATABASE or DB_NAME secret}"
+          : "${DB_USER:?Missing DB_USER secret}"
+          : "${DB_PASSWORD?Missing DB_PASSWORD secret}"
+          : "${FTP_HOST:?Missing FTP_HOST secret}"
+          : "${FTP_USER:?Missing FTP_USER secret}"
+          : "${FTP_PASSWORD?Missing FTP_PASSWORD secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR or FTP_DIR secret}"
+          if [[ "$FTP_TARGET_DIR" == "/" || "$FTP_TARGET_DIR" == "." ]]; then
+            echo "FTP_TARGET_DIR must identify the website document root, not the FTP root." >&2
+            exit 1
+          fi
+          encode_secret() { printf '%s' "$1" | base64 | tr -d '\n'; }
+          cat > "$RUNNER_TEMP/fewodashboard-config.php" <<EOF
+          <?php
+          return [
+              'DB_HOST' => base64_decode('$(encode_secret "$DB_HOST")'),
+              'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
+              'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
+              'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
+          ];
+          EOF
+          chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
+      - name: Apply database migrations
         run: |
           sudo apt-get update
+          sudo apt-get install --yes php-cli php-mysql
+          php database/migrate.php
+      - name: Deploy over FTPS
+        run: |
           sudo apt-get install --yes lftp
+          FTP_CONFIG_DIR="$(dirname "$FTP_TARGET_DIR")"
+          if [[ "$FTP_CONFIG_DIR" == "$FTP_TARGET_DIR" ]]; then FTP_CONFIG_DIR=.; fi
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-            "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mirror --reverse --delete --verbose public \"$FTP_TARGET_DIR\"; bye"
+            "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"

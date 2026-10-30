@@ -1,6 +1,18 @@
 <?php
 declare(strict_types=1);
 
+$configFile = getenv('FEWODASHBOARD_CONFIG') ?: dirname(__DIR__) . '/../fewodashboard-config.php';
+if (is_file($configFile)) {
+    $runtimeConfig = require $configFile;
+    if (is_array($runtimeConfig)) {
+        foreach ($runtimeConfig as $key => $value) {
+            if (is_string($key) && is_string($value) && getenv($key) === false) {
+                putenv($key . '=' . $value);
+            }
+        }
+    }
+}
+
 function respond(array $data, int $status = 200): never
 {
     http_response_code($status);
@@ -15,6 +27,24 @@ function database(): PDO
     static $connection;
     if ($connection instanceof PDO) {
         return $connection;
+    }
+
+    $driver = getenv('DB_DRIVER') ?: 'mysql';
+    if ($driver === 'sqlite') {
+        $database = getenv('DB_DATABASE') ?: '';
+        if ($database === '') {
+            respond(['error' => 'SQLite-Datenbank ist nicht konfiguriert.'], 500);
+        }
+        $connection = new PDO('sqlite:' . $database, null, null, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        $connection->exec('PRAGMA foreign_keys = ON');
+        return $connection;
+    }
+
+    if ($driver !== 'mysql') {
+        respond(['error' => 'Datenbanktreiber wird nicht unterstützt.'], 500);
     }
 
     $host = getenv('DB_HOST') ?: '127.0.0.1';
