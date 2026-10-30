@@ -5,6 +5,7 @@ import FeatureViews from './FeatureViews';
 import AdminPanel from './AdminPanel';
 import { downloadWorkbook } from './xlsx';
 import RecurringExpenses from './RecurringExpenses';
+import logo from './logo.svg';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin';
 
@@ -75,7 +76,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
   return (
     <main className="auth-page">
       <div className="auth-art">
-        <div className="brand"><span className="brand-mark">✳</span><span>SALZ &amp; KIEFER</span></div>
+        <div className="brand"><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER</span></div>
         <div className="auth-art-copy">
           <span className="eyebrow">DEIN ZUHAUSE. DEIN ÜBERBLICK.</span>
           <h1>Deine Ferienwohnungen.<br /><em>Alles im Blick.</em></h1>
@@ -209,9 +210,9 @@ function App() {
     localStorage.setItem('fewo-theme', next ? 'dark' : 'light');
   };
 
-  if (!ready) return <div className="loading-screen"><span className="brand-mark">✳</span></div>;
+  if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
   if (!user) return <AuthScreen onLogin={setUser} resetToken={resetToken} />;
-  if (user.account_status !== 'active') return <main className="account-pending"><span className="brand-mark">✳</span><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
+  if (user.account_status !== 'active') return <main className="account-pending"><img className="brand-logo" src={logo} alt="" /><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
 
   const totals = dashboard?.totals ?? {};
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
@@ -228,7 +229,7 @@ function App() {
   return (
     <div className={`app-shell${darkMode ? ' dark' : ''}`}>
       <aside className="sidebar">
-        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><span className="brand-mark">✳</span><span>SALZ &amp; KIEFER<small>GRAAL-MÜRITZ · OSTSEE</small></span></a>
+        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>GRAAL-MÜRITZ · OSTSEE</small></span></a>
         <div className="workspace-label">DEIN ARBEITSBEREICH</div>
         <nav className="main-nav" aria-label="Hauptnavigation">
           <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>

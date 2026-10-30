@@ -30,7 +30,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .sidebar { width: 254px; flex: 0 0 254px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 27px 17px 18px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font: 600 14px var(--serif); letter-spacing: .4px; text-transform: uppercase; }
 .brand small { display: block; margin-top: 3px; color: #58665b; font: 600 8px Arial, sans-serif; letter-spacing: 1.55px; }
-.brand-mark { width: 34px; height: 34px; display: inline-grid; place-items: center; background: var(--sand); color: var(--green); border: 1px solid #d6ddcf; border-radius: 50%; font: 700 18px var(--serif); }
+.brand-logo { width: 42px; height: 42px; flex: 0 0 auto; border-radius: 50%; }
 .workspace-label, .eyebrow { color: #87958d; font-size: 9px; font-weight: 700; letter-spacing: 1.35px; }
 .workspace-label { margin: 54px 0 13px 10px; }
 .main-nav { display: grid; gap: 5px; }
