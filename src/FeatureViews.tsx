@@ -7,7 +7,24 @@ interface Loan {
   id: number; property_id: number; property_name: string; bank: string; principal: string;
   interest_rate: string; repayment_rate: string; term_months: number; start_date: string; fixed_payment: boolean;
   monthly_payment: number; remaining_balance: number; interest_total: number;
-  schedule: Array<{ date: string; payment: number; interest: number; principal: number; balance: number }>;
+  schedule: Array<{ date: string; payment: number; interest: number; principal: number; extra_payment: number; balance: number }>;
+}
+type LoanScheduleRow = Loan['schedule'][number];
+
+function summarizeLoanSchedule(schedule: LoanScheduleRow[]) {
+  const years = new Map<number, { months: number; payment: number; interest: number; principal: number; extraPayment: number; balance: number }>();
+  for (const month of schedule) {
+    const year = Number(month.date.slice(0, 4));
+    const summary = years.get(year) ?? { months: 0, payment: 0, interest: 0, principal: 0, extraPayment: 0, balance: 0 };
+    summary.months += 1;
+    summary.payment += month.payment;
+    summary.interest += month.interest;
+    summary.principal += month.principal;
+    summary.extraPayment += month.extra_payment;
+    summary.balance = month.balance;
+    years.set(year, summary);
+  }
+  return [...years.entries()].map(([year, summary]) => ({ year, ...summary }));
 }
 interface Booking {
   id: number; property_id: number; property_name: string; booking_number: string; guest_name: string;
@@ -44,6 +61,8 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
   const [addExtra, setAddExtra] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [paymentMode, setPaymentMode] = useState<'repayment' | 'fixed'>('repayment');
+  const [scheduleView, setScheduleView] = useState<'monthly' | 'yearly'>('monthly');
+  const [scheduleYears, setScheduleYears] = useState<Record<number, string>>({});
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     api<{ loans: Loan[] }>(`/loans${propertyParam(selectedProperty)}`).then((data) => setLoans(data.loans)).catch((error: unknown) => onError(errorText(error)));
@@ -79,7 +98,28 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
       <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Ende Plan</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
       <p className="feature-note">{loan.interest_rate} % Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${loan.repayment_rate} % anfängliche Tilgung`} · Start {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}</p>
       {properties.some((property) => property.id === loan.property_id && property.can_edit) && <button className="text-button" onClick={() => setAddExtra(loan.id)}>＋ Sondertilgung erfassen</button>}
-      {expanded === loan.id && <div className="table-scroll feature-table"><table><thead><tr><th>Monat</th><th>Rate</th><th>Zinsen</th><th>Tilgung</th><th>Restschuld</th></tr></thead><tbody>{loan.schedule.slice(0, 120).map((month) => <tr key={month.date}><td>{new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' }).format(new Date(`${month.date}T12:00:00`))}</td><td>{euro(month.payment)}</td><td>{euro(month.interest)}</td><td>{euro(month.principal)}</td><td>{euro(month.balance)}</td></tr>)}</tbody></table>{loan.schedule.length > 120 && <p className="feature-note">Erste 120 Monate von {loan.schedule.length} Monaten angezeigt.</p>}</div>}
+      {expanded === loan.id && (() => {
+        const years = [...new Set(loan.schedule.map((month) => month.date.slice(0, 4)))];
+        const year = scheduleYears[loan.id] ?? (years.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : years[0] ?? '');
+        const monthlyRows = loan.schedule.filter((month) => month.date.startsWith(year));
+        const annualRows = summarizeLoanSchedule(loan.schedule);
+        return <div className="feature-table-wrap">
+          <div className="loan-schedule-controls">
+            <label>Ansicht<select value={scheduleView} onChange={(event) => setScheduleView(event.target.value as typeof scheduleView)}><option value="monthly">Monatsverlauf</option><option value="yearly">Jahresübersicht</option></select></label>
+            {scheduleView === 'monthly' && <label>Jahr<select value={year} onChange={(event) => setScheduleYears((current) => ({ ...current, [loan.id]: event.target.value }))}>{years.map((scheduleYear) => <option key={scheduleYear} value={scheduleYear}>{scheduleYear}</option>)}</select></label>}
+          </div>
+          <div className="table-scroll feature-table"><table>
+            {scheduleView === 'monthly' ? <>
+              <thead><tr><th>Monat</th><th>Rate</th><th>Zinsen</th><th>Reguläre Tilgung</th><th>Sondertilgung</th><th>Restschuld</th></tr></thead>
+              <tbody>{monthlyRows.map((month) => <tr key={month.date}><td>{new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' }).format(new Date(`${month.date}T12:00:00`))}</td><td>{euro(month.payment)}</td><td>{euro(month.interest)}</td><td>{euro(month.principal - month.extra_payment)}</td><td>{euro(month.extra_payment)}</td><td>{euro(month.balance)}</td></tr>)}</tbody>
+            </> : <>
+              <thead><tr><th>Jahr</th><th>Monate</th><th>Raten gesamt</th><th>Zinsen</th><th>Tilgung gesamt</th><th>davon Sondertilgung</th><th>Restschuld Jahresende</th></tr></thead>
+              <tbody>{annualRows.map((summary) => <tr key={summary.year}><td>{summary.year}</td><td>{summary.months}</td><td>{euro(summary.payment)}</td><td>{euro(summary.interest)}</td><td>{euro(summary.principal)}</td><td>{euro(summary.extraPayment)}</td><td>{euro(summary.balance)}</td></tr>)}</tbody>
+            </>}
+          </table></div>
+          <p className="feature-note">Prognose aus Zinssatz und Monatsrate. Erfasste Sondertilgungen sind im Tilgungsplan berücksichtigt.</p>
+        </div>;
+      })()}
     </article>)}
     {showForm && <Modal title="Kredit erfassen" onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={createLoan}><label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Bank<input name="bank" required maxLength={160} /></label><div className="form-row"><label>Kreditbetrag<input name="principal" type="number" min="0.01" step="0.01" required /></label><label>Zinssatz p.a. (%)<input name="interest_rate" type="number" min="0" max="100" step="0.001" required /></label></div><label>Berechnung<select value={paymentMode} onChange={(event) => setPaymentMode(event.target.value as typeof paymentMode)}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>{paymentMode === 'fixed' ? <label>Monatliche Rate<input name="monthly_payment" type="number" min="0.01" step="0.01" required /></label> : <div className="form-row"><label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue="360" required /></label><label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required /></label></div>}<label>Startdatum<input name="start_date" type="date" defaultValue={today()} required /></label><button className="button button-dark full-width">Kredit speichern</button></form></Modal>}
     {addExtra !== null && <Modal title="Sondertilgung erfassen" onClose={() => setAddExtra(null)}><form className="modal-form" onSubmit={saveExtra}><label>Datum<input name="payment_date" type="date" defaultValue={today()} required /></label><label>Betrag<input name="amount" type="number" min="0.01" step="0.01" required /></label><button className="button button-dark full-width">Sondertilgung speichern</button></form></Modal>}

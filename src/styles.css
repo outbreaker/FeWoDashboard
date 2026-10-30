@@ -235,7 +235,11 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .feature-metrics small, .calendar-kpis small { color: #929e96; font-size: 9px; }
 .feature-metrics strong, .calendar-kpis strong { font: 700 14px 'Manrope', sans-serif; }
 .feature-note { margin: 10px 0; color: #89958d; font-size: 9px; line-height: 1.6; }
-.feature-table { max-height: 420px; margin-top: 12px; }
+.feature-table-wrap { margin-top: 12px; }
+.loan-schedule-controls { display: flex; flex-wrap: wrap; gap: 12px; }
+.loan-schedule-controls label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; }
+.loan-schedule-controls select { min-width: 115px; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
+.feature-table { max-height: 420px; margin-top: 10px; }
 .feature-actions { display: flex; gap: 8px; }
 .booking-import { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; }
 .booking-import > label:first-child { width: min(280px, 100%); }
