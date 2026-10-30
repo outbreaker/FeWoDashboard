@@ -75,7 +75,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
   return (
     <main className="auth-page">
       <div className="auth-art">
-        <div className="brand"><span className="brand-mark">s.</span><span>salz &amp; kiefer</span></div>
+        <div className="brand"><span className="brand-mark">✳</span><span>SALZ &amp; KIEFER</span></div>
         <div className="auth-art-copy">
           <span className="eyebrow">DEIN ZUHAUSE. DEIN ÜBERBLICK.</span>
           <h1>Deine Ferienwohnungen.<br /><em>Alles im Blick.</em></h1>
@@ -209,9 +209,9 @@ function App() {
     localStorage.setItem('fewo-theme', next ? 'dark' : 'light');
   };
 
-  if (!ready) return <div className="loading-screen"><span className="brand-mark">s.</span></div>;
+  if (!ready) return <div className="loading-screen"><span className="brand-mark">✳</span></div>;
   if (!user) return <AuthScreen onLogin={setUser} resetToken={resetToken} />;
-  if (user.account_status !== 'active') return <main className="account-pending"><span className="brand-mark">s.</span><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
+  if (user.account_status !== 'active') return <main className="account-pending"><span className="brand-mark">✳</span><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
 
   const totals = dashboard?.totals ?? {};
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
@@ -228,7 +228,7 @@ function App() {
   return (
     <div className={`app-shell${darkMode ? ' dark' : ''}`}>
       <aside className="sidebar">
-        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><span className="brand-mark">s.</span><span>salz &amp; kiefer<small>FERIENWOHNUNGEN</small></span></a>
+        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><span className="brand-mark">✳</span><span>SALZ &amp; KIEFER<small>GRAAL-MÜRITZ · OSTSEE</small></span></a>
         <div className="workspace-label">DEIN ARBEITSBEREICH</div>
         <nav className="main-nav" aria-label="Hauptnavigation">
           <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>
