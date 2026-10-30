@@ -132,7 +132,7 @@ post_json() {
     --data "$2" "$base_url$1"
 }
 
-docker exec "$container" php -r '$db=new PDO("sqlite:/var/lib/fewodashboard/database.sqlite"); $user=(int)$db->query("SELECT id FROM users WHERE email = \"demo@fewodashboard.local\"")->fetchColumn(); $insert=$db->prepare("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, datetime(\"now\", \"+1 hour\"))"); foreach (["smoke-reset-token-1-123456789012345678901234", "smoke-reset-token-2-123456789012345678901234"] as $token) $insert->execute([$user, hash("sha256", $token)]);'
+docker exec --env "TEST_USER_ID=$shared_id" "$container" php -r '$db=new PDO("sqlite:/var/lib/fewodashboard/database.sqlite"); $user=(int)getenv("TEST_USER_ID"); $insert=$db->prepare("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, datetime(\"now\", \"+1 hour\"))"); foreach (["smoke-reset-token-1-123456789012345678901234", "smoke-reset-token-2-123456789012345678901234"] as $token) $insert->execute([$user, hash("sha256", $token)]);'
 post_json /api/password-reset/confirm '{"token":"smoke-reset-token-1-123456789012345678901234","password":"ChangedDemoPass1234!"}' >"$temp_dir/password-reset.json"
 reset_status="$(curl --silent --output "$temp_dir/invalidated-reset.json" --write-out '%{http_code}' \
   --cookie "$temp_dir/cookies" --cookie-jar "$temp_dir/cookies" \
@@ -238,4 +238,4 @@ if [[ "$unauthorized_download_status" != 401 ]]; then
   exit 1
 fi
 
-printf 'Lokaler Test erfolgreich.\nWebseite: %s\nContainer: %s\nDemo-Login: demo@fewodashboard.local / DemoPass1234!\n' "$base_url" "$container"
+printf 'Lokaler Test erfolgreich.\nWebseite: %s\nContainer: %s\nDemo-Login (nur lokal): demo@fewodashboard.local / DemoPass1234!\n' "$base_url" "$container"

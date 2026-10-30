@@ -79,8 +79,8 @@ jobs:
           : "${FTP_USER:?Missing FTP_USER secret}"
           : "${FTP_PASSWORD?Missing FTP_PASSWORD secret}"
           : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR or FTP_DIR secret}"
-          if [[ "$FTP_TARGET_DIR" == "/" || "$FTP_TARGET_DIR" == "." ]]; then
-            echo "FTP_TARGET_DIR must identify the website document root, not the FTP root." >&2
+          if [[ "$FTP_TARGET_DIR" == "." ]]; then
+            echo "FTP_TARGET_DIR must be an absolute path or / for a jailed FTP account." >&2
             exit 1
           fi
           encode_secret() { printf '%s' "$1" | base64 | tr -d '\n'; }
@@ -187,8 +187,8 @@ jobs:
           : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR or FTP_DIR secret}"
           : "${DEV_BASE_URL:?Missing DEV_BASE_URL secret}"
           : "${ADMIN_REGISTRATION_CODE:?Missing ADMIN_REGISTRATION_CODE secret}"
-          if [[ "$FTP_TARGET_DIR" == "/" || "$FTP_TARGET_DIR" == "." ]]; then
-           echo "FTP_TARGET_DIR must identify the DEV website document root, not the FTP root." >&2
+          if [[ "$FTP_TARGET_DIR" == "." ]]; then
+           echo "FTP_TARGET_DIR must be an absolute path or / for a jailed FTP account." >&2
            exit 1
           fi
           APP_URL="${DEV_BASE_URL%/}/pr-${PR_NUMBER}"
