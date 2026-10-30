@@ -1,0 +1,43 @@
+name: CI and deployment
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Validate PHP
+        run: |
+          php -v
+          php -m | grep -q pdo_mysql
+          npm test
+          find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Check dependency advisories
+        run: npm audit --audit-level=moderate
+      - name: Build frontend
+        run: npm run build
+      - name: Deploy over FTPS
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+            "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mirror --reverse --delete --verbose public \"$FTP_TARGET_DIR\"; bye"
