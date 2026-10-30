@@ -3,9 +3,10 @@ import { api, euro } from './api';
 
 type Group = 'day' | 'week' | 'month' | 'quarter' | 'year';
 type ChartStyle = 'bar' | 'line';
-interface Point { period: string; income: number; expense: number }
+interface Point { period: string; income: number; expense: number; recurring_expenses?: number }
+interface AnnualForecast { year: number; income: number; expense: number; profit: number }
 interface AnalyticsResponse { points: Point[] }
-interface ForecastResponse { forecast: Point[] }
+interface ForecastResponse { forecast: Point[]; annual_forecast: AnnualForecast[] }
 
 const today = new Date();
 const dateInput = (date: Date) => date.toISOString().slice(0, 10);
@@ -29,8 +30,10 @@ export default function AnalyticsChart({ propertyId }: { propertyId: string }) {
   const [group, setGroup] = useState<Group>('month');
   const [style, setStyle] = useState<ChartStyle>('bar');
   const [forecastMethod, setForecastMethod] = useState<'none' | 'average' | 'seasonal'>('none');
+  const [forecastYears, setForecastYears] = useState('3');
   const [points, setPoints] = useState<Point[]>([]);
   const [forecast, setForecast] = useState<Point[]>([]);
+  const [annualForecast, setAnnualForecast] = useState<AnnualForecast[]>([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -44,15 +47,15 @@ export default function AnalyticsChart({ propertyId }: { propertyId: string }) {
   }, [from, group, propertyId, to]);
 
   useEffect(() => {
-    if (forecastMethod === 'none') { setForecast([]); return; }
+    if (forecastMethod === 'none') { setForecast([]); setAnnualForecast([]); return; }
     let active = true;
-    const query = new URLSearchParams({ method: forecastMethod });
+    const query = new URLSearchParams({ method: forecastMethod, years: forecastYears });
     if (propertyId !== 'all') query.set('property_id', propertyId);
     api<ForecastResponse>(`/forecast?${query}`)
-      .then((result) => { if (active) setForecast(result.forecast); })
+      .then((result) => { if (active) { setForecast(result.forecast); setAnnualForecast(result.annual_forecast); } })
       .catch((issue: unknown) => { if (active) setError(issue instanceof Error ? issue.message : 'Prognose konnte nicht geladen werden.'); });
     return () => { active = false; };
-  }, [forecastMethod, propertyId]);
+  }, [forecastMethod, forecastYears, propertyId]);
 
   const visiblePoints = useMemo(() => [...points, ...forecast], [forecast, points]);
   const chart = useMemo(() => {
@@ -82,6 +85,7 @@ export default function AnalyticsChart({ propertyId }: { propertyId: string }) {
       <div className="panel-heading"><div><span className="eyebrow">DEINE ENTWICKLUNG</span><h2>Einnahmen &amp; Ausgaben</h2></div>
         <div className="chart-head-actions">
           <label>Prognose<select aria-label="Prognoseverfahren" value={forecastMethod} onChange={(event) => setForecastMethod(event.target.value as typeof forecastMethod)}><option value="none">Keine</option><option value="average">Historischer Durchschnitt</option><option value="seasonal">Saisonbereinigt</option></select></label>
+          {forecastMethod !== 'none' && <label>Jahresvorschau<select aria-label="Jahresvorschau" value={forecastYears} onChange={(event) => setForecastYears(event.target.value)}><option value="1">Nur laufendes Jahr</option><option value="3">Laufendes Jahr + 2</option><option value="5">Laufendes Jahr + 4</option></select></label>}
           <div className="chart-style-switch" role="group" aria-label="Diagrammart">
             <button type="button" className={style === 'bar' ? 'selected' : ''} aria-pressed={style === 'bar'} onClick={() => setStyle('bar')}>Balken</button>
             <button type="button" className={style === 'line' ? 'selected' : ''} aria-pressed={style === 'line'} onClick={() => setStyle('line')}>Linie</button>
@@ -115,6 +119,7 @@ export default function AnalyticsChart({ propertyId }: { propertyId: string }) {
         </div>
       )}
       <div className="chart-legend"><span><i className="legend-dot income-dot" /> Einnahmen</span><span><i className="legend-dot expense-dot" /> Ausgaben</span>{forecast.length > 0 && <span><i className="legend-dot forecast-dot" /> Prognose</span>}</div>
+      {annualForecast.length > 0 && <div className="table-scroll forecast-table"><table><thead><tr><th>Jahr</th><th>Prognose Einnahmen</th><th>Prognose Ausgaben</th><th>Voraussichtlicher Überschuss</th></tr></thead><tbody>{annualForecast.map((year) => <tr key={year.year}><td>{year.year}</td><td>{euro(year.income)}</td><td>{euro(year.expense)}</td><td>{euro(year.profit)}</td></tr>)}</tbody></table><p className="feature-note">Laufendes Jahr: bisherige Buchungen plus Prognose der verbleibenden Monate. Regelmäßige Ausgaben werden berücksichtigt.</p></div>}
     </article>
   );
 }

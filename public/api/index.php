@@ -559,6 +559,57 @@ try {
         respond(['transactions' => $statement->fetchAll()]);
     }
 
+    if ($path === '/recurring-expenses' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $query = "SELECT r.id, r.property_id, p.name AS property_name, r.category, r.amount, r.description, r.interval_months, r.start_date, r.end_date FROM recurring_expenses r JOIN properties p ON p.id = r.property_id WHERE r.active = 1 AND r.property_id IN ({$visiblePropertySql})";
+        $params = [];
+        if ($propertyId !== null) {
+            $query .= ' AND r.property_id = ?';
+            $params[] = $propertyId;
+        }
+        $query .= ' ORDER BY p.name, r.category';
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        respond(['recurring_expenses' => $statement->fetchAll()]);
+    }
+
+    if ($path === '/recurring-expenses' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $category = trim((string)($input['category'] ?? ''));
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $description = trim((string)($input['description'] ?? ''));
+        $interval = filter_var($input['interval_months'] ?? null, FILTER_VALIDATE_INT);
+        $startDate = $input['start_date'] ?? '';
+        $endDate = $input['end_date'] ?? null;
+        if (!$propertyId || $category === '' || mb_strlen($category) > 80 || $amount === false || $amount <= 0
+            || mb_strlen($description) > 500 || !in_array($interval, [1, 3, 6, 12], true)
+            || !valid_date($startDate) || ($endDate !== null && $endDate !== '' && (!valid_date($endDate) || $endDate < $startDate))) {
+            respond(['error' => 'Bitte prüfen Sie Kategorie, Betrag, Intervall und Zeitraum der regelmäßigen Ausgabe.'], 422);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $insert = $db->prepare('INSERT INTO recurring_expenses (user_id, property_id, category, amount, description, interval_months, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert->execute([$userId, $propertyId, $category, $amount, $description, $interval, $startDate, $endDate ?: null]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/recurring-expenses/(\\d+)$#', $path, $recurringMatches) === 1 && $method === 'DELETE') {
+        $recurringId = (int)$recurringMatches[1];
+        $lookup = $db->prepare('SELECT property_id FROM recurring_expenses WHERE id = ? AND active = 1');
+        $lookup->execute([$recurringId]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) {
+            respond(['error' => 'Regelmäßige Ausgabe nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $delete = $db->prepare('UPDATE recurring_expenses SET active = 0 WHERE id = ?');
+        $delete->execute([$recurringId]);
+        respond(['ok' => true]);
+    }
+
     if ($path === '/transactions' && $method === 'POST') {
         $input = request_data();
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
@@ -1053,6 +1104,10 @@ try {
         if (!in_array($forecastMethod, ['average', 'seasonal'], true)) {
             respond(['error' => 'Ungültiges Prognoseverfahren.'], 422);
         }
+        $forecastYears = isset($_GET['years']) ? filter_var($_GET['years'], FILTER_VALIDATE_INT) : 3;
+        if ($forecastYears === false || $forecastYears < 1 || $forecastYears > 5) {
+            respond(['error' => 'Bitte wählen Sie einen Prognosezeitraum zwischen einem und fünf Jahren.'], 422);
+        }
         $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
@@ -1078,6 +1133,24 @@ try {
                 $history[$period][$row['kind']] = (float)$row['total'];
             }
         }
+        $recurringQuery = "SELECT interval_months, amount, start_date, end_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})";
+        $recurringStatement = $db->query($recurringQuery);
+        $recurringRows = $recurringStatement->fetchAll();
+        foreach ($history as $period => $monthData) {
+            $monthDate = new DateTimeImmutable($period . '-01');
+            $recurringAmount = 0.0;
+            foreach ($recurringRows as $recurring) {
+                $recurringStart = new DateTimeImmutable(substr((string)$recurring['start_date'], 0, 7) . '-01');
+                $monthsElapsed = ((int)$monthDate->format('Y') - (int)$recurringStart->format('Y')) * 12
+                    + (int)$monthDate->format('n') - (int)$recurringStart->format('n');
+                $endMonth = $recurring['end_date'] ? substr((string)$recurring['end_date'], 0, 7) : null;
+                if ($monthsElapsed >= 0 && $monthsElapsed % (int)$recurring['interval_months'] === 0
+                    && ($endMonth === null || $period <= $endMonth)) {
+                    $recurringAmount += (float)$recurring['amount'];
+                }
+            }
+            $history[$period]['expense'] = max(0, $monthData['expense'] - $recurringAmount);
+        }
         $average = ['income' => 0.0, 'expense' => 0.0];
         $seasonal = [];
         foreach ($history as $monthData) {
@@ -1089,18 +1162,66 @@ try {
         $historyCount = max(1, count($history));
         $average = array_map(static fn(float $sum): float => $sum / $historyCount, $average);
         $start = new DateTimeImmutable('first day of next month');
+        $lastMonth = new DateTimeImmutable(sprintf('%04d-12-01', (int)$start->format('Y') + $forecastYears - 1));
+        $monthCount = max(0, ((int)$lastMonth->format('Y') - (int)$start->format('Y')) * 12
+            + (int)$lastMonth->format('n') - (int)$start->format('n') + 1);
         $forecast = [];
-        for ($offset = 0; $offset < 12; $offset++) {
+        for ($offset = 0; $offset < $monthCount; $offset++) {
             $monthDate = $start->modify("+{$offset} months");
             $monthNumber = (int)$monthDate->format('n');
-            $point = ['period' => $monthDate->format('Y-m'), 'income' => 0.0, 'expense' => 0.0];
+            $period = $monthDate->format('Y-m');
+            $recurringAmount = 0.0;
+            foreach ($recurringRows as $recurring) {
+                $recurringStart = new DateTimeImmutable(substr((string)$recurring['start_date'], 0, 7) . '-01');
+                $monthsElapsed = ((int)$monthDate->format('Y') - (int)$recurringStart->format('Y')) * 12
+                    + (int)$monthDate->format('n') - (int)$recurringStart->format('n');
+                $endMonth = $recurring['end_date'] ? substr((string)$recurring['end_date'], 0, 7) : null;
+                if ($monthsElapsed >= 0 && $monthsElapsed % (int)$recurring['interval_months'] === 0
+                    && ($endMonth === null || $period <= $endMonth)) {
+                    $recurringAmount += (float)$recurring['amount'];
+                }
+            }
+            $point = ['period' => $period, 'income' => 0.0, 'expense' => 0.0, 'recurring_expenses' => round($recurringAmount, 2)];
             foreach (['income', 'expense'] as $kind) {
                 $values = $seasonal[$monthNumber][$kind] ?? [];
                 $point[$kind] = round($forecastMethod === 'seasonal' && count($values) > 0 ? array_sum($values) / count($values) : $average[$kind], 2);
             }
+            $point['expense'] = round($point['expense'] + $recurringAmount, 2);
             $forecast[] = $point;
         }
-        respond(['method' => $forecastMethod, 'history_months' => count($history), 'forecast' => $forecast]);
+        $annualForecast = [];
+        $currentYear = (int)date('Y');
+        for ($offset = 0; $offset < $forecastYears; $offset++) {
+            $year = $currentYear + $offset;
+            $annualForecast[$year] = ['year' => $year, 'income' => 0.0, 'expense' => 0.0];
+        }
+        $actualStart = sprintf('%04d-01-01', $currentYear);
+        $actualEnd = (new DateTimeImmutable('today'))->format('Y-m-d');
+        $actualQuery = $db->prepare("SELECT kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? AND transaction_date <= ? GROUP BY kind");
+        $actualQuery->execute([$actualStart, $actualEnd]);
+        foreach ($actualQuery->fetchAll() as $row) {
+            $annualForecast[$currentYear][$row['kind']] = (float)$row['total'];
+        }
+        foreach ($forecast as $point) {
+            $year = (int)substr($point['period'], 0, 4);
+            if (isset($annualForecast[$year])) {
+                $annualForecast[$year]['income'] += $point['income'];
+                $annualForecast[$year]['expense'] += $point['expense'];
+            }
+        }
+        foreach ($annualForecast as &$yearly) {
+            $yearly['income'] = round($yearly['income'], 2);
+            $yearly['expense'] = round($yearly['expense'], 2);
+            $yearly['profit'] = round($yearly['income'] - $yearly['expense'], 2);
+        }
+        unset($yearly);
+        respond([
+            'method' => $forecastMethod,
+            'history_months' => count($history),
+            'forecast_years' => $forecastYears,
+            'forecast' => $forecast,
+            'annual_forecast' => array_values($annualForecast),
+        ]);
     }
 
     if ($path === '/export.euer.csv' && $method === 'GET') {

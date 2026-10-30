@@ -30,7 +30,7 @@ Der `main`-Push startet nach bestandener Validierung einen separaten Job im GitH
 
 Der Workflow unterstützt `DB_HOST`/`DB_DATABASE` (alternativ `DB_SERVER`/`DB_NAME`) sowie `FTP_TARGET_DIR` (alternativ `FTP_DIR`). Zusätzlich wird `ADMIN_REGISTRATION_CODE` als GitHub-Environment-Secret benötigt. Die Datenbankdatei wird nicht in den Website-Ordner synchronisiert; der Upload nutzt FTPS und die temporäre Datei wird anschließend serverseitig umbenannt.
 
-Pull Requests aus diesem Repository werden nach erfolgreicher Validierung als Artefakt gebaut und in das GitHub-Environment `DEV` deployed. Der Build-Job erhält keine Deployment-Secrets; der Deploy-Job verwendet einen vertrauenswürdigen Migrationsrunner und lädt erst nach der Environment-Freigabe das PR-Artefakt hoch. **Im GitHub-Environment `DEV` müssen verpflichtende Reviewer eingerichtet werden**, bevor dieses Deployment aktiviert wird: Das ausgelieferte PHP der PR läuft auf dem DEV-Webspace und erhält Zugriff auf die gemeinsame DEV-Datenbank. Dafür müssen dort dieselben Datenbank-/FTPS-Secrets wie für PROD sowie `DEV_BASE_URL` (Basis-URL der DEV-Webseite ohne abschließenden Schrägstrich) und `ADMIN_REGISTRATION_CODE` hinterlegt sein. Wenn der FTP-Account auf das Website-Document-Root beschränkt ist, kann `FTP_TARGET_DIR=/` gesetzt werden; jede Vorschau landet dann unter `/pr-<PR-Nummer>/`. Alle DEV-Vorschauen verwenden dieselbe DEV-Datenbank. Die PR-Konfiguration liegt in ihrem Vorschauordner und wird durch dessen `.htaccess` geschützt. Der Workflow deployt keine Fork-PRs.
+Pull Requests aus diesem Repository werden nach erfolgreicher Validierung als Artefakt gebaut und in das GitHub-Environment `DEV` deployed. Der Build-Job erhält keine Deployment-Secrets; der Deploy-Job führt die SQL-Migrationen aus dem PR-Artefakt erst nach der Environment-Freigabe mit einem Inline-PDO-Migrationsschritt aus. **Im GitHub-Environment `DEV` müssen verpflichtende Reviewer eingerichtet werden**, bevor dieses Deployment aktiviert wird: Das ausgelieferte PHP der PR läuft auf dem DEV-Webspace und erhält Zugriff auf die gemeinsame DEV-Datenbank. Dafür müssen dort dieselben Datenbank-/FTPS-Secrets wie für PROD sowie `DEV_BASE_URL` (Basis-URL der DEV-Webseite ohne abschließenden Schrägstrich) und `ADMIN_REGISTRATION_CODE` hinterlegt sein. Wenn der FTP-Account auf das Website-Document-Root beschränkt ist, kann `FTP_TARGET_DIR=/` gesetzt werden; jede Vorschau landet dann unter `/pr-<PR-Nummer>/`. Alle DEV-Vorschauen verwenden dieselbe DEV-Datenbank. Die PR-Konfiguration liegt in ihrem Vorschauordner und wird durch dessen `.htaccess` geschützt. Der Workflow deployt keine Fork-PRs.
 
 ## Enthaltene Funktionen
 
@@ -39,18 +39,18 @@ Pull Requests aus diesem Repository werden nach erfolgreicher Validierung als Ar
 - Admin-Nutzerverwaltung mit Aktivierung/Deaktivierung, Objekt-Erstellrecht sowie Lese-/Bearbeitungsrechten pro Ferienwohnung
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
 - Benutzerbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
-- Kreditverwaltung mit Tilgungsplan und Sondertilgungen
+- Kreditverwaltung mit Tilgungsplan und Sondertilgungen; regelmäßige Ausgaben mit monatlichem, vierteljährlichem, halbjährlichem oder jährlichem Intervall
 - Buchungsimport aus CSV/XLSX mit Dublettenerkennung und Belegungskalender
 - Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX)
 - AfA-, Grundsteuer- und EÜR-Übersicht
-- Flexible Diagramme für Tages-/Wochen-/Monats-/Quartals-/Jahresgruppen, Balken/Linie sowie historische und saisonale Prognosen
+- Flexible Diagramme für Tages-/Wochen-/Monats-/Quartals-/Jahresgruppen, Balken/Linie sowie historische und saisonale Prognosen mit Jahresübersicht für das laufende und bis zu vier Folgejahre
 - CSV- und XLSX-Finanzexport sowie XLSX-/Druck-/PDF-Steuerübersicht
 - Passwort-zurücksetzen per Einmal-Link (Mailzustellung benötigt PHP-Mail-Konfiguration)
 - MySQL-Migrationen und strikte Parameterbindung über PDO
 
 OAuth benötigt die optionalen GitHub-Environment-Secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` und `MICROSOFT_CLIENT_SECRET`; die jeweilige Callback-URL muss beim Anbieter eingetragen werden. Die gewünschte Designreferenz `https://test.outbreaker.org/` war aus dieser Laufumgebung nicht erreichbar (DNS-Auflösung fehlgeschlagen), daher konnte das Design nicht verlässlich an deren konkrete Optik angepasst werden.
 
-Die Prognose verwendet Durchschnittswerte gespeicherter Monatsdaten; die saisonbereinigte Variante vergleicht denselben Kalendermonat der Historie. Steuerübersichten sind eine vereinfachte Auswertung und ersetzen keine Steuerberatung. Der EÜR-CSV-Export enthält Belege/Transaktionen; XLSX-Steuerexport hat getrennte EÜR-, AfA- und Grundsteuer-Blätter. Eine vollständige externe Steuerberater-Schnittstelle oder echte Kalender-/Booking-Provider-Integration ist nicht enthalten.
+Die Prognose ist im Dashboard unter „Überblick“ → „Einnahmen & Ausgaben“ im Auswahlfeld „Prognose“ zu finden. Sie verwendet Durchschnittswerte gespeicherter Monatsdaten; die saisonbereinigte Variante vergleicht denselben Kalendermonat der Historie. Die Jahresübersicht kombiniert im laufenden Jahr bisherige Buchungen mit der Prognose der verbleibenden Monate. Regelmäßige Ausgaben aus „Finanzen“ werden in zukünftigen Prognosemonaten berücksichtigt, aber nicht automatisch als bezahlte Transaktionen gebucht. Steuerübersichten sind eine vereinfachte Auswertung und ersetzen keine Steuerberatung. Der EÜR-CSV-Export enthält Belege/Transaktionen; XLSX-Steuerexport hat getrennte EÜR-, AfA- und Grundsteuer-Blätter. Eine vollständige externe Steuerberater-Schnittstelle oder echte Kalender-/Booking-Provider-Integration ist nicht enthalten.
 
 ## Prüfungen
 

@@ -218,7 +218,44 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes php-cli php-mysql
-          FEWODASHBOARD_CONFIG="$RUNNER_TEMP/fewodashboard-config.php" php database/migrate.php
+          FEWODASHBOARD_CONFIG="$RUNNER_TEMP/fewodashboard-config.php" php <<'PHP'
+          <?php
+          $config = require getenv('FEWODASHBOARD_CONFIG');
+          $db = new PDO(
+              'mysql:host=' . $config['DB_HOST'] . ';dbname=' . $config['DB_DATABASE'] . ';charset=utf8mb4',
+              $config['DB_USER'],
+              $config['DB_PASSWORD'],
+              [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+          );
+          $db->exec('CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(255) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+          foreach (glob(getcwd() . '/database/migrations/*.sql') ?: [] as $migration) {
+              if (str_ends_with($migration, '.sqlite.sql')) {
+                  continue;
+              }
+              $version = basename($migration);
+              $check = $db->prepare('SELECT 1 FROM schema_migrations WHERE version = ?');
+              $check->execute([$version]);
+              if ($check->fetchColumn()) {
+                  continue;
+              }
+              $db->beginTransaction();
+              try {
+                  $contents = (string)file_get_contents($migration);
+                  foreach (array_filter(array_map('trim', explode(';', $contents))) as $statement) {
+                      $db->exec($statement);
+                  }
+                  $record = $db->prepare('INSERT INTO schema_migrations (version) VALUES (?)');
+                  $record->execute([$version]);
+                  $db->commit();
+                  fwrite(STDOUT, "Applied {$version}\n");
+              } catch (Throwable $error) {
+                  if ($db->inTransaction()) {
+                      $db->rollBack();
+                  }
+                  throw $error;
+              }
+          }
+          PHP
       - name: Deploy PR directory over FTPS
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}

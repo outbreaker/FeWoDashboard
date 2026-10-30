@@ -121,7 +121,17 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 15px; margin: 15px 0 5px; }
 .chart-controls input { width: 125px; }
 .analytics-chart-wrap { width: 100%; overflow-x: auto; margin-top: 8px; }
-.analytics-chart { display: block; width: 100%; min-width: 440px; overflow: visible; }
+.analytics-chart { display: block; width: 100%; height: auto; min-width: 440px; aspect-ratio: 760 / 235; overflow: visible; }
+.forecast-table { margin-top: 12px; }
+.recurring-expenses { margin-top: 15px; padding: 19px; }
+.recurring-expenses .panel-heading { margin-bottom: 10px; }
+.recurring-expenses .panel-heading h2 { margin: 5px 0 0; font: 700 15px 'Manrope', sans-serif; }
+.recurring-expense-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 15px 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; }
+.recurring-expense-form label { display: grid; gap: 6px; color: var(--muted); font-size: 10px; }
+.recurring-expense-form input, .recurring-expense-form select { min-width: 0; height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
+.recurring-expense-form .recurring-description { grid-column: span 2; }
+.recurring-expense-form .button { align-self: end; }
+.recurring-expense-list .document-row { padding: 11px 0; }
 .chart-axis-line { stroke: var(--line); stroke-width: 1; }
 .chart-axis-text { fill: #96a19a; font: 9px 'DM Sans', sans-serif; }
 .chart-income-bar { fill: #83aa8d; }
@@ -437,4 +447,6 @@ input::placeholder { color: #aeb7b0; }
   .admin-grant-row { grid-template-columns: 1fr 1fr; }
   .admin-grant-row > span { grid-column: 1 / -1; }
   .admin-grant-row .button { grid-column: 1 / -1; }
+  .recurring-expense-form { grid-template-columns: 1fr; }
+  .recurring-expense-form .recurring-description { grid-column: auto; }
 }

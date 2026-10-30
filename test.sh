@@ -211,6 +211,22 @@ curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/analytics?from=
 grep -q '"group":"week"' "$temp_dir/analytics.json"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/forecast?method=seasonal" >"$temp_dir/forecast.json"
 grep -q '"method":"seasonal"' "$temp_dir/forecast.json"
+current_month_start="$(date -u +%Y-%m-01)"
+post_json /api/recurring-expenses "{\"property_id\":$property_id,\"category\":\"Strom\",\"amount\":50,\"description\":\"Stadtwerke\",\"interval_months\":1,\"start_date\":\"$current_month_start\"}" >"$temp_dir/recurring-expense.json"
+recurring_id="$(container_php '$data=json_decode(stream_get_contents(STDIN), true); echo $data["id"] ?? "";' <"$temp_dir/recurring-expense.json")"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/forecast?method=average&years=3" >"$temp_dir/forecast-with-recurring.json"
+container_php '$data=json_decode(stream_get_contents(STDIN), true); if (($data["forecast_years"] ?? 0) != 3 || count($data["annual_forecast"] ?? []) != 3 || ($data["forecast"][0]["recurring_expenses"] ?? 0) != 50) exit(1);' <"$temp_dir/forecast-with-recurring.json"
+invalid_forecast_status="$(curl --silent --output "$temp_dir/invalid-forecast.json" --write-out '%{http_code}' --cookie "$temp_dir/cookies" "$base_url/api/forecast?years=0")"
+if [[ "$invalid_forecast_status" != 422 ]]; then
+  echo "Ein ungültiger Prognosezeitraum wurde akzeptiert." >&2
+  exit 1
+fi
+api_request_status DELETE "$temp_dir/cookies" "$csrf" "/api/recurring-expenses/$recurring_id" '{}' 200
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/recurring-expenses" >"$temp_dir/recurring-expenses.json"
+if grep -q 'Stadtwerke' "$temp_dir/recurring-expenses.json"; then
+  echo "Eine beendete regelmäßige Ausgabe wird weiterhin als aktiv angezeigt." >&2
+  exit 1
+fi
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/tax/euer?year=2026" >"$temp_dir/euer.json"
 grep -q '"afa_total"' "$temp_dir/euer.json"
 post_json /api/property-tax "{\"property_id\":$property_id,\"annual_amount\":600,\"interval_months\":3,\"next_due\":\"2026-12-01\"}" >/dev/null
