@@ -1,0 +1,9 @@
+.git
+.github
+node_modules
+public/assets
+public/index.html
+storage
+.env
+.env.*
+!.env.example

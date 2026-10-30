@@ -1,0 +1,1377 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/bootstrap.php';
+
+header_remove('X-Powered-By');
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$appBasePath = '';
+if (preg_match('#^(.*?)/api(?=/|$)#', $requestPath, $apiMatch) === 1) {
+    $appBasePath = $apiMatch[1];
+    $path = substr($requestPath, strlen($appBasePath) + 4);
+} else {
+    $path = $requestPath;
+}
+$path = rtrim($path, '/') ?: '/';
+if ($appBasePath !== '') {
+    session_name('fewodashboard_' . substr(hash('sha256', $appBasePath), 0, 12));
+}
+ini_set('session.use_strict_mode', '1');
+ini_set('session.cookie_httponly', '1');
+ini_set('session.cookie_samesite', 'Lax');
+session_set_cookie_params([
+    'lifetime' => 0,
+    'path' => $appBasePath === '' ? '/' : $appBasePath . '/',
+    'secure' => getenv('APP_ENV') === 'production' || (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
+session_start();
+
+function calculate_afa(array $property, int $year): array
+{
+    $base = (float)$property['purchase_price'] * (float)$property['building_share'] / 100 + (float)$property['inventory_price'];
+    $annual = $base * (float)$property['depreciation_rate'] / 100;
+    $purchaseYear = (int)substr((string)$property['purchase_date'], 0, 4);
+    $purchaseMonth = (int)substr((string)$property['purchase_date'], 5, 2);
+    $firstYear = $annual * (13 - $purchaseMonth) / 12;
+    $elapsedYears = $year - $purchaseYear;
+    $previous = $elapsedYears > 0 ? $firstYear + max(0, $elapsedYears - 1) * $annual : 0;
+    $yearAfa = $elapsedYears === 0 ? $firstYear : $annual;
+    $yearAfa = min($yearAfa, max(0, $base - $previous));
+    $cumulative = min($base, $previous + $yearAfa);
+    return [
+        'annual_afa' => round($annual, 2),
+        'year_afa' => round($yearAfa, 2),
+        'cumulative_afa' => round($cumulative, 2),
+        'remaining_depreciable' => round(max(0, $base - $cumulative), 2),
+    ];
+}
+
+function require_admin(array $user): void
+{
+    if (($user['role'] ?? '') !== 'admin') {
+        respond(['error' => 'Für diese Aktion ist eine Administratorberechtigung erforderlich.'], 403);
+    }
+}
+
+function require_property_access(PDO $db, array $user, int $propertyId, string $permission = 'view'): void
+{
+    $property = $db->prepare('SELECT user_id FROM properties WHERE id = ?');
+    $property->execute([$propertyId]);
+    $ownerId = $property->fetchColumn();
+    if ($ownerId === false) {
+        respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
+    }
+    if (($user['role'] ?? '') === 'admin' || (int)$ownerId === (int)$user['id']) {
+        return;
+    }
+    $grant = $db->prepare('SELECT can_view, can_edit FROM property_access WHERE user_id = ? AND property_id = ?');
+    $grant->execute([(int)$user['id'], $propertyId]);
+    $access = $grant->fetch();
+    if (!$access || !(bool)$access['can_view']) {
+        respond(['error' => 'Für diese Ferienwohnung wurde kein Zugriff erteilt.'], 403);
+    }
+    if ($permission === 'edit' && !(bool)$access['can_edit']) {
+        respond(['error' => 'Für diese Ferienwohnung wurde nur Lesezugriff erteilt.'], 403);
+    }
+}
+
+if ($path === '/session' && $method === 'GET') {
+    $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
+    $sessionUser = $_SESSION['user'] ?? null;
+    if (is_array($sessionUser)) {
+        $profile = database()->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE id = ?');
+        $profile->execute([(int)$sessionUser['id']]);
+        $sessionUser = $profile->fetch() ?: null;
+        if ($sessionUser && $sessionUser['account_status'] !== 'disabled') {
+            $sessionUser['id'] = (int)$sessionUser['id'];
+            $sessionUser['can_create_properties'] = (bool)$sessionUser['can_create_properties'];
+            $_SESSION['user'] = $sessionUser;
+        } else {
+            $sessionUser = null;
+            unset($_SESSION['user']);
+        }
+    }
+    respond(['csrf' => $_SESSION['csrf'], 'user' => $sessionUser]);
+}
+
+if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+    require_csrf();
+}
+
+if ($path === '/oauth/providers' && $method === 'GET') {
+    $providers = [];
+    if (getenv('GOOGLE_CLIENT_ID') && getenv('GOOGLE_CLIENT_SECRET') && getenv('APP_URL')) {
+        $providers[] = ['id' => 'google', 'name' => 'Google'];
+    }
+    if (getenv('MICROSOFT_CLIENT_ID') && getenv('MICROSOFT_CLIENT_SECRET') && getenv('APP_URL')) {
+        $providers[] = ['id' => 'microsoft', 'name' => 'Microsoft'];
+    }
+    respond(['providers' => $providers]);
+}
+
+if (preg_match('#^/oauth/(google|microsoft)/start$#', $path, $matches) === 1 && $method === 'GET') {
+    $provider = $matches[1];
+    $clientId = getenv(strtoupper($provider) . '_CLIENT_ID') ?: '';
+    $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
+    $clientSecret = getenv(strtoupper($provider) . '_CLIENT_SECRET') ?: '';
+    if ($clientId === '' || $clientSecret === '' || $appUrl === '') {
+        respond(['error' => 'Dieser Anmeldedienst ist nicht konfiguriert.'], 404);
+    }
+    $providerBase = $provider === 'google'
+        ? ['authorize' => 'https://accounts.google.com/o/oauth2/v2/auth']
+        : ['authorize' => 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'];
+    $state = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    $verifier = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
+    $_SESSION['oauth_state'][$provider] = ['state' => $state, 'verifier' => $verifier, 'created_at' => time()];
+    $callback = $appUrl . '/api/oauth/' . $provider . '/callback';
+    $parameters = [
+        'client_id' => $clientId,
+        'response_type' => 'code',
+        'redirect_uri' => $callback,
+        'response_mode' => 'query',
+        'scope' => 'openid profile email',
+        'state' => $state,
+        'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
+        'code_challenge_method' => 'S256',
+    ];
+    header('Location: ' . $providerBase['authorize'] . '?' . http_build_query($parameters, '', '&', PHP_QUERY_RFC3986), true, 302);
+    exit;
+}
+
+try {
+    $db = database();
+
+    if ($path === '/auth/config' && $method === 'GET') {
+        $admins = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+        respond(['admin_setup_required' => $admins === 0, 'admin_registration_available' => (getenv('ADMIN_REGISTRATION_CODE') ?: '') !== '']);
+    }
+
+    if (preg_match('#^/oauth/(google|microsoft)/callback$#', $path, $matches) === 1 && $method === 'GET') {
+        $provider = $matches[1];
+        $oauthState = $_SESSION['oauth_state'][$provider] ?? null;
+        unset($_SESSION['oauth_state'][$provider]);
+        $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
+        $failure = static function () use ($appUrl): never {
+            header('Location: ' . ($appUrl !== '' ? $appUrl . '/?oauth=failed' : '/?oauth=failed'), true, 302);
+            exit;
+        };
+        if (!is_array($oauthState) || !isset($_GET['state'], $_GET['code'])
+            || !is_string($_GET['state']) || !hash_equals((string)$oauthState['state'], $_GET['state'])
+            || time() - (int)$oauthState['created_at'] > 600 || $appUrl === '') {
+            $failure();
+        }
+        $clientId = getenv(strtoupper($provider) . '_CLIENT_ID') ?: '';
+        $clientSecret = getenv(strtoupper($provider) . '_CLIENT_SECRET') ?: '';
+        $callback = $appUrl . '/api/oauth/' . $provider . '/callback';
+        $tokenUrl = $provider === 'google'
+            ? 'https://oauth2.googleapis.com/token'
+            : 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
+        $profileUrl = $provider === 'google'
+            ? 'https://openidconnect.googleapis.com/v1/userinfo'
+            : 'https://graph.microsoft.com/oidc/userinfo';
+        $tokenContext = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'header' => "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\n",
+                'content' => http_build_query([
+                    'client_id' => $clientId,
+                    'client_secret' => $clientSecret,
+                    'code' => (string)$_GET['code'],
+                    'code_verifier' => (string)$oauthState['verifier'],
+                    'grant_type' => 'authorization_code',
+                    'redirect_uri' => $callback,
+                ]),
+                'timeout' => 10,
+                'ignore_errors' => true,
+            ],
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+        ]);
+        $tokenResponse = @file_get_contents($tokenUrl, false, $tokenContext);
+        $token = is_string($tokenResponse) ? json_decode($tokenResponse, true) : null;
+        if (!is_array($token) || !isset($token['access_token'])) {
+            $failure();
+        }
+        $profileContext = stream_context_create([
+            'http' => [
+                'method' => 'GET',
+                'header' => 'Authorization: Bearer ' . $token['access_token'] . "\r\nAccept: application/json\r\n",
+                'timeout' => 10,
+                'ignore_errors' => true,
+            ],
+            'ssl' => ['verify_peer' => true, 'verify_peer_name' => true],
+        ]);
+        $profileResponse = @file_get_contents($profileUrl, false, $profileContext);
+        $profile = is_string($profileResponse) ? json_decode($profileResponse, true) : null;
+        if (!is_array($profile) || !isset($profile['sub'], $profile['email'])
+            || (isset($profile['email_verified']) && !$profile['email_verified'])
+            || !filter_var($profile['email'], FILTER_VALIDATE_EMAIL)) {
+            $failure();
+        }
+        $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
+        $lookup->execute([$provider, (string)$profile['sub']]);
+        $oauthUser = $lookup->fetch();
+        if (!$oauthUser) {
+            $emailLookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE email = ?');
+            $emailLookup->execute([strtolower((string)$profile['email'])]);
+            $oauthUser = $emailLookup->fetch();
+            if ($oauthUser && ($profile['email_verified'] ?? false) !== true) {
+                $failure();
+            }
+            if (!$oauthUser) {
+                $failure();
+            }
+            $link = $db->prepare('INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (?, ?, ?)');
+            $link->execute([(int)$oauthUser['id'], $provider, (string)$profile['sub']]);
+        }
+        if ($oauthUser['account_status'] === 'disabled') {
+            $failure();
+        }
+        session_regenerate_id(true);
+        $oauthUser['id'] = (int)$oauthUser['id'];
+        $oauthUser['can_create_properties'] = (bool)$oauthUser['can_create_properties'];
+        $_SESSION['user'] = $oauthUser;
+        header('Location: ' . $appUrl . '/', true, 302);
+        exit;
+    }
+
+    if ($path === '/register' && $method === 'POST') {
+        $input = request_data();
+        $name = trim((string)($input['name'] ?? ''));
+        $email = strtolower(trim((string)($input['email'] ?? '')));
+        $password = (string)($input['password'] ?? '');
+        if ($name === '' || mb_strlen($name) > 120 || !filter_var($email, FILTER_VALIDATE_EMAIL)
+            || strlen($password) < 12 || strlen($password) > 200) {
+            respond(['error' => 'Bitte geben Sie einen Namen, eine gültige E-Mail-Adresse und ein Passwort mit mindestens 12 Zeichen ein.'], 422);
+        }
+        $db->beginTransaction();
+        try {
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            $adminCount = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+            if ($adminCount === 0) {
+                $registrationCode = getenv('ADMIN_REGISTRATION_CODE') ?: '';
+                if ($registrationCode === '' || !isset($input['registration_code'])
+                    || !is_string($input['registration_code']) || !hash_equals($registrationCode, $input['registration_code'])) {
+                    $db->rollBack();
+                    respond(['error' => $registrationCode === '' ? 'Die Admin-Ersteinrichtung ist noch nicht konfiguriert.' : 'Der Registrierungscode ist ungültig.'], $registrationCode === '' ? 503 : 403);
+                }
+                $role = 'admin';
+                $status = 'active';
+                $canCreate = 1;
+            } else {
+                $role = 'user';
+                $status = 'pending';
+                $canCreate = 0;
+            }
+            $statement = $db->prepare('INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, ?, ?, ?)');
+            $statement->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role, $status, $canCreate]);
+            $db->commit();
+        } catch (PDOException $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            if ($error->getCode() === '23000') {
+                respond(['error' => 'Für diese E-Mail-Adresse besteht bereits ein Konto.'], 409);
+            }
+            throw $error;
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+        session_regenerate_id(true);
+        $_SESSION['user'] = [
+            'id' => (int)$db->lastInsertId(), 'name' => $name, 'email' => $email, 'role' => $role,
+            'account_status' => $status, 'can_create_properties' => (bool)$canCreate,
+        ];
+        respond(['user' => $_SESSION['user']], 201);
+    }
+
+    if ($path === '/login' && $method === 'POST') {
+        $input = request_data();
+        $email = strtolower(trim((string)($input['email'] ?? '')));
+        $statement = $db->prepare('SELECT id, name, email, password_hash, role, account_status, can_create_properties FROM users WHERE email = ?');
+        $statement->execute([$email]);
+        $user = $statement->fetch();
+        if (!$user || !password_verify((string)($input['password'] ?? ''), $user['password_hash'])) {
+            respond(['error' => 'E-Mail-Adresse oder Passwort ist nicht korrekt.'], 401);
+        }
+        if ($user['account_status'] === 'disabled') {
+            respond(['error' => 'Dieses Konto wurde durch den Administrator deaktiviert.'], 403);
+        }
+        session_regenerate_id(true);
+        unset($user['password_hash']);
+        $user['id'] = (int)$user['id'];
+        $user['can_create_properties'] = (bool)$user['can_create_properties'];
+        $_SESSION['user'] = $user;
+        respond(['user' => $user]);
+    }
+
+    if ($path === '/logout' && $method === 'POST') {
+        $_SESSION = [];
+        session_destroy();
+        respond(['ok' => true]);
+    }
+
+    if ($path === '/password-reset' && $method === 'POST') {
+        $input = request_data();
+        $email = strtolower(trim((string)($input['email'] ?? '')));
+        $statement = $db->prepare('SELECT id, email FROM users WHERE email = ?');
+        $statement->execute([$email]);
+        $account = $statement->fetch();
+        if ($account) {
+            $recent = $db->prepare('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ? AND created_at >= ?');
+            $recent->execute([(int)$account['id'], (new DateTimeImmutable('-15 minutes'))->format('Y-m-d H:i:s')]);
+            if ((int)$recent->fetchColumn() < 3) {
+                $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                $tokenHash = hash('sha256', $token);
+                $expires = (new DateTimeImmutable('+1 hour'))->format('Y-m-d H:i:s');
+                $insert = $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
+                $insert->execute([(int)$account['id'], $tokenHash, $expires]);
+                $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
+                if ($appUrl !== '') {
+                    $link = $appUrl . '/?reset=' . rawurlencode($token);
+                    $subject = 'Passwort zurücksetzen – Salz & Kiefer';
+                    $message = "Hallo,\n\nüber diesen Link kannst du dein Passwort innerhalb einer Stunde zurücksetzen:\n{$link}\n\nFalls du die Anfrage nicht gestellt hast, kannst du diese E-Mail ignorieren.";
+                    $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
+                    @mail((string)$account['email'], $subject, $message, $headers);
+                }
+            }
+        }
+        respond(['message' => 'Falls ein Konto mit dieser Adresse besteht, wurde eine E-Mail zum Zurücksetzen versendet.']);
+    }
+
+    if ($path === '/password-reset/confirm' && $method === 'POST') {
+        $input = request_data();
+        $token = (string)($input['token'] ?? '');
+        $password = (string)($input['password'] ?? '');
+        if (strlen($token) < 40 || strlen($token) > 60 || strlen($password) < 12 || strlen($password) > 200) {
+            respond(['error' => 'Der Link ist ungültig oder das Passwort erfüllt die Anforderungen nicht.'], 422);
+        }
+        $tokenHash = hash('sha256', $token);
+        $db->beginTransaction();
+        try {
+            $statement = $db->prepare('SELECT id, user_id FROM password_reset_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?');
+            $statement->execute([$tokenHash, (new DateTimeImmutable())->format('Y-m-d H:i:s')]);
+            $reset = $statement->fetch();
+            if (!$reset) {
+                $db->rollBack();
+                respond(['error' => 'Der Link ist ungültig oder abgelaufen.'], 422);
+            }
+            $consume = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL');
+            $consume->execute([(new DateTimeImmutable())->format('Y-m-d H:i:s'), (int)$reset['id']]);
+            if ($consume->rowCount() !== 1) {
+                $db->rollBack();
+                respond(['error' => 'Der Link wurde bereits verwendet.'], 422);
+            }
+            $update = $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+            $update->execute([password_hash($password, PASSWORD_DEFAULT), (int)$reset['user_id']]);
+            $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
+            $invalidate->execute([(new DateTimeImmutable())->format('Y-m-d H:i:s'), (int)$reset['user_id']]);
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+        respond(['message' => 'Dein Passwort wurde geändert. Du kannst dich jetzt anmelden.']);
+    }
+
+    $user = require_user();
+    $userId = (int)$user['id'];
+    $currentUser = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE id = ?');
+    $currentUser->execute([$userId]);
+    $user = $currentUser->fetch();
+    if (!$user || $user['account_status'] === 'disabled') {
+        unset($_SESSION['user']);
+        respond(['error' => 'Dieses Konto ist nicht verfügbar.'], 403);
+    }
+    $user['id'] = (int)$user['id'];
+    $user['can_create_properties'] = (bool)$user['can_create_properties'];
+    $_SESSION['user'] = $user;
+    if ($user['account_status'] === 'pending' && $path !== '/logout') {
+        respond(['error' => 'Dein Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
+    }
+    $isAdmin = $user['role'] === 'admin';
+    if ($isAdmin) {
+        $visibleQuery = $db->query('SELECT id FROM properties');
+    } else {
+        $visibleQuery = $db->prepare('SELECT id FROM properties WHERE user_id = ? UNION SELECT property_id AS id FROM property_access WHERE user_id = ? AND can_view = 1');
+        $visibleQuery->execute([$userId, $userId]);
+    }
+    $visiblePropertyIds = array_map('intval', $visibleQuery->fetchAll(PDO::FETCH_COLUMN));
+    $visiblePropertySql = $visiblePropertyIds ? implode(',', $visiblePropertyIds) : '0';
+
+    if ($path === '/admin/users' && $method === 'GET') {
+        require_admin($user);
+        $users = $db->query('SELECT id, name, email, role, account_status, can_create_properties, created_at FROM users ORDER BY created_at');
+        $access = $db->query('SELECT user_id, property_id, can_view, can_edit FROM property_access ORDER BY user_id, property_id');
+        $properties = $db->query('SELECT id, name, user_id FROM properties ORDER BY name');
+        $userRows = $users->fetchAll();
+        $accessRows = $access->fetchAll();
+        $propertyRows = $properties->fetchAll();
+        foreach ($userRows as &$row) {
+            $row['id'] = (int)$row['id'];
+            $row['can_create_properties'] = (bool)$row['can_create_properties'];
+        }
+        foreach ($accessRows as &$row) {
+            $row['user_id'] = (int)$row['user_id'];
+            $row['property_id'] = (int)$row['property_id'];
+            $row['can_view'] = (bool)$row['can_view'];
+            $row['can_edit'] = (bool)$row['can_edit'];
+        }
+        foreach ($propertyRows as &$row) {
+            $row['id'] = (int)$row['id'];
+            $row['user_id'] = (int)$row['user_id'];
+        }
+        respond(['users' => $userRows, 'access' => $accessRows, 'properties' => $propertyRows]);
+    }
+
+    if (preg_match('#^/admin/users/(\d+)$#', $path, $matches) === 1 && $method === 'PUT') {
+        require_admin($user);
+        $targetId = (int)$matches[1];
+        $input = request_data();
+        $status = $input['account_status'] ?? '';
+        $canCreate = filter_var($input['can_create_properties'] ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        if ($targetId === $userId || !in_array($status, ['active', 'pending', 'disabled'], true) || $canCreate === null) {
+            respond(['error' => 'Bitte prüfen Sie Kontostatus und Erstellungsberechtigung.'], 422);
+        }
+        $target = $db->prepare("SELECT id FROM users WHERE id = ? AND role <> 'admin'");
+        $target->execute([$targetId]);
+        if (!$target->fetchColumn()) {
+            respond(['error' => 'Benutzer nicht gefunden oder nicht änderbar.'], 404);
+        }
+        $update = $db->prepare('UPDATE users SET account_status = ?, can_create_properties = ? WHERE id = ?');
+        $update->execute([$status, (int)$canCreate, $targetId]);
+        respond(['ok' => true]);
+    }
+
+    if ($path === '/admin/property-access' && $method === 'PUT') {
+        require_admin($user);
+        $input = request_data();
+        $targetId = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $canView = filter_var($input['can_view'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        $canEdit = filter_var($input['can_edit'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        if (!$targetId || !$propertyId || $canView === null || $canEdit === null) {
+            respond(['error' => 'Ungültige Benutzer- oder Wohnungsberechtigung.'], 422);
+        }
+        $target = $db->prepare("SELECT id FROM users WHERE id = ? AND role <> 'admin'");
+        $target->execute([$targetId]);
+        $property = $db->prepare('SELECT id FROM properties WHERE id = ?');
+        $property->execute([$propertyId]);
+        if (!$target->fetchColumn() || !$property->fetchColumn()) {
+            respond(['error' => 'Benutzer oder Ferienwohnung nicht gefunden.'], 404);
+        }
+        if (!$canView && !$canEdit) {
+            $delete = $db->prepare('DELETE FROM property_access WHERE user_id = ? AND property_id = ?');
+            $delete->execute([$targetId, $propertyId]);
+        } else {
+            $canView = $canView || $canEdit;
+            $exists = $db->prepare('SELECT id FROM property_access WHERE user_id = ? AND property_id = ?');
+            $exists->execute([$targetId, $propertyId]);
+            if ($exists->fetchColumn()) {
+                $save = $db->prepare('UPDATE property_access SET can_view = ?, can_edit = ?, granted_by = ? WHERE user_id = ? AND property_id = ?');
+                $save->execute([(int)$canView, (int)$canEdit, $userId, $targetId, $propertyId]);
+            } else {
+                $save = $db->prepare('INSERT INTO property_access (user_id, property_id, can_view, can_edit, granted_by) VALUES (?, ?, ?, ?, ?)');
+                $save->execute([$targetId, $propertyId, (int)$canView, (int)$canEdit, $userId]);
+            }
+        }
+        respond(['ok' => true]);
+    }
+
+    if ($path === '/properties' && $method === 'GET') {
+        $statement = $db->query("SELECT p.id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN p.user_id = {$userId} OR " . ($isAdmin ? '1' : '0') . " THEN 1 ELSE COALESCE(pa.can_edit, 0) END AS can_edit FROM properties p LEFT JOIN property_access pa ON pa.property_id = p.id AND pa.user_id = {$userId} WHERE " . ($isAdmin ? '1=1' : "p.user_id = {$userId} OR pa.can_view = 1") . ' ORDER BY p.created_at');
+        $properties = $statement->fetchAll();
+        foreach ($properties as &$property) {
+            $property['can_edit'] = (bool)$property['can_edit'];
+            $property['active'] = (bool)$property['active'];
+        }
+        respond(['properties' => $properties]);
+    }
+
+    if (($path === '/properties' && $method === 'POST')
+        || (preg_match('#^/properties/(\d+)$#', $path, $propertyMatches) === 1 && $method === 'PUT')) {
+        $updating = $method === 'PUT';
+        $propertyId = $updating ? (int)$propertyMatches[1] : 0;
+        if ($updating) {
+            require_property_access($db, $user, $propertyId, 'edit');
+        } elseif (!$isAdmin && !$user['can_create_properties']) {
+            respond(['error' => 'Der Administrator muss zuerst das Anlegen von Ferienwohnungen freigeben.'], 403);
+        }
+        $input = request_data();
+        $name = trim((string)($input['name'] ?? ''));
+        $address = trim((string)($input['address'] ?? ''));
+        $price = filter_var($input['purchase_price'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $purchaseDate = $input['purchase_date'] ?? null;
+        $inventoryPrice = filter_var($input['inventory_price'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $area = ($input['living_area'] ?? '') === '' ? null : filter_var($input['living_area'], FILTER_VALIDATE_FLOAT);
+        $buildingShare = filter_var($input['building_share'] ?? 80, FILTER_VALIDATE_FLOAT);
+        $landShare = filter_var($input['land_share'] ?? 20, FILTER_VALIDATE_FLOAT);
+        $depreciationRate = filter_var($input['depreciation_rate'] ?? 2, FILTER_VALIDATE_FLOAT);
+        if ($name === '' || mb_strlen($name) > 160 || mb_strlen($address) > 255 || $price === false || $price < 0
+            || $inventoryPrice === false || $inventoryPrice < 0 || ($area !== null && ($area === false || $area <= 0))
+            || $buildingShare === false || $buildingShare < 0 || $buildingShare > 100
+            || $landShare === false || $landShare < 0 || $landShare > 100 || abs($buildingShare + $landShare - 100) > 0.01
+            || $depreciationRate === false || $depreciationRate <= 0 || $depreciationRate > 100
+            || ($purchaseDate !== null && $purchaseDate !== '' && !valid_date($purchaseDate))) {
+            respond(['error' => 'Bitte prüfen Sie Name, Adresse, Kaufpreis und Kaufdatum.'], 422);
+        }
+        if ($updating) {
+            $statement = $db->prepare('UPDATE properties SET name = ?, address = ?, purchase_price = ?, purchase_date = ?, living_area = ?, inventory_price = ?, building_share = ?, land_share = ?, depreciation_rate = ? WHERE id = ?');
+            $statement->execute([$name, $address, $price, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate, $propertyId]);
+            respond(['id' => $propertyId]);
+        }
+        $statement = $db->prepare('INSERT INTO properties (user_id, name, address, purchase_price, purchase_date, living_area, inventory_price, building_share, land_share, depreciation_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $statement->execute([$userId, $name, $address, $price, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if ($path === '/transactions' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $query = "SELECT t.id, t.property_id, p.name AS property_name, t.kind, t.category, t.amount, t.transaction_date, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$visiblePropertySql})";
+        $params = [];
+        if ($propertyId !== null) {
+            $query .= ' AND t.property_id = ?';
+            $params[] = $propertyId;
+        }
+        $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT);
+        $month = filter_input(INPUT_GET, 'month', FILTER_VALIDATE_INT);
+        if ($year !== false && $year !== null && $year >= 2000 && $year <= 2100
+            && $month !== false && $month !== null && $month >= 1 && $month <= 12) {
+            $periodStart = new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
+            $query .= ' AND t.transaction_date >= ? AND t.transaction_date < ?';
+            $params[] = $periodStart->format('Y-m-d');
+            $params[] = $periodStart->modify('+1 month')->format('Y-m-d');
+        }
+        $limit = ($_GET['export'] ?? '') === '1' ? 10000 : 100;
+        $query .= ' ORDER BY t.transaction_date DESC, t.id DESC LIMIT ' . $limit;
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        respond(['transactions' => $statement->fetchAll()]);
+    }
+
+    if ($path === '/recurring-expenses' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $query = "SELECT r.id, r.property_id, p.name AS property_name, r.category, r.amount, r.description, r.interval_months, r.start_date, r.end_date FROM recurring_expenses r JOIN properties p ON p.id = r.property_id WHERE r.active = 1 AND r.property_id IN ({$visiblePropertySql})";
+        $params = [];
+        if ($propertyId !== null) {
+            $query .= ' AND r.property_id = ?';
+            $params[] = $propertyId;
+        }
+        $query .= ' ORDER BY p.name, r.category';
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        respond(['recurring_expenses' => $statement->fetchAll()]);
+    }
+
+    if ($path === '/recurring-expenses' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $category = trim((string)($input['category'] ?? ''));
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $description = trim((string)($input['description'] ?? ''));
+        $interval = filter_var($input['interval_months'] ?? null, FILTER_VALIDATE_INT);
+        $startDate = $input['start_date'] ?? '';
+        $endDate = $input['end_date'] ?? null;
+        if (!$propertyId || $category === '' || mb_strlen($category) > 80 || $amount === false || $amount <= 0
+            || mb_strlen($description) > 500 || !in_array($interval, [1, 3, 6, 12], true)
+            || !valid_date($startDate) || ($endDate !== null && $endDate !== '' && (!valid_date($endDate) || $endDate < $startDate))) {
+            respond(['error' => 'Bitte prüfen Sie Kategorie, Betrag, Intervall und Zeitraum der regelmäßigen Ausgabe.'], 422);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $insert = $db->prepare('INSERT INTO recurring_expenses (user_id, property_id, category, amount, description, interval_months, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert->execute([$userId, $propertyId, $category, $amount, $description, $interval, $startDate, $endDate ?: null]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/recurring-expenses/(\\d+)$#', $path, $recurringMatches) === 1 && $method === 'DELETE') {
+        $recurringId = (int)$recurringMatches[1];
+        $lookup = $db->prepare('SELECT property_id FROM recurring_expenses WHERE id = ? AND active = 1');
+        $lookup->execute([$recurringId]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) {
+            respond(['error' => 'Regelmäßige Ausgabe nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $delete = $db->prepare('UPDATE recurring_expenses SET active = 0 WHERE id = ?');
+        $delete->execute([$recurringId]);
+        respond(['ok' => true]);
+    }
+
+    if ($path === '/transactions' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $kind = $input['kind'] ?? '';
+        $category = trim((string)($input['category'] ?? ''));
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $date = $input['transaction_date'] ?? '';
+        $description = trim((string)($input['description'] ?? ''));
+        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80
+            || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 500) {
+            respond(['error' => 'Bitte prüfen Sie Datum, Betrag und Kategorie.'], 422);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $statement = $db->prepare('INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $statement->execute([$userId, $propertyId, $kind, $category, $amount, $date, $description]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if ($path === '/loans' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $query = "SELECT l.id, l.property_id, p.name AS property_name, l.bank, l.principal, l.interest_rate, l.repayment_rate, l.term_months, l.monthly_payment, l.start_date FROM loans l JOIN properties p ON p.id = l.property_id WHERE l.property_id IN ({$visiblePropertySql})";
+        $params = [];
+        if ($propertyId !== null) {
+            $query .= ' AND l.property_id = ?';
+            $params[] = $propertyId;
+        }
+        $query .= ' ORDER BY l.start_date DESC';
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        $loans = $statement->fetchAll();
+        $extra = $db->prepare('SELECT id, payment_date, amount FROM loan_extra_payments WHERE loan_id = ? ORDER BY payment_date');
+        foreach ($loans as &$loan) {
+            $extra->execute([(int)$loan['id']]);
+            $loan['extra_payments'] = $extra->fetchAll();
+            $balance = (float)$loan['principal'];
+            $rate = (float)$loan['interest_rate'] / 100 / 12;
+            $loan['fixed_payment'] = $loan['monthly_payment'] !== null;
+            $monthlyPayment = $loan['monthly_payment'] !== null
+                ? (float)$loan['monthly_payment']
+                : (float)$loan['principal'] * ((float)$loan['interest_rate'] + (float)$loan['repayment_rate']) / 1200;
+            $schedule = [];
+            $extras = $loan['extra_payments'];
+            $scheduleTerm = $loan['monthly_payment'] !== null ? 600 : (int)$loan['term_months'];
+            for ($monthIndex = 0; $monthIndex < $scheduleTerm && $balance > 0.005; $monthIndex++) {
+                $period = (new DateTimeImmutable((string)$loan['start_date']))->modify('+' . $monthIndex . ' months');
+                $interest = $balance * $rate;
+                $scheduledPrincipal = min($balance, max(0, $monthlyPayment - $interest));
+                $extraAmount = 0.0;
+                foreach ($extras as $extraPayment) {
+                    if ((string)$extraPayment['payment_date'] >= $period->format('Y-m-01')
+                        && (string)$extraPayment['payment_date'] <= $period->modify('last day of this month')->format('Y-m-d')) {
+                        $extraAmount += (float)$extraPayment['amount'];
+                    }
+                }
+                $principalPayment = min($balance, $scheduledPrincipal + $extraAmount);
+                $balance = max(0, $balance - $principalPayment);
+                $schedule[] = [
+                    'date' => $period->format('Y-m-d'),
+                    'payment' => round($interest + $principalPayment, 2),
+                    'interest' => round($interest, 2),
+                    'principal' => round($principalPayment, 2),
+                    'extra_payment' => round(min($extraAmount, max(0, $principalPayment - $scheduledPrincipal)), 2),
+                    'balance' => round($balance, 2),
+                ];
+            }
+            $loan['monthly_payment'] = round($monthlyPayment, 2);
+            $loan['remaining_balance'] = round($balance, 2);
+            $loan['interest_total'] = round(array_sum(array_column($schedule, 'interest')), 2);
+            $loan['schedule'] = $schedule;
+        }
+        unset($loan);
+        respond(['loans' => $loans]);
+    }
+
+    if ($path === '/loans' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $bank = trim((string)($input['bank'] ?? ''));
+        $principal = filter_var($input['principal'] ?? null, FILTER_VALIDATE_FLOAT);
+        $interest = filter_var($input['interest_rate'] ?? null, FILTER_VALIDATE_FLOAT);
+        $monthlyPayment = filter_var($input['monthly_payment'] ?? null, FILTER_VALIDATE_FLOAT);
+        $fixedPaymentMode = array_key_exists('monthly_payment', $input);
+        $repayment = $fixedPaymentMode ? null : filter_var($input['repayment_rate'] ?? null, FILTER_VALIDATE_FLOAT);
+        $term = filter_var($input['term_months'] ?? null, FILTER_VALIDATE_INT);
+        $startDate = $input['start_date'] ?? '';
+        if (!$propertyId || $bank === '' || mb_strlen($bank) > 160 || $principal === false || $principal <= 0
+            || $interest === false || $interest < 0 || $interest > 100
+            || (!$fixedPaymentMode && ($repayment === false || $repayment <= 0 || $repayment > 100
+                || $term === false || $term < 1 || $term > 600))
+            || ($fixedPaymentMode && ($monthlyPayment === false || $monthlyPayment <= 0))
+            || !valid_date($startDate)) {
+            respond(['error' => 'Bitte prüfen Sie die Kreditangaben.'], 422);
+        }
+        if ($fixedPaymentMode) {
+            $balance = (float)$principal;
+            $monthlyInterestRate = (float)$interest / 1200;
+            $firstInterest = $balance * $monthlyInterestRate;
+            if ($monthlyPayment <= $firstInterest) {
+                respond(['error' => 'Die Monatsrate muss höher als die anfänglichen Monatszinsen sein.'], 422);
+            }
+            $term = 0;
+            while ($balance > 0.005 && $term < 600) {
+                $interestPart = $balance * $monthlyInterestRate;
+                $balance = max(0, $balance - min($balance, (float)$monthlyPayment - $interestPart));
+                $term++;
+            }
+            if ($balance > 0.005) {
+                respond(['error' => 'Mit dieser Monatsrate dauert die Rückzahlung länger als 600 Monate.'], 422);
+            }
+            $repayment = 0;
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $insert = $db->prepare('INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert->execute([$userId, $propertyId, $bank, $principal, $interest, $repayment, $term, $fixedPaymentMode ? $monthlyPayment : null, $startDate]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/loans/(\d+)/extra-payments$#', $path, $matches) === 1 && $method === 'POST') {
+        $loanId = (int)$matches[1];
+        $input = request_data();
+        $date = $input['payment_date'] ?? '';
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        if (!valid_date($date) || $amount === false || $amount <= 0) {
+            respond(['error' => 'Bitte prüfen Sie Datum und Sondertilgungsbetrag.'], 422);
+        }
+        $loan = $db->prepare('SELECT property_id FROM loans WHERE id = ?');
+        $loan->execute([$loanId]);
+        $loanPropertyId = $loan->fetchColumn();
+        if ($loanPropertyId === false) {
+            respond(['error' => 'Kredit nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$loanPropertyId, 'edit');
+        $insert = $db->prepare('INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (?, ?, ?, ?)');
+        $insert->execute([$userId, $loanId, $date, $amount]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if ($path === '/bookings' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $query = "SELECT b.id, b.property_id, p.name AS property_name, b.booking_number, b.guest_name, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.property_id IN ({$visiblePropertySql})";
+        $params = [];
+        if ($propertyId !== null) {
+            $query .= ' AND b.property_id = ?';
+            $params[] = $propertyId;
+        }
+        $query .= ' ORDER BY b.arrival DESC LIMIT 1000';
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        respond(['bookings' => $statement->fetchAll()]);
+    }
+
+    if ($path === '/bookings/import' && $method === 'POST') {
+        $input = request_data();
+        $rows = $input['bookings'] ?? null;
+        if (!is_array($rows) || count($rows) < 1 || count($rows) > 500) {
+            respond(['error' => 'Der Import muss zwischen 1 und 500 Buchungen enthalten.'], 422);
+        }
+        $db->beginTransaction();
+        $inserted = 0;
+        $duplicates = 0;
+        try {
+            foreach ($rows as $booking) {
+                if (!is_array($booking)) {
+                    throw new InvalidArgumentException('Ungültige Buchungszeile.');
+                }
+                $propertyId = filter_var($booking['property_id'] ?? null, FILTER_VALIDATE_INT);
+                $number = trim((string)($booking['booking_number'] ?? ''));
+                $arrival = $booking['arrival'] ?? '';
+                $departure = $booking['departure'] ?? '';
+                $platform = trim((string)($booking['platform'] ?? ''));
+                $guest = trim((string)($booking['guest_name'] ?? ''));
+                $amount = filter_var($booking['amount'] ?? 0, FILTER_VALIDATE_FLOAT);
+                $fees = filter_var($booking['fees'] ?? 0, FILTER_VALIDATE_FLOAT);
+                $payout = filter_var($booking['payout'] ?? 0, FILTER_VALIDATE_FLOAT);
+                if (!$propertyId || $number === '' || mb_strlen($number) > 160 || !valid_date($arrival) || !valid_date($departure)
+                    || $departure <= $arrival || mb_strlen($platform) > 80 || mb_strlen($guest) > 160
+                    || $amount === false || $amount < 0 || $fees === false || $fees < 0 || $payout === false || $payout < 0) {
+                    throw new InvalidArgumentException('Eine Buchungszeile enthält ungültige Werte.');
+                }
+                $lock = $db->prepare('SELECT id FROM properties WHERE id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
+                $lock->execute([$propertyId]);
+                if (!$lock->fetchColumn()) {
+                    throw new InvalidArgumentException('Ferienwohnung nicht gefunden.');
+                }
+                require_property_access($db, $user, (int)$propertyId, 'edit');
+                $exists = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND booking_number = ?');
+                $exists->execute([$propertyId, $number]);
+                if ($exists->fetchColumn()) {
+                    $duplicates++;
+                    continue;
+                }
+                $block = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
+                $block->execute([$propertyId, $departure, $arrival]);
+                if ($block->fetchColumn()) {
+                    throw new InvalidArgumentException('Eine Buchung im Import überschneidet sich mit einer Kalendersperrung.');
+                }
+                $insert = $db->prepare('INSERT INTO bookings (user_id, property_id, booking_number, guest_name, platform, arrival, departure, amount, fees, payout) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                $insert->execute([$userId, $propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout]);
+                $inserted++;
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            $db->rollBack();
+            if ($error instanceof InvalidArgumentException) {
+                respond(['error' => $error->getMessage()], 422);
+            }
+            throw $error;
+        }
+        respond(['inserted' => $inserted, 'duplicates' => $duplicates]);
+    }
+
+    if ($path === '/calendar' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT);
+        $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT);
+        $month = filter_input(INPUT_GET, 'month', FILTER_VALIDATE_INT);
+        if (!$propertyId || !$year || !$month || $year < 2000 || $year > 2100 || $month < 1 || $month > 12) {
+            respond(['error' => 'Bitte wählen Sie Ferienwohnung, Monat und Jahr.'], 422);
+        }
+        require_property_access($db, $user, (int)$propertyId);
+        $first = new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
+        $next = $first->modify('+1 month');
+        $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? ORDER BY arrival');
+        $statement->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
+        $bookings = $statement->fetchAll();
+        $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
+        $blocksQuery->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
+        $blocks = $blocksQuery->fetchAll();
+        $nights = 0;
+        foreach ($bookings as $booking) {
+            $start = max($first->getTimestamp(), (new DateTimeImmutable((string)$booking['arrival']))->getTimestamp());
+            $end = min($next->getTimestamp(), (new DateTimeImmutable((string)$booking['departure']))->getTimestamp());
+            $nights += max(0, (int)(($end - $start) / 86400));
+        }
+        respond([
+            'bookings' => $bookings,
+            'blocks' => $blocks,
+            'occupied_nights' => $nights,
+            'days_in_month' => (int)$first->format('t'),
+            'occupancy_rate' => round($nights / (int)$first->format('t') * 100, 1),
+        ]);
+    }
+
+    if ($path === '/calendar/blocks' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $startDate = $input['start_date'] ?? '';
+        $endDate = $input['end_date'] ?? '';
+        $description = trim((string)($input['description'] ?? ''));
+        if (!$propertyId || !valid_date($startDate) || !valid_date($endDate) || $endDate <= $startDate
+            || (new DateTimeImmutable($startDate))->diff(new DateTimeImmutable($endDate))->days > 366
+            || mb_strlen($description) > 255) {
+            respond(['error' => 'Bitte prüfen Sie Zeitraum und Beschreibung der Sperrung.'], 422);
+        }
+        $db->beginTransaction();
+        try {
+            $lock = $db->prepare('SELECT id FROM properties WHERE id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
+            $lock->execute([$propertyId]);
+            if (!$lock->fetch()) {
+                $db->rollBack();
+                respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
+            }
+            require_property_access($db, $user, (int)$propertyId, 'edit');
+            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? LIMIT 1');
+            $bookingConflict->execute([$propertyId, $endDate, $startDate]);
+            $blockConflict = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
+            $blockConflict->execute([$propertyId, $endDate, $startDate]);
+            if ($bookingConflict->fetchColumn() || $blockConflict->fetchColumn()) {
+                $db->rollBack();
+                respond(['error' => 'Der Zeitraum überschneidet sich mit einer Buchung oder bestehenden Sperrung.'], 409);
+            }
+            $insert = $db->prepare('INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, description) VALUES (?, ?, ?, ?, ?)');
+            $insert->execute([$userId, $propertyId, $startDate, $endDate, $description]);
+            $id = (int)$db->lastInsertId();
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+        respond(['id' => $id], 201);
+    }
+
+    if ($path === '/documents' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $query = "SELECT id, property_id, document_type, description, document_date, original_name, mime_type, created_at FROM documents WHERE property_id IN ({$visiblePropertySql})";
+        $params = [];
+        if ($propertyId !== null) {
+            $query .= ' AND property_id = ?';
+            $params[] = $propertyId;
+        }
+        $query .= ' ORDER BY created_at DESC';
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        respond(['documents' => $statement->fetchAll()]);
+    }
+
+    if ($path === '/documents' && $method === 'POST') {
+        $propertyId = filter_var($_POST['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $type = trim((string)($_POST['document_type'] ?? ''));
+        $description = trim((string)($_POST['description'] ?? ''));
+        $documentDate = $_POST['document_date'] ?? '';
+        $upload = $_FILES['file'] ?? null;
+        $allowed = [
+            'pdf' => 'application/pdf',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ];
+        if (!$propertyId || $type === '' || mb_strlen($type) > 80 || mb_strlen($description) > 500
+            || ($documentDate !== '' && !valid_date($documentDate)) || !is_array($upload)
+            || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || (int)$upload['size'] > 10 * 1024 * 1024) {
+            respond(['error' => 'Bitte prüfen Sie Ferienwohnung, Angaben und Datei (max. 10 MB).'], 422);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $extension = strtolower(pathinfo((string)$upload['name'], PATHINFO_EXTENSION));
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file((string)$upload['tmp_name']);
+        if (!isset($allowed[$extension]) || $mime !== $allowed[$extension]) {
+            respond(['error' => 'Erlaubt sind PDF, JPG, PNG, XLSX und DOCX.'], 422);
+        }
+        $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
+        $directory = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'documents';
+        if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
+            respond(['error' => 'Dokumentenspeicher ist nicht verfügbar.'], 500);
+        }
+        chmod($directory, 0700);
+        $key = bin2hex(random_bytes(24)) . '.' . $extension;
+        if (!move_uploaded_file((string)$upload['tmp_name'], $directory . DIRECTORY_SEPARATOR . $key)) {
+            respond(['error' => 'Datei konnte nicht gespeichert werden.'], 500);
+        }
+        chmod($directory . DIRECTORY_SEPARATOR . $key, 0600);
+        $insert = $db->prepare('INSERT INTO documents (user_id, property_id, document_type, description, document_date, storage_key, original_name, mime_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert->execute([$userId, $propertyId, $type, $description, $documentDate ?: null, $key, basename((string)$upload['name']), $mime]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/documents/(\d+)/download$#', $path, $matches) === 1 && $method === 'GET') {
+        $statement = $db->query("SELECT storage_key, original_name, mime_type FROM documents WHERE id = " . (int)$matches[1] . " AND property_id IN ({$visiblePropertySql})");
+        $document = $statement->fetch();
+        if (!$document) {
+            respond(['error' => 'Dokument nicht gefunden.'], 404);
+        }
+        $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
+        $file = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'documents' . DIRECTORY_SEPARATOR . $document['storage_key'];
+        if (!is_file($file)) {
+            respond(['error' => 'Dokumentendatei wurde nicht gefunden.'], 404);
+        }
+        header('Content-Type: ' . $document['mime_type']);
+        header('Content-Length: ' . filesize($file));
+        header('Content-Disposition: attachment; filename="download"; filename*=UTF-8\'\'' . rawurlencode((string)$document['original_name']));
+        header('Cache-Control: private, no-store');
+        readfile($file);
+        exit;
+    }
+
+    if ($path === '/property-tax' && $method === 'GET') {
+        $statement = $db->query("SELECT s.id, s.property_id, p.name AS property_name, s.annual_amount, s.interval_months, s.next_due FROM property_tax_settings s JOIN properties p ON p.id = s.property_id WHERE s.property_id IN ({$visiblePropertySql}) ORDER BY p.name");
+        $payments = $db->query("SELECT id, property_id, payment_date, amount, description FROM property_tax_payments WHERE property_id IN ({$visiblePropertySql}) ORDER BY payment_date DESC");
+        respond(['settings' => $statement->fetchAll(), 'payments' => $payments->fetchAll()]);
+    }
+
+    if ($path === '/property-tax' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $amount = filter_var($input['annual_amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $interval = filter_var($input['interval_months'] ?? 12, FILTER_VALIDATE_INT);
+        $nextDue = $input['next_due'] ?? '';
+        if (!$propertyId || $amount === false || $amount <= 0 || $interval === false || !in_array($interval, [1, 3, 6, 12], true) || !valid_date($nextDue)) {
+            respond(['error' => 'Bitte prüfen Sie Grundsteuerbetrag, Intervall und Fälligkeit.'], 422);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $exists = $db->prepare('SELECT id FROM property_tax_settings WHERE property_id = ?');
+        $exists->execute([$propertyId]);
+        if ($exists->fetchColumn()) {
+            $save = $db->prepare('UPDATE property_tax_settings SET annual_amount = ?, interval_months = ?, next_due = ? WHERE property_id = ?');
+            $save->execute([$amount, $interval, $nextDue, $propertyId]);
+        } else {
+            $save = $db->prepare('INSERT INTO property_tax_settings (user_id, property_id, annual_amount, interval_months, next_due) VALUES (?, ?, ?, ?, ?)');
+            $save->execute([$userId, $propertyId, $amount, $interval, $nextDue]);
+        }
+        respond(['ok' => true], 201);
+    }
+
+    if ($path === '/property-tax/payments' && $method === 'POST') {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $date = $input['payment_date'] ?? '';
+        $description = trim((string)($input['description'] ?? 'Grundsteuer'));
+        if (!$propertyId || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 255) {
+            respond(['error' => 'Bitte prüfen Sie die Zahlungsangaben.'], 422);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $save = $db->prepare('INSERT INTO property_tax_payments (user_id, property_id, payment_date, amount, description) VALUES (?, ?, ?, ?, ?)');
+        $save->execute([$userId, $propertyId, $date, $amount, $description]);
+        respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if ($path === '/tax/euer' && $method === 'GET') {
+        $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT) ?: (int)date('Y');
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($year < 2000 || $year > 2100) {
+            respond(['error' => 'Ungültiges Steuerjahr.'], 422);
+        }
+        $start = sprintf('%04d-01-01', $year);
+        $end = sprintf('%04d-01-01', $year + 1);
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $propertyFilter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
+        $statement = $db->query("SELECT t.kind, t.category, SUM(t.amount) AS total FROM transactions t WHERE t.property_id IN ({$propertyFilter}) AND t.transaction_date >= '{$start}' AND t.transaction_date < '{$end}' GROUP BY t.kind, t.category ORDER BY t.kind, t.category");
+        $categories = $statement->fetchAll();
+        $income = 0.0;
+        $expenses = 0.0;
+        $nonDeductibleLoanPrincipal = 0.0;
+        foreach ($categories as $category) {
+            if ($category['kind'] === 'income') {
+                $income += (float)$category['total'];
+            } else {
+                $expenses += (float)$category['total'];
+                if (in_array($category['category'], ['Kreditrate', 'Tilgung'], true)) {
+                    $nonDeductibleLoanPrincipal += (float)$category['total'];
+                }
+            }
+        }
+        $deductibleExpenses = max(0, $expenses - $nonDeductibleLoanPrincipal);
+        $properties = $db->query("SELECT id, name, purchase_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
+        $afa = [];
+        $afaTotal = 0.0;
+        foreach ($properties->fetchAll() as $property) {
+            if (!$property['purchase_date'] || substr((string)$property['purchase_date'], 0, 4) > (string)$year) {
+                continue;
+            }
+            $depreciation = calculate_afa($property, $year);
+            $afaTotal += $depreciation['year_afa'];
+            $afa[] = ['property_id' => (int)$property['id'], 'property_name' => $property['name'], ...$depreciation];
+        }
+        $interest = $db->query("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE property_id IN ({$propertyFilter}) AND kind = 'expense' AND category = 'Zinsen' AND transaction_date >= '{$start}' AND transaction_date < '{$end}'");
+        $taxPayments = $db->query("SELECT property_id, payment_date, amount FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= '{$start}' AND payment_date < '{$end}'");
+        $taxPaymentTotal = 0.0;
+        $duplicateTaxPayment = $db->prepare("SELECT id FROM transactions WHERE property_id = ? AND kind = 'expense' AND category = 'Grundsteuer' AND transaction_date = ? AND amount = ? LIMIT 1");
+        foreach ($taxPayments->fetchAll() as $taxPayment) {
+            $duplicateTaxPayment->execute([(int)$taxPayment['property_id'], $taxPayment['payment_date'], $taxPayment['amount']]);
+            if (!$duplicateTaxPayment->fetchColumn()) {
+                $taxPaymentTotal += (float)$taxPayment['amount'];
+            }
+        }
+        if ($taxPaymentTotal > 0) {
+            $expenses += $taxPaymentTotal;
+            $deductibleExpenses += $taxPaymentTotal;
+            $categories[] = ['kind' => 'expense', 'category' => 'Grundsteuer', 'total' => number_format($taxPaymentTotal, 2, '.', '')];
+        }
+        $taxPaymentsByProperty = $db->query("SELECT property_id, SUM(amount) AS total FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= '{$start}' AND payment_date < '{$end}' GROUP BY property_id");
+        respond([
+            'year' => $year,
+            'categories' => $categories,
+            'income' => round($income, 2),
+            'expenses' => round($expenses, 2),
+            'deductible_expenses' => round($deductibleExpenses, 2),
+            'afa' => $afa,
+            'afa_total' => round($afaTotal, 2),
+            'interest_expenses' => round((float)$interest->fetchColumn(), 2),
+            'property_tax_payments' => $taxPaymentsByProperty->fetchAll(),
+            'taxable_result_before_afa' => round($income - $deductibleExpenses, 2),
+            'taxable_result_after_afa' => round($income - $deductibleExpenses - $afaTotal, 2),
+        ]);
+    }
+
+    if ($path === '/analytics' && $method === 'GET') {
+        $group = $_GET['group'] ?? 'month';
+        if (!in_array($group, ['day', 'week', 'month', 'quarter', 'year'], true)) {
+            respond(['error' => 'Ungültige Zeitgruppierung.'], 422);
+        }
+        $from = $_GET['from'] ?? (new DateTimeImmutable('first day of this month'))->modify('-11 months')->format('Y-m-d');
+        $to = $_GET['to'] ?? (new DateTimeImmutable('today'))->format('Y-m-d');
+        if (!valid_date($from) || !valid_date($to) || $from > $to
+            || (new DateTimeImmutable($from))->diff(new DateTimeImmutable($to))->days > 3660) {
+            respond(['error' => 'Bitte wählen Sie einen gültigen Zeitraum bis maximal zehn Jahre.'], 422);
+        }
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $propertyFilter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
+        $query = "SELECT transaction_date, kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? AND transaction_date <= ?";
+        $params = [$from, $to];
+        $query .= ' GROUP BY transaction_date, kind ORDER BY transaction_date';
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        $points = [];
+        foreach ($statement->fetchAll() as $row) {
+            $date = new DateTimeImmutable((string)$row['transaction_date']);
+            $key = match ($group) {
+                'day' => $date->format('Y-m-d'),
+                'week' => $date->setISODate((int)$date->format('o'), (int)$date->format('W'))->format('Y-m-d'),
+                'month' => $date->format('Y-m'),
+                'quarter' => $date->format('Y') . '-Q' . (string)ceil((int)$date->format('n') / 3),
+                'year' => $date->format('Y'),
+            };
+            $points[$key] ??= ['period' => $key, 'income' => 0.0, 'expense' => 0.0];
+            $points[$key][$row['kind']] += (float)$row['total'];
+        }
+        respond(['from' => $from, 'to' => $to, 'group' => $group, 'points' => array_values($points)]);
+    }
+
+    if ($path === '/forecast' && $method === 'GET') {
+        $forecastMethod = $_GET['method'] ?? 'average';
+        if (!in_array($forecastMethod, ['average', 'seasonal'], true)) {
+            respond(['error' => 'Ungültiges Prognoseverfahren.'], 422);
+        }
+        $forecastYears = isset($_GET['years']) ? filter_var($_GET['years'], FILTER_VALIDATE_INT) : 3;
+        if ($forecastYears === false || $forecastYears < 1 || $forecastYears > 5) {
+            respond(['error' => 'Bitte wählen Sie einen Prognosezeitraum zwischen einem und fünf Jahren.'], 422);
+        }
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $propertyFilter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
+        $query = "SELECT DATE_FORMAT(transaction_date, '%Y-%m') AS period, MONTH(transaction_date) AS month_number, kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? AND transaction_date < ? GROUP BY period, month_number, kind ORDER BY period";
+        if (getenv('DB_DRIVER') === 'sqlite') {
+            $query = "SELECT strftime('%Y-%m', transaction_date) AS period, CAST(strftime('%m', transaction_date) AS INTEGER) AS month_number, kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? AND transaction_date < ? GROUP BY period, month_number, kind ORDER BY period";
+        }
+        $since = (new DateTimeImmutable('first day of this month'))->modify('-35 months')->format('Y-m-d');
+        $params = [$since, (new DateTimeImmutable('first day of next month'))->format('Y-m-d')];
+        $statement = $db->prepare($query);
+        $statement->execute($params);
+        $history = [];
+        $historyEnd = (new DateTimeImmutable('first day of next month'))->setTime(0, 0);
+        for ($month = new DateTimeImmutable($since); $month < $historyEnd; $month = $month->modify('+1 month')) {
+            $period = $month->format('Y-m');
+            $history[$period] = ['month_number' => (int)$month->format('n'), 'income' => 0.0, 'expense' => 0.0];
+        }
+        foreach ($statement->fetchAll() as $row) {
+            $period = (string)$row['period'];
+            if (isset($history[$period])) {
+                $history[$period][$row['kind']] = (float)$row['total'];
+            }
+        }
+        $recurringQuery = "SELECT interval_months, amount, start_date, end_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})";
+        $recurringStatement = $db->query($recurringQuery);
+        $recurringRows = $recurringStatement->fetchAll();
+        foreach ($history as $period => $monthData) {
+            $monthDate = new DateTimeImmutable($period . '-01');
+            $recurringAmount = 0.0;
+            foreach ($recurringRows as $recurring) {
+                $recurringStart = new DateTimeImmutable(substr((string)$recurring['start_date'], 0, 7) . '-01');
+                $monthsElapsed = ((int)$monthDate->format('Y') - (int)$recurringStart->format('Y')) * 12
+                    + (int)$monthDate->format('n') - (int)$recurringStart->format('n');
+                $endMonth = $recurring['end_date'] ? substr((string)$recurring['end_date'], 0, 7) : null;
+                if ($monthsElapsed >= 0 && $monthsElapsed % (int)$recurring['interval_months'] === 0
+                    && ($endMonth === null || $period <= $endMonth)) {
+                    $recurringAmount += (float)$recurring['amount'];
+                }
+            }
+            $history[$period]['expense'] = max(0, $monthData['expense'] - $recurringAmount);
+        }
+        $average = ['income' => 0.0, 'expense' => 0.0];
+        $seasonal = [];
+        foreach ($history as $monthData) {
+            foreach (['income', 'expense'] as $kind) {
+                $average[$kind] += $monthData[$kind];
+                $seasonal[$monthData['month_number']][$kind][] = $monthData[$kind];
+            }
+        }
+        $historyCount = max(1, count($history));
+        $average = array_map(static fn(float $sum): float => $sum / $historyCount, $average);
+        $start = new DateTimeImmutable('first day of next month');
+        $lastMonth = new DateTimeImmutable(sprintf('%04d-12-01', (int)$start->format('Y') + $forecastYears - 1));
+        $monthCount = max(0, ((int)$lastMonth->format('Y') - (int)$start->format('Y')) * 12
+            + (int)$lastMonth->format('n') - (int)$start->format('n') + 1);
+        $forecast = [];
+        for ($offset = 0; $offset < $monthCount; $offset++) {
+            $monthDate = $start->modify("+{$offset} months");
+            $monthNumber = (int)$monthDate->format('n');
+            $period = $monthDate->format('Y-m');
+            $recurringAmount = 0.0;
+            foreach ($recurringRows as $recurring) {
+                $recurringStart = new DateTimeImmutable(substr((string)$recurring['start_date'], 0, 7) . '-01');
+                $monthsElapsed = ((int)$monthDate->format('Y') - (int)$recurringStart->format('Y')) * 12
+                    + (int)$monthDate->format('n') - (int)$recurringStart->format('n');
+                $endMonth = $recurring['end_date'] ? substr((string)$recurring['end_date'], 0, 7) : null;
+                if ($monthsElapsed >= 0 && $monthsElapsed % (int)$recurring['interval_months'] === 0
+                    && ($endMonth === null || $period <= $endMonth)) {
+                    $recurringAmount += (float)$recurring['amount'];
+                }
+            }
+            $point = ['period' => $period, 'income' => 0.0, 'expense' => 0.0, 'recurring_expenses' => round($recurringAmount, 2)];
+            foreach (['income', 'expense'] as $kind) {
+                $values = $seasonal[$monthNumber][$kind] ?? [];
+                $point[$kind] = round($forecastMethod === 'seasonal' && count($values) > 0 ? array_sum($values) / count($values) : $average[$kind], 2);
+            }
+            $point['expense'] = round($point['expense'] + $recurringAmount, 2);
+            $forecast[] = $point;
+        }
+        $annualForecast = [];
+        $currentYear = (int)date('Y');
+        for ($offset = 0; $offset < $forecastYears; $offset++) {
+            $year = $currentYear + $offset;
+            $annualForecast[$year] = ['year' => $year, 'income' => 0.0, 'expense' => 0.0];
+        }
+        $actualStart = sprintf('%04d-01-01', $currentYear);
+        $actualEnd = (new DateTimeImmutable('today'))->format('Y-m-d');
+        $actualQuery = $db->prepare("SELECT kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? AND transaction_date <= ? GROUP BY kind");
+        $actualQuery->execute([$actualStart, $actualEnd]);
+        foreach ($actualQuery->fetchAll() as $row) {
+            $annualForecast[$currentYear][$row['kind']] = (float)$row['total'];
+        }
+        foreach ($forecast as $point) {
+            $year = (int)substr($point['period'], 0, 4);
+            if (isset($annualForecast[$year])) {
+                $annualForecast[$year]['income'] += $point['income'];
+                $annualForecast[$year]['expense'] += $point['expense'];
+            }
+        }
+        foreach ($annualForecast as &$yearly) {
+            $yearly['income'] = round($yearly['income'], 2);
+            $yearly['expense'] = round($yearly['expense'], 2);
+            $yearly['profit'] = round($yearly['income'] - $yearly['expense'], 2);
+        }
+        unset($yearly);
+        respond([
+            'method' => $forecastMethod,
+            'history_months' => count($history),
+            'forecast_years' => $forecastYears,
+            'forecast' => $forecast,
+            'annual_forecast' => array_values($annualForecast),
+        ]);
+    }
+
+    if ($path === '/export.euer.csv' && $method === 'GET') {
+        $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT) ?: (int)date('Y');
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        if ($year < 2000 || $year > 2100) {
+            respond(['error' => 'Ungültiges Steuerjahr.'], 422);
+        }
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $propertyFilter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
+        $query = "SELECT t.transaction_date, p.name, t.kind, t.category, t.amount, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$propertyFilter}) AND t.transaction_date >= ? AND t.transaction_date < ? ORDER BY t.transaction_date";
+        $statement = $db->prepare($query);
+        $statement->execute([sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)]);
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="euer-' . $year . '.csv"');
+        header('Cache-Control: private, no-store');
+        $output = fopen('php://output', 'w');
+        fwrite($output, "\xEF\xBB\xBF");
+        fputcsv($output, ['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag', 'Beschreibung'], ';');
+        $writeRow = static function (array $row) use ($output): void {
+            foreach ([1, 3, 5] as $index) {
+                if (preg_match('/^[\x00-\x20]*[=+\-@]/', (string)($row[$index] ?? ''))) {
+                    $row[$index] = "'" . $row[$index];
+                }
+            }
+            fputcsv($output, $row, ';');
+        };
+        while ($row = $statement->fetch(PDO::FETCH_NUM)) {
+            $row[2] = $row[2] === 'income' ? 'Einnahme' : 'Ausgabe';
+            $writeRow($row);
+        }
+        $taxPayments = $db->prepare("SELECT tp.property_id, p.name, tp.payment_date, tp.amount, tp.description FROM property_tax_payments tp JOIN properties p ON p.id = tp.property_id WHERE tp.property_id IN ({$propertyFilter}) AND tp.payment_date >= ? AND tp.payment_date < ?");
+        $taxPayments->execute([sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)]);
+        $duplicateTaxPayment = $db->prepare("SELECT id FROM transactions WHERE property_id = ? AND kind = 'expense' AND category = 'Grundsteuer' AND transaction_date = ? AND amount = ? LIMIT 1");
+        while ($payment = $taxPayments->fetch()) {
+            $duplicateTaxPayment->execute([(int)$payment['property_id'], $payment['payment_date'], $payment['amount']]);
+            if (!$duplicateTaxPayment->fetchColumn()) {
+                $writeRow([$payment['payment_date'], $payment['name'], 'Ausgabe', 'Grundsteuer', $payment['amount'], $payment['description']]);
+            }
+        }
+        $properties = $db->query("SELECT name, purchase_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
+        foreach ($properties->fetchAll() as $property) {
+            if (!$property['purchase_date'] || substr((string)$property['purchase_date'], 0, 4) > (string)$year) {
+                continue;
+            }
+            $depreciation = calculate_afa($property, $year);
+            $writeRow([sprintf('%04d-12-31', $year), $property['name'], 'Ausgabe', 'AfA', $depreciation['year_afa'], 'Jahresabschreibung']);
+        }
+        fclose($output);
+        exit;
+    }
+
+    if ($path === '/dashboard' && $method === 'GET') {
+        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        $today = new DateTimeImmutable('today');
+        $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT);
+        $month = filter_input(INPUT_GET, 'month', FILTER_VALIDATE_INT);
+        $year = $year !== false && $year !== null && $year >= 2000 && $year <= 2100 ? $year : (int)$today->format('Y');
+        $month = $month !== false && $month !== null && $month >= 1 && $month <= 12 ? $month : (int)$today->format('m');
+        $monthStart = new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
+        if ($propertyId !== null) {
+            require_property_access($db, $user, $propertyId);
+        }
+        $propertyFilter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
+        $currentMonth = $monthStart->format('Y-m-d');
+        $nextMonth = $monthStart->modify('+1 month')->format('Y-m-d');
+        $yearStart = $monthStart->setDate($year, 1, 1)->format('Y-m-d');
+        $nextYear = $monthStart->setDate($year + 1, 1, 1)->format('Y-m-d');
+        $query = "SELECT
+            COALESCE(SUM(CASE WHEN kind = 'income' AND transaction_date = CURRENT_DATE THEN amount ELSE 0 END), 0) AS income_today,
+            COALESCE(SUM(CASE WHEN kind = 'income' AND transaction_date >= ? AND transaction_date < ? THEN amount ELSE 0 END), 0) AS income_month,
+            COALESCE(SUM(CASE WHEN kind = 'expense' AND transaction_date >= ? AND transaction_date < ? THEN amount ELSE 0 END), 0) AS expense_month,
+            COALESCE(SUM(CASE WHEN kind = 'income' AND transaction_date >= ? AND transaction_date < ? THEN amount ELSE 0 END), 0) AS income_year,
+            COALESCE(SUM(CASE WHEN kind = 'expense' AND transaction_date >= ? AND transaction_date < ? THEN amount ELSE 0 END), 0) AS expense_year
+            FROM transactions WHERE property_id IN ({$propertyFilter})";
+        $statement = $db->prepare($query);
+        $params = [$currentMonth, $nextMonth, $currentMonth, $nextMonth, $yearStart, $nextYear, $yearStart, $nextYear];
+        $statement->execute($params);
+        $totals = $statement->fetch();
+
+        $balanceQuery = "SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS profit FROM transactions WHERE property_id IN ({$propertyFilter})";
+        $balance = $db->query($balanceQuery);
+        $totals['profit'] = $balance->fetchColumn();
+
+        $loanQuery = "SELECT COALESCE(SUM(l.principal), 0) AS loan_balance FROM loans l WHERE l.property_id IN ({$propertyFilter})";
+        $loans = $db->query($loanQuery);
+        $totals['loan_balance'] = $loans->fetchColumn();
+
+        $chartStart = (new DateTimeImmutable('first day of this month'))->modify('-11 months')->format('Y-m-d');
+        $monthExpression = getenv('DB_DRIVER') === 'sqlite'
+            ? "strftime('%Y-%m', transaction_date)"
+            : "DATE_FORMAT(transaction_date, '%Y-%m')";
+        $monthlyQuery = "SELECT {$monthExpression} AS month, kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? GROUP BY month, kind ORDER BY month";
+        $monthly = $db->prepare($monthlyQuery);
+        $monthly->execute([$chartStart]);
+        respond(['totals' => $totals, 'monthly' => $monthly->fetchAll()]);
+    }
+
+    if ($path === '/export.csv' && $method === 'GET') {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="finanzen.csv"');
+        header('Cache-Control: no-store');
+        $output = fopen('php://output', 'w');
+        fwrite($output, "\xEF\xBB\xBF");
+        fputcsv($output, ['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag', 'Beschreibung'], ';');
+        $statement = $db->query("SELECT t.transaction_date, p.name, t.kind, t.category, t.amount, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY t.transaction_date DESC");
+        while ($row = $statement->fetch(PDO::FETCH_NUM)) {
+            $row[2] = $row[2] === 'income' ? 'Einnahme' : 'Ausgabe';
+            foreach ([1, 3, 5] as $index) {
+                if (preg_match('/^[\x00-\x20]*[=+\-@]/', (string)$row[$index])) {
+                    $row[$index] = "'" . $row[$index];
+                }
+            }
+            fputcsv($output, $row, ';');
+        }
+        fclose($output);
+        exit;
+    }
+
+    respond(['error' => 'Endpunkt nicht gefunden.'], 404);
+} catch (Throwable $error) {
+    error_log($error->getMessage());
+    respond(['error' => 'Die Anfrage konnte nicht verarbeitet werden.'], 500);
+}

@@ -1,0 +1,42 @@
+<?php
+declare(strict_types=1);
+
+putenv('DB_DRIVER=sqlite');
+putenv('DB_DATABASE=:memory:');
+require __DIR__ . '/../public/api/bootstrap.php';
+
+$cases = [
+    ['valid ISO date', valid_date('2026-10-30'), true],
+    ['reject malformed date', valid_date('30.10.2026'), false],
+    ['reject impossible date', valid_date('2026-02-30'), false],
+    ['reject non-string date', valid_date(20261030), false],
+];
+
+$db = database();
+$sqliteSchema = file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sqlite.sql');
+$db->exec($sqliteSchema);
+foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql'] as $migration) {
+    $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/' . $migration));
+}
+foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses'] as $tableName) {
+    $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
+    $table->execute([$tableName]);
+    $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];
+}
+$monthlyPaymentColumn = $db->query("PRAGMA table_info('loans')");
+$loanColumns = array_column($monthlyPaymentColumn->fetchAll(PDO::FETCH_ASSOC), 'name');
+$cases[] = ['SQLite loans schema supports fixed monthly payments', in_array('monthly_payment', $loanColumns, true), true];
+
+$failed = 0;
+foreach ($cases as [$name, $actual, $expected]) {
+    if ($actual !== $expected) {
+        fwrite(STDERR, "FAIL: {$name}\n");
+        $failed++;
+    }
+}
+
+if ($failed > 0) {
+    exit(1);
+}
+
+fwrite(STDOUT, count($cases) . " validation tests passed.\n");

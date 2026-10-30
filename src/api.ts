@@ -1,0 +1,74 @@
+export interface User {
+  id: number;
+  name: string;
+  email: string;
+  role: 'admin' | 'user';
+  account_status: 'pending' | 'active' | 'disabled';
+  can_create_properties: boolean;
+}
+
+export interface Property {
+  id: number;
+  name: string;
+  address: string;
+  purchase_price: string;
+  purchase_date: string | null;
+  living_area: string | null;
+  inventory_price: string;
+  building_share: string;
+  land_share: string;
+  depreciation_rate: string;
+  active: boolean;
+  can_edit: boolean;
+}
+
+export interface Transaction {
+  id: number;
+  property_id: number;
+  property_name: string;
+  kind: 'income' | 'expense';
+  category: string;
+  amount: string;
+  transaction_date: string;
+  description: string;
+}
+
+export interface DashboardData {
+  totals: Record<string, string>;
+  monthly: Array<{ month: string; kind: 'income' | 'expense'; total: string }>;
+}
+
+let csrfToken = '';
+const apiBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api`;
+
+export const apiUrl = (path: string) => `${apiBase}${path}`;
+
+export async function initializeSession(): Promise<User | null> {
+  const response = await fetch(apiUrl('/session'), { credentials: 'same-origin' });
+  const data = (await response.json()) as { csrf: string; user: User | null };
+  csrfToken = data.csrf;
+  return data.user;
+}
+
+export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const response = await fetch(apiUrl(path), {
+    method,
+    credentials: 'same-origin',
+    headers: {
+      ...(body === undefined || isFormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(method === 'GET' ? {} : { 'X-CSRF-Token': csrfToken }),
+    },
+    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+  });
+  const data = (await response.json()) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.');
+  }
+  return data;
+}
+
+export function euro(value: string | number | undefined): string {
+  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
+    .format(Number(value ?? 0));
+}

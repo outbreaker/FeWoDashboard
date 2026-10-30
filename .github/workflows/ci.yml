@@ -1,0 +1,257 @@
+name: CI and deployment
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Validate PHP
+        run: |
+          php -v
+          php -m | grep -q pdo_mysql
+          php -m | grep -q pdo_sqlite
+          npm test
+          find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Check dependency advisories
+        run: npm audit --audit-level=moderate
+      - name: Build frontend
+        run: npm run build
+
+      - name: Test Docker image and demo account
+        run: ./test.sh
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment:
+      name: PROD
+    permissions:
+      contents: read
+    env:
+      DB_HOST: ${{ secrets.DB_HOST || secrets.DB_SERVER }}
+      DB_DATABASE: ${{ secrets.DB_DATABASE || secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
+      APP_URL: https://dashboard.salz-und-kiefer.de
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+      MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
+      ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build production frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Prepare private database configuration
+        run: |
+          : "${DB_HOST:?Missing DB_HOST or DB_SERVER secret}"
+          : "${DB_DATABASE:?Missing DB_DATABASE or DB_NAME secret}"
+          : "${DB_USER:?Missing DB_USER secret}"
+          : "${DB_PASSWORD?Missing DB_PASSWORD secret}"
+          : "${ADMIN_REGISTRATION_CODE:?Missing ADMIN_REGISTRATION_CODE secret}"
+          : "${FTP_HOST:?Missing FTP_HOST secret}"
+          : "${FTP_USER:?Missing FTP_USER secret}"
+          : "${FTP_PASSWORD?Missing FTP_PASSWORD secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR or FTP_DIR secret}"
+          if [[ "$FTP_TARGET_DIR" == "." ]]; then
+            echo "FTP_TARGET_DIR must be an absolute path or / for a jailed FTP account." >&2
+            exit 1
+          fi
+          encode_secret() { printf '%s' "$1" | base64 | tr -d '\n'; }
+          cat > "$RUNNER_TEMP/fewodashboard-config.php" <<EOF
+          <?php
+          return [
+              'DB_HOST' => base64_decode('$(encode_secret "$DB_HOST")'),
+              'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
+              'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
+              'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
+              'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
+              'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
+              'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
+              'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
+              'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
+              'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
+          ];
+          EOF
+          chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
+      - name: Apply database migrations
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes php-cli php-mysql
+          FEWODASHBOARD_CONFIG="$RUNNER_TEMP/fewodashboard-config.php" php database/migrate.php
+      - name: Deploy over FTPS
+        run: |
+          sudo apt-get install --yes lftp
+          FTP_CONFIG_DIR="$(dirname "$FTP_TARGET_DIR")"
+          if [[ "$FTP_CONFIG_DIR" == "$FTP_TARGET_DIR" ]]; then FTP_CONFIG_DIR=.; fi
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+            "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"
+
+  build-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build PR preview package
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          npm ci
+          npm run build -- --base "/pr-${PR_NUMBER}/"
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: pr-package
+          path: |
+            public/
+            database/migrations/
+          include-hidden-files: true
+
+  deploy-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [validate, build-pr]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: dev-deploy
+      cancel-in-progress: false
+    environment:
+      name: DEV
+    permissions:
+      contents: read
+    env:
+      DB_HOST: ${{ secrets.DB_HOST || secrets.DB_SERVER }}
+      DB_DATABASE: ${{ secrets.DB_DATABASE || secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
+      DEV_BASE_URL: ${{ secrets.DEV_BASE_URL }}
+      ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+      MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          name: pr-package
+          path: ${{ runner.temp }}/pr-package
+      - name: Prepare DEV database configuration
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          : "${DB_HOST:?Missing DB_HOST or DB_SERVER secret}"
+          : "${DB_DATABASE:?Missing DB_DATABASE or DB_NAME secret}"
+          : "${DB_USER:?Missing DB_USER secret}"
+          : "${DB_PASSWORD?Missing DB_PASSWORD secret}"
+          : "${FTP_HOST:?Missing FTP_HOST secret}"
+          : "${FTP_USER:?Missing FTP_USER secret}"
+          : "${FTP_PASSWORD?Missing FTP_PASSWORD secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR or FTP_DIR secret}"
+          : "${DEV_BASE_URL:?Missing DEV_BASE_URL secret}"
+          : "${ADMIN_REGISTRATION_CODE:?Missing ADMIN_REGISTRATION_CODE secret}"
+          if [[ "$FTP_TARGET_DIR" == "." ]]; then
+           echo "FTP_TARGET_DIR must be an absolute path or / for a jailed FTP account." >&2
+           exit 1
+          fi
+          APP_URL="${DEV_BASE_URL%/}/pr-${PR_NUMBER}"
+          echo "APP_URL=$APP_URL" >> "$GITHUB_ENV"
+          encode_secret() { printf '%s' "$1" | base64 | tr -d '\n'; }
+          cat > "$RUNNER_TEMP/fewodashboard-config.php" <<EOF
+          <?php
+          return [
+             'DB_HOST' => base64_decode('$(encode_secret "$DB_HOST")'),
+             'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
+             'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
+             'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
+             'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
+             'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
+             'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
+             'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
+             'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
+             'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
+          ];
+          EOF
+          chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
+      - name: Add PR SQL migrations to the trusted runner
+        run: |
+          mkdir -p database/migrations
+          cp "$RUNNER_TEMP/pr-package/database/migrations/"* database/migrations/
+      - name: Apply shared DEV database migrations
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes php-cli php-mysql
+          FEWODASHBOARD_CONFIG="$RUNNER_TEMP/fewodashboard-config.php" php <<'PHP'
+          <?php
+          $config = require getenv('FEWODASHBOARD_CONFIG');
+          $db = new PDO(
+              'mysql:host=' . $config['DB_HOST'] . ';dbname=' . $config['DB_DATABASE'] . ';charset=utf8mb4',
+              $config['DB_USER'],
+              $config['DB_PASSWORD'],
+              [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+          );
+          $db->exec('CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(255) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)');
+          foreach (glob(getcwd() . '/database/migrations/*.sql') ?: [] as $migration) {
+              if (str_ends_with($migration, '.sqlite.sql')) {
+                  continue;
+              }
+              $version = basename($migration);
+              $check = $db->prepare('SELECT 1 FROM schema_migrations WHERE version = ?');
+              $check->execute([$version]);
+              if ($check->fetchColumn()) {
+                  continue;
+              }
+              $contents = (string)file_get_contents($migration);
+              foreach (array_filter(array_map('trim', explode(';', $contents))) as $statement) {
+                  $db->exec($statement);
+              }
+              $record = $db->prepare('INSERT INTO schema_migrations (version) VALUES (?)');
+              $record->execute([$version]);
+              fwrite(STDOUT, "Applied {$version}\n");
+          }
+          PHP
+      - name: Deploy PR directory over FTPS
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          sudo apt-get install --yes lftp
+          PR_TARGET_DIR="${FTP_TARGET_DIR%/}/pr-${PR_NUMBER}"
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+           "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mirror --reverse --verbose \"$RUNNER_TEMP/pr-package/public\" \"$PR_TARGET_DIR\"; put \"$RUNNER_TEMP/pr-package/public/.htaccess\" -o \"$PR_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\"; mv \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\" \"$PR_TARGET_DIR/fewodashboard-config.php\"; bye"

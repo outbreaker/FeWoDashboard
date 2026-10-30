@@ -1,0 +1,357 @@
+import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
+import { api, apiUrl, euro, Property } from './api';
+import { downloadWorkbook, parseFirstWorksheet } from './xlsx';
+
+type View = 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax';
+interface Loan {
+  id: number; property_id: number; property_name: string; bank: string; principal: string;
+  interest_rate: string; repayment_rate: string; term_months: number; start_date: string; fixed_payment: boolean;
+  monthly_payment: number; remaining_balance: number; interest_total: number;
+  schedule: Array<{ date: string; payment: number; interest: number; principal: number; extra_payment: number; balance: number }>;
+}
+type LoanScheduleRow = Loan['schedule'][number];
+
+function summarizeLoanSchedule(schedule: LoanScheduleRow[]) {
+  const years = new Map<number, { months: number; payment: number; interest: number; principal: number; extraPayment: number; balance: number }>();
+  for (const month of schedule) {
+    const year = Number(month.date.slice(0, 4));
+    const summary = years.get(year) ?? { months: 0, payment: 0, interest: 0, principal: 0, extraPayment: 0, balance: 0 };
+    summary.months += 1;
+    summary.payment += month.payment;
+    summary.interest += month.interest;
+    summary.principal += month.principal;
+    summary.extraPayment += month.extra_payment;
+    summary.balance = month.balance;
+    years.set(year, summary);
+  }
+  return [...years.entries()].map(([year, summary]) => ({ year, ...summary }));
+}
+interface Booking {
+  id: number; property_id: number; property_name: string; booking_number: string; guest_name: string;
+  platform: string; arrival: string; departure: string; amount: string; fees: string; payout: string;
+}
+interface DocumentRecord {
+  id: number; property_id: number; document_type: string; description: string;
+  document_date: string | null; original_name: string; created_at: string;
+}
+interface TaxData {
+  year: number; categories: Array<{ kind: 'income' | 'expense'; category: string; total: string }>;
+  income: number; expenses: number; deductible_expenses: number; afa: Array<{ property_id: number; property_name: string; annual_afa: number; year_afa: number; cumulative_afa: number; remaining_depreciable: number }>;
+  afa_total: number; interest_expenses: number; taxable_result_before_afa: number; taxable_result_after_afa: number;
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+const errorText = (error: unknown) => error instanceof Error ? error.message : 'Die Anfrage ist fehlgeschlagen.';
+const propertyParam = (propertyId: string) => propertyId === 'all' ? '' : `?property_id=${encodeURIComponent(propertyId)}`;
+
+function FeatureViews({ view, properties, selectedProperty, onError, onRefresh }: {
+  view: View; properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void;
+}) {
+  if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
+  if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
+  if (view === 'calendar') return <CalendarView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
+  if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
+  return <TaxView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
+}
+
+function LoansView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
+  const editableProperties = properties.filter((property) => property.can_edit);
+  const [loans, setLoans] = useState<Loan[]>([]);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [addExtra, setAddExtra] = useState<number | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [paymentMode, setPaymentMode] = useState<'repayment' | 'fixed'>('repayment');
+  const [scheduleView, setScheduleView] = useState<'monthly' | 'yearly'>('monthly');
+  const [scheduleYears, setScheduleYears] = useState<Record<number, string>>({});
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    api<{ loans: Loan[] }>(`/loans${propertyParam(selectedProperty)}`).then((data) => setLoans(data.loans)).catch((error: unknown) => onError(errorText(error)));
+  }, [onError, refresh, selectedProperty]);
+  const createLoan = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      await api('/loans', 'POST', {
+        property_id: Number(form.get('property_id')), bank: form.get('bank'), principal: Number(form.get('principal')),
+        interest_rate: Number(form.get('interest_rate')),
+        ...(paymentMode === 'fixed'
+          ? { monthly_payment: Number(form.get('monthly_payment')) }
+          : { repayment_rate: Number(form.get('repayment_rate')), term_months: Number(form.get('term_months')) }),
+        start_date: form.get('start_date'),
+      });
+      setShowForm(false); setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+  };
+  const saveExtra = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (addExtra === null) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      await api(`/loans/${addExtra}/extra-payments`, 'POST', { payment_date: form.get('payment_date'), amount: Number(form.get('amount')) });
+      setAddExtra(null); setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+  };
+  return <section className="feature-stack">
+    <FeatureHeading eyebrow="FINANZIERUNG" title="Kredite" description="Tilgungsplan, Zinsanteil und Sondertilgungen je Ferienwohnung." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => setShowForm(true)}>＋ Kredit erfassen</button> : undefined} />
+    {loans.length === 0 ? <EmptyFeature text="Noch keine Kredite erfasst." /> : loans.map((loan) => <article className="panel feature-card" key={loan.id}>
+      <div className="feature-card-heading"><div><span className="eyebrow">{loan.property_name}</span><h2>{loan.bank}</h2></div><button className="text-button" onClick={() => setExpanded(expanded === loan.id ? null : loan.id)}>{expanded === loan.id ? 'Plan schließen' : 'Tilgungsplan'} ↓</button></div>
+      <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Ende Plan</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
+      <p className="feature-note">{loan.interest_rate} % Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${loan.repayment_rate} % anfängliche Tilgung`} · Start {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}</p>
+      {properties.some((property) => property.id === loan.property_id && property.can_edit) && <button className="text-button" onClick={() => setAddExtra(loan.id)}>＋ Sondertilgung erfassen</button>}
+      {expanded === loan.id && (() => {
+        const years = [...new Set(loan.schedule.map((month) => month.date.slice(0, 4)))];
+        const year = scheduleYears[loan.id] ?? (years.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : years[0] ?? '');
+        const monthlyRows = loan.schedule.filter((month) => month.date.startsWith(year));
+        const annualRows = summarizeLoanSchedule(loan.schedule);
+        return <div className="feature-table-wrap">
+          <div className="loan-schedule-controls">
+            <label>Ansicht<select value={scheduleView} onChange={(event) => setScheduleView(event.target.value as typeof scheduleView)}><option value="monthly">Monatsverlauf</option><option value="yearly">Jahresübersicht</option></select></label>
+            {scheduleView === 'monthly' && <label>Jahr<select value={year} onChange={(event) => setScheduleYears((current) => ({ ...current, [loan.id]: event.target.value }))}>{years.map((scheduleYear) => <option key={scheduleYear} value={scheduleYear}>{scheduleYear}</option>)}</select></label>}
+          </div>
+          <div className="table-scroll feature-table"><table>
+            {scheduleView === 'monthly' ? <>
+              <thead><tr><th>Monat</th><th>Rate</th><th>Zinsen</th><th>Reguläre Tilgung</th><th>Sondertilgung</th><th>Restschuld</th></tr></thead>
+              <tbody>{monthlyRows.map((month) => <tr key={month.date}><td>{new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' }).format(new Date(`${month.date}T12:00:00`))}</td><td>{euro(month.payment)}</td><td>{euro(month.interest)}</td><td>{euro(month.principal - month.extra_payment)}</td><td>{euro(month.extra_payment)}</td><td>{euro(month.balance)}</td></tr>)}</tbody>
+            </> : <>
+              <thead><tr><th>Jahr</th><th>Monate</th><th>Raten gesamt</th><th>Zinsen</th><th>Tilgung gesamt</th><th>davon Sondertilgung</th><th>Restschuld Jahresende</th></tr></thead>
+              <tbody>{annualRows.map((summary) => <tr key={summary.year}><td>{summary.year}</td><td>{summary.months}</td><td>{euro(summary.payment)}</td><td>{euro(summary.interest)}</td><td>{euro(summary.principal)}</td><td>{euro(summary.extraPayment)}</td><td>{euro(summary.balance)}</td></tr>)}</tbody>
+            </>}
+          </table></div>
+          <p className="feature-note">Prognose aus Zinssatz und Monatsrate. Erfasste Sondertilgungen sind im Tilgungsplan berücksichtigt.</p>
+        </div>;
+      })()}
+    </article>)}
+    {showForm && <Modal title="Kredit erfassen" onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={createLoan}><label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Bank<input name="bank" required maxLength={160} /></label><div className="form-row"><label>Kreditbetrag<input name="principal" type="number" min="0.01" step="0.01" required /></label><label>Zinssatz p.a. (%)<input name="interest_rate" type="number" min="0" max="100" step="0.001" required /></label></div><label>Berechnung<select value={paymentMode} onChange={(event) => setPaymentMode(event.target.value as typeof paymentMode)}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>{paymentMode === 'fixed' ? <label>Monatliche Rate<input name="monthly_payment" type="number" min="0.01" step="0.01" required /></label> : <div className="form-row"><label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue="360" required /></label><label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required /></label></div>}<label>Startdatum<input name="start_date" type="date" defaultValue={today()} required /></label><button className="button button-dark full-width">Kredit speichern</button></form></Modal>}
+    {addExtra !== null && <Modal title="Sondertilgung erfassen" onClose={() => setAddExtra(null)}><form className="modal-form" onSubmit={saveExtra}><label>Datum<input name="payment_date" type="date" defaultValue={today()} required /></label><label>Betrag<input name="amount" type="number" min="0.01" step="0.01" required /></label><button className="button button-dark full-width">Sondertilgung speichern</button></form></Modal>}
+  </section>;
+}
+
+function BookingsView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
+  const editableProperties = properties.filter((property) => property.can_edit);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  const [message, setMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    api<{ bookings: Booking[] }>(`/bookings${propertyParam(selectedProperty)}`).then((data) => setBookings(data.bookings)).catch((error: unknown) => onError(errorText(error)));
+  }, [onError, selectedProperty]);
+  const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!propertyId) { onError('Bitte zuerst die Ferienwohnung für den Import auswählen.'); return; }
+    if (!/\.(csv|xlsx)$/i.test(file.name)) { onError('Bitte eine CSV- oder XLSX-Datei auswählen.'); return; }
+    setLoading(true); setMessage('');
+    try {
+      const rows = file.name.toLowerCase().endsWith('.xlsx') ? await parseFirstWorksheet(file) : parseCsv(await file.text());
+      if (rows.length < 2) throw new Error('Die CSV-Datei enthält keine Buchungszeilen.');
+      const header = rows[0].map((cell) => normalizeHeader(cell));
+      const find = (names: string[]) => header.findIndex((column) => names.includes(column));
+      const columns = {
+        number: find(['buchungsnummer', 'bookingnumber', 'bookingid', 'reservationcode', 'reservierungsnummer']),
+        arrival: find(['anreise', 'arrival', 'checkin']),
+        departure: find(['abreise', 'departure', 'checkout']),
+        guest: find(['gastname', 'guestname', 'guest']),
+        platform: find(['plattform', 'platform', 'channel']),
+        amount: find(['betrag', 'amount', 'total']),
+        fees: find(['gebuehren', 'fees', 'servicegebuehr']),
+        payout: find(['auszahlung', 'payout', 'netto']),
+      };
+      if (columns.number < 0 || columns.arrival < 0 || columns.departure < 0) throw new Error('Erforderliche CSV-Spalten: Buchungsnummer, Anreise, Abreise.');
+      const bookingsToImport = rows.slice(1).filter((row) => row.some((value) => value.trim() !== '')).map((row) => {
+        const get = (index: number) => index < 0 ? '' : (row[index] ?? '').trim();
+        return {
+          property_id: Number(propertyId), booking_number: get(columns.number), arrival: normalizeDate(get(columns.arrival)),
+          departure: normalizeDate(get(columns.departure)), guest_name: get(columns.guest), platform: get(columns.platform),
+          amount: parseMoney(get(columns.amount)), fees: parseMoney(get(columns.fees)), payout: parseMoney(get(columns.payout)),
+        };
+      });
+      let inserted = 0; let duplicates = 0;
+      for (let index = 0; index < bookingsToImport.length; index += 500) {
+        const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: bookingsToImport.slice(index, index + 500) });
+        inserted += result.inserted; duplicates += result.duplicates;
+      }
+      setMessage(`${inserted} Buchungen importiert, ${duplicates} Dubletten übersprungen.`);
+      const current = await api<{ bookings: Booking[] }>(`/bookings${propertyParam(selectedProperty)}`);
+      setBookings(current.bookings);
+    } catch (error) { onError(errorText(error)); }
+    finally { setLoading(false); event.target.value = ''; }
+  };
+  return <section className="feature-stack">
+    <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungen" description="CSV wiederholt importieren – bereits erkannte Buchungsnummern werden übersprungen." />
+    <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung<select value={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{editableProperties.length > 0 && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookings.length} Buchungen</h2></div></div><BookingTable bookings={bookings} /></article>
+  </section>;
+}
+
+function CalendarView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
+  const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  const [month, setMonth] = useState(new Date().getMonth() + 1);
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [data, setData] = useState<{ bookings: Booking[]; blocks: Array<{ id: number; start_date: string; end_date: string; description: string }>; occupied_nights: number; days_in_month: number; occupancy_rate: number } | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => { if (!propertyId) { setData(null); return; } api<typeof data>(`/calendar?property_id=${propertyId}&year=${year}&month=${month}`).then(setData).catch((error: unknown) => onError(errorText(error))); }, [month, onError, propertyId, refresh, year]);
+  const firstDay = new Date(year, month - 1, 1);
+  const canEditSelected = properties.some((property) => String(property.id) === propertyId && property.can_edit);
+  const cells = useMemo(() => {
+    const offset = (firstDay.getDay() + 6) % 7;
+    return [...Array(offset).fill(null), ...Array.from({ length: new Date(year, month, 0).getDate() }, (_, index) => index + 1)];
+  }, [month, year]);
+  const changeMonth = (delta: number) => { const date = new Date(year, month - 1 + delta, 1); setYear(date.getFullYear()); setMonth(date.getMonth() + 1); };
+  const bookingAt = (day: number) => data?.bookings.find((booking) => {
+    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return booking.arrival <= date && booking.departure > date;
+  });
+  const blockAt = (day: number) => data?.blocks.find((block) => {
+    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    return block.start_date <= date && block.end_date > date;
+  });
+  const saveBlock = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    try {
+      await api('/calendar/blocks', 'POST', { property_id: Number(propertyId), start_date: form.get('start_date'), end_date: form.get('end_date'), description: form.get('description') });
+      formElement.reset();
+      setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+  };
+  const occupiedNights = data?.occupied_nights ?? 0;
+  const avgNightlyRate = occupiedNights ? data!.bookings.reduce((sum, booking) => sum + Number(booking.payout || booking.amount), 0) / occupiedNights : 0;
+  return <section className="feature-stack">
+    <FeatureHeading eyebrow="BELEGUNG" title="Belegungskalender" description="Anreise und Abreise aus importierten Reservierungen auf einen Blick." />
+    <article className="panel feature-card"><div className="calendar-toolbar"><label>Ferienwohnung<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="calendar-month"><button className="icon-button" aria-label="Vorheriger Monat" onClick={() => changeMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(firstDay)}</strong><button className="icon-button" aria-label="Nächster Monat" onClick={() => changeMonth(1)}>›</button></div></div>
+      {propertyId ? <><div className="calendar-kpis"><span><small>Belegte Nächte</small><strong>{occupiedNights} / {data?.days_in_month ?? 0}</strong></span><span><small>Auslastung</small><strong>{(data?.occupancy_rate ?? 0).toLocaleString('de-DE')} %</strong></span><span><small>Ø Erlös pro belegter Nacht</small><strong>{euro(avgNightlyRate)}</strong></span></div><div className="calendar-grid">{['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => { const booking = day ? bookingAt(day) : undefined; const block = day ? blockAt(day) : undefined; return <div key={`${day ?? 'blank'}-${index}`} className={`calendar-day${booking ? ' occupied' : block ? ' blocked' : ''}`} title={booking ? `${booking.guest_name || booking.booking_number} · ${booking.platform}` : block ? `Blockiert · ${block.description || 'Eigene Sperrung'}` : 'Frei'}><span>{day}</span>{booking && day && booking.arrival === `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` && <small>{booking.guest_name || booking.platform}</small>}{block && day && block.start_date === `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` && <small>{block.description || 'Blockiert'}</small>}</div>; })}</div><div className="calendar-legend"><span><i className="legend-dot income-dot" /> Gebucht</span><span><i className="calendar-blocked-dot" /> Blockiert</span><span><i className="calendar-free-dot" /> Frei</span></div>{canEditSelected && <form className="calendar-block-form" onSubmit={saveBlock}><label>Von<input name="start_date" type="date" required /></label><label>Bis (exklusiv)<input name="end_date" type="date" required /></label><label>Grund<input name="description" maxLength={255} placeholder="z. B. Eigennutzung" /></label><button className="button button-light">Zeitraum sperren</button></form>}</> : <EmptyFeature text="Bitte wähle eine Ferienwohnung für den Kalender." />}
+    </article>
+  </section>;
+}
+
+function DocumentsView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
+  const editableProperties = properties.filter((property) => property.can_edit);
+  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  const [refresh, setRefresh] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<{ documents: DocumentRecord[] }>(`/documents${propertyParam(selectedProperty)}`).then((result) => setDocuments(result.documents)).catch((error: unknown) => onError(errorText(error))); }, [onError, refresh, selectedProperty]);
+  const upload = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      await api('/documents', 'POST', form);
+      event.currentTarget.reset(); setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+    finally { setBusy(false); }
+  };
+  return <section className="feature-stack">
+    <FeatureHeading eyebrow="ARCHIV" title="Dokumente" description="Belege und Unterlagen privat je Ferienwohnung ablegen." />
+    <article className="panel feature-card">{editableProperties.length > 0 ? <form className="document-upload-form" onSubmit={upload}><label>Ferienwohnung<select name="property_id" required value={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Dokumenttyp<select name="document_type"><option>Rechnung</option><option>Kreditvertrag</option><option>Versicherung</option><option>Nebenkosten</option><option>Kaufvertrag</option><option>Steuerunterlage</option><option>Sonstiges</option></select></label><label>Datum<input name="document_date" type="date" /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label><label>Datei (PDF, JPG, PNG, XLSX, DOCX)<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" required /></label><button className="button button-dark" disabled={busy}>{busy ? 'Lädt hoch …' : 'Dokument hochladen'}</button></form> : <p className="feature-note">Zum Hochladen benötigst du Bearbeitungsrechte für eine Ferienwohnung.</p>}<p className="feature-note">Maximale Dateigröße: 10 MB. Dateien werden außerhalb des Web-Roots abgelegt und können nur nach Anmeldung geladen werden.</p></article>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documents.length} Dokumente</h2></div></div>{documents.length === 0 ? <EmptyFeature text="Noch keine Dokumente hochgeladen." /> : <div className="document-list">{documents.map((document) => <div className="document-row" key={document.id}><span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span><div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small></div><a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a></div>)}</div>}</article>
+  </section>;
+}
+
+function TaxView({ properties, selectedProperty, onError, onRefresh }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void }) {
+  const writableProperties = properties.filter((property) => property.can_edit && (selectedProperty === 'all' || String(property.id) === selectedProperty));
+  const [year, setYear] = useState(new Date().getFullYear());
+  const [data, setData] = useState<TaxData | null>(null);
+  const [taxSettings, setTaxSettings] = useState<Array<{ id: number; property_id: number; property_name: string; annual_amount: string; interval_months: number; next_due: string }>>([]);
+  const [taxPayments, setTaxPayments] = useState<Array<{ id: number; property_id: number; payment_date: string; amount: string; description: string }>>([]);
+  const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showPayment, setShowPayment] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const query = new URLSearchParams({ year: String(year) });
+    if (selectedProperty !== 'all') query.set('property_id', selectedProperty);
+    Promise.all([api<TaxData>(`/tax/euer?${query}`), api<{ settings: typeof taxSettings; payments: typeof taxPayments }>('/property-tax')])
+      .then(([euer, taxes]) => { setData(euer); setTaxSettings(taxes.settings); setTaxPayments(taxes.payments); })
+      .catch((error: unknown) => onError(errorText(error)));
+  }, [onError, refresh, selectedProperty, year]);
+  const saveTaxSetting = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    try { await api('/property-tax', 'POST', { property_id: Number(form.get('property_id')), annual_amount: Number(form.get('annual_amount')), interval_months: Number(form.get('interval_months')), next_due: form.get('next_due') }); setShowSettings(false); setRefresh((value) => value + 1); onRefresh(); }
+    catch (error) { onError(errorText(error)); }
+  };
+  const addTaxPayment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget);
+    try { await api('/property-tax/payments', 'POST', { property_id: Number(form.get('property_id')), payment_date: form.get('payment_date'), amount: Number(form.get('amount')), description: form.get('description') }); setShowPayment(false); setRefresh((value) => value + 1); onRefresh(); }
+    catch (error) { onError(errorText(error)); }
+  };
+  const taxYears = Array.from({ length: 8 }, (_, index) => new Date().getFullYear() - index);
+  const visibleSettings = selectedProperty === 'all' ? taxSettings : taxSettings.filter((setting) => String(setting.property_id) === selectedProperty);
+  const visiblePayments = selectedProperty === 'all' ? taxPayments : taxPayments.filter((payment) => String(payment.property_id) === selectedProperty);
+  const exportTaxReport = async () => {
+    if (!data) return;
+    await downloadWorkbook(`steueruebersicht-${year}.xlsx`, [
+      { name: 'EÜR', rows: [['Art', 'Kategorie', `Betrag ${year} (EUR)`], ...data.categories.map((row) => [row.kind === 'income' ? 'Einnahme' : 'Ausgabe', row.category, Number(row.total)]), [], ['Einnahmen', '', data.income], ['Ausgaben gesamt', '', data.expenses], ['Abziehbare Ausgaben', '', data.deductible_expenses], ['AfA', '', data.afa_total], ['Ergebnis nach AfA', '', data.taxable_result_after_afa], ['Kreditzinsen', '', data.interest_expenses]] },
+      { name: 'AfA', rows: [['Ferienwohnung', 'AfA Jahr (EUR)', 'Kumuliert (EUR)', 'Verbleibend (EUR)'], ...data.afa.map((row) => [row.property_name, row.year_afa, row.cumulative_afa, row.remaining_depreciable])] },
+      { name: 'Grundsteuer', rows: [['Ferienwohnung ID', 'Zahlungsdatum', 'Betrag (EUR)', 'Beschreibung'], ...visiblePayments.map((payment) => [payment.property_id, payment.payment_date, Number(payment.amount), payment.description])] },
+    ]);
+  };
+  return <section className="feature-stack">
+    <FeatureHeading eyebrow="STEUERÜBERSICHT" title="Steuern &amp; EÜR" description="Einnahmen, Ausgaben, Kreditzinsen, AfA und Grundsteuer für das gewählte Steuerjahr." action={<div className="feature-actions"><button className="button button-light" onClick={() => window.print()}>PDF / Drucken</button><button className="button button-dark" onClick={() => void exportTaxReport()}>XLSX exportieren ↓</button><a className="button button-light" href={apiUrl(`/export.euer.csv?year=${year}${selectedProperty !== 'all' ? `&property_id=${encodeURIComponent(selectedProperty)}` : ''}`)}>CSV</a></div>} />
+    <div className="tax-toolbar"><label>Steuerjahr<select value={year} onChange={(event) => setYear(Number(event.target.value))}>{taxYears.map((option) => <option key={option}>{option}</option>)}</select></label></div>
+    <section className="metric-grid tax-metrics"><article className="metric-card"><div className="metric-top">Einnahmen</div><strong>{euro(data?.income)}</strong><small>Steuerjahr {year}</small></article><article className="metric-card"><div className="metric-top">Abziehbare Ausgaben</div><strong>{euro(data?.deductible_expenses)}</strong><small>Tilgung nicht abgezogen</small></article><article className="metric-card"><div className="metric-top">AfA im Jahr</div><strong>{euro(data?.afa_total)}</strong><small>Absetzung für Abnutzung</small></article><article className="metric-card metric-highlight"><div className="metric-top">Ergebnis nach AfA</div><strong>{euro(data?.taxable_result_after_afa)}</strong><small>Keine Steuerberatung</small></article></section>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">EINNAHMEN-ÜBERSCHUSS-RECHNUNG</span><h2>Kategorien {year}</h2></div></div><div className="table-scroll"><table><thead><tr><th>Art</th><th>Kategorie</th><th>Betrag</th></tr></thead><tbody>{data?.categories.map((category, index) => <tr key={`${category.kind}-${category.category}-${index}`}><td>{category.kind === 'income' ? 'Einnahme' : 'Ausgabe'}</td><td>{category.category}</td><td>{euro(category.total)}</td></tr>)}{data?.categories.length === 0 && <tr><td colSpan={3}>Keine Daten für dieses Steuerjahr.</td></tr>}</tbody></table></div><p className="feature-note">Tilgungen und Kreditraten werden nicht als steuerlich abziehbare Ausgaben angesetzt; erfasste Grundsteuerzahlungen werden berücksichtigt. Vereinfachte Übersicht, keine Steuerberatung – bitte Werte fachlich prüfen lassen.</p></article>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">ABSCHREIBUNGEN</span><h2>AfA-Übersicht</h2></div></div><div className="table-scroll"><table><thead><tr><th>Ferienwohnung</th><th>AfA Jahr</th><th>Kumuliert</th><th>Verbleibend</th></tr></thead><tbody>{data?.afa.map((item) => <tr key={item.property_id}><td>{item.property_name}</td><td>{euro(item.year_afa)}</td><td>{euro(item.cumulative_afa)}</td><td>{euro(item.remaining_depreciable)}</td></tr>)}{data?.afa.length === 0 && <tr><td colSpan={4}>Kaufdaten und Gebäudeanteil in den Objektdaten ergänzen.</td></tr>}</tbody></table></div></article>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">GRUNDSTEUER</span><h2>Fälligkeiten &amp; Zahlungen</h2></div>{writableProperties.length > 0 && <div className="feature-actions"><button className="button button-light" onClick={() => setShowPayment(true)}>＋ Zahlung</button><button className="button button-dark" onClick={() => setShowSettings(true)}>Fälligkeit einrichten</button></div>}</div>{visibleSettings.map((setting) => <div className="document-row" key={setting.id}><div className="document-copy"><strong>{setting.property_name} · {euro(setting.annual_amount)} / Jahr</strong><small>Alle {setting.interval_months} Monate · nächste Fälligkeit {new Intl.DateTimeFormat('de-DE').format(new Date(`${setting.next_due}T12:00:00`))}</small></div></div>)}{visiblePayments.slice(0, 6).map((payment) => <div className="document-row" key={payment.id}><div className="document-copy"><strong>{payment.description} · {euro(payment.amount)}</strong><small>{payment.payment_date}</small></div></div>)}</article>
+    {showSettings && <Modal title="Grundsteuer einrichten" onClose={() => setShowSettings(false)}><form className="modal-form" onSubmit={saveTaxSetting}><label>Ferienwohnung<select name="property_id" required value={writableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{writableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Grundsteuer pro Jahr<input name="annual_amount" type="number" step="0.01" min="0.01" required /></label><div className="form-row"><label>Zahlungsintervall<select name="interval_months"><option value="1">Monatlich</option><option value="3">Vierteljährlich</option><option value="6">Halbjährlich</option><option value="12">Jährlich</option></select></label><label>Nächste Fälligkeit<input name="next_due" type="date" required /></label></div><button className="button button-dark full-width">Speichern</button></form></Modal>}
+    {showPayment && <Modal title="Grundsteuerzahlung erfassen" onClose={() => setShowPayment(false)}><form className="modal-form" onSubmit={addTaxPayment}><label>Ferienwohnung<select name="property_id" required value={writableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{writableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Datum<input name="payment_date" type="date" defaultValue={today()} required /></label><label>Betrag<input name="amount" type="number" min="0.01" step="0.01" required /></label></div><label>Beschreibung<input name="description" defaultValue="Grundsteuer" maxLength={255} /></label><button className="button button-dark full-width">Zahlung speichern</button></form></Modal>}
+  </section>;
+}
+
+function BookingTable({ bookings }: { bookings: Booking[] }) {
+  if (bookings.length === 0) return <EmptyFeature text="Noch keine Buchungen importiert." />;
+  return <div className="table-scroll"><table><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Auszahlung</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{booking.arrival}</td><td>{booking.departure}</td><td>{euro(booking.payout || booking.amount)}</td></tr>)}</tbody></table></div>;
+}
+
+function FeatureHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
+  return <div className="feature-heading"><div><span className="eyebrow">{eyebrow}</span><h1>{title}</h1><p>{description}</p></div>{action}</div>;
+}
+
+function EmptyFeature({ text }: { text: string }) { return <div className="empty-table"><strong>{text}</strong></div>; }
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="feature-modal-title"><button type="button" className="modal-close" onClick={onClose} aria-label="Schließen">×</button><span className="eyebrow">SALZ &amp; KIEFER</span><h2 id="feature-modal-title">{title}</h2>{children}</section></div>;
+}
+
+function normalizeHeader(value: string) {
+  return value.trim().toLocaleLowerCase('de-DE').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+
+function normalizeDate(value: string) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const match = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(value);
+  if (match) return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+  return value;
+}
+
+function parseMoney(value: string) {
+  if (!value) return 0;
+  const normalized = value.replace(/[€\s]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  const result = Number(normalized);
+  return Number.isFinite(result) ? result : Number.NaN;
+}
+
+function parseCsv(input: string): string[][] {
+  const delimiter = (input.split(/\r?\n/, 1)[0].match(/;/g) ?? []).length > (input.split(/\r?\n/, 1)[0].match(/,/g) ?? []).length ? ';' : ',';
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  for (let index = 0; index < input.length; index++) {
+    const char = input[index];
+    if (char === '"' && quoted && input[index + 1] === '"') { field += '"'; index++; }
+    else if (char === '"') quoted = !quoted;
+    else if (char === delimiter && !quoted) { row.push(field); field = ''; }
+    else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && input[index + 1] === '\n') index++;
+      row.push(field); rows.push(row); row = []; field = '';
+    } else field += char;
+  }
+  if (quoted) throw new Error('Die CSV-Datei enthält ein nicht geschlossenes Anführungszeichen.');
+  if (field !== '' || row.length > 0) { row.push(field); rows.push(row); }
+  if (rows.length && rows[0][0]?.startsWith('\uFEFF')) rows[0][0] = rows[0][0].slice(1);
+  return rows;
+}
+
+export default FeatureViews;
