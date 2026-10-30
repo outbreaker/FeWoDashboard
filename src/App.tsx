@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, DashboardData, euro, initializeSession, Property, Transaction, User } from './api';
+import AnalyticsChart from './AnalyticsChart';
+import FeatureViews from './FeatureViews';
+import { downloadWorkbook } from './xlsx';
 
-type View = 'overview' | 'properties' | 'finances';
+type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax';
 
 const incomeCategories = ['Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
-const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
+const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
 
 function Icon({ name }: { name: string }) {
   const paths: Record<string, string> = {
@@ -20,22 +23,41 @@ function Icon({ name }: { name: string }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name] ?? paths.grid} /></svg>;
 }
 
-function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
+function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; resetToken: string }) {
   const [register, setRegister] = useState(false);
+  const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>(resetToken ? 'reset' : 'login');
   const [error, setError] = useState('');
+  const [message, setMessage] = useState(() => new URLSearchParams(window.location.search).get('oauth') === 'failed' ? 'Die Anmeldung über den Anbieter ist fehlgeschlagen.' : '');
   const [busy, setBusy] = useState(false);
+  const [oauthProviders, setOauthProviders] = useState<Array<{ id: string; name: string }>>([]);
+  const isRegister = register && mode === 'login';
+  useEffect(() => {
+    api<{ providers: Array<{ id: string; name: string }> }>('/oauth/providers')
+      .then((result) => setOauthProviders(result.providers))
+      .catch(() => setOauthProviders([]));
+  }, []);
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
     setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
-      const result = await api<{ user: User }>(register ? '/register' : '/login', 'POST', {
-        ...(register ? { name: form.get('name') } : {}),
-        email: form.get('email'),
-        password: form.get('password'),
-      });
-      onLogin(result.user);
+      if (mode === 'forgot') {
+        const result = await api<{ message: string }>('/password-reset', 'POST', { email: form.get('email') });
+        setMessage(result.message);
+      } else if (mode === 'reset') {
+        const result = await api<{ message: string }>('/password-reset/confirm', 'POST', { token: resetToken, password: form.get('password') });
+        setMessage(result.message);
+        setMode('login');
+        window.history.replaceState({}, '', window.location.pathname);
+      } else {
+        const result = await api<{ user: User }>(isRegister ? '/register' : '/login', 'POST', {
+          ...(isRegister ? { name: form.get('name') } : {}),
+          email: form.get('email'),
+          password: form.get('password'),
+        });
+        onLogin(result.user);
+      }
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Anmeldung fehlgeschlagen.');
     } finally {
@@ -56,15 +78,19 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
       </div>
       <section className="auth-form-wrap">
         <form className="auth-form" onSubmit={submit}>
-          <span className="eyebrow">{register ? 'WILLKOMMEN AN BORD' : 'SCHÖN, DASS DU DA BIST'}</span>
-          <h2>{register ? 'Konto erstellen' : 'Melde dich an.'}</h2>
-          <p className="muted">{register ? 'Lege dein persönliches Dashboard an.' : 'Melde dich an, um dein Dashboard zu öffnen.'}</p>
-          {register && <label>Dein Name<input name="name" autoComplete="name" required maxLength={120} /></label>}
-          <label>E-Mail-Adresse<input type="email" name="email" autoComplete="email" required /></label>
-          <label>Passwort<input type="password" name="password" autoComplete={register ? 'new-password' : 'current-password'} minLength={register ? 12 : 1} required />{register && <small>Mindestens 12 Zeichen</small>}</label>
+          <span className="eyebrow">{isRegister ? 'WILLKOMMEN AN BORD' : mode === 'reset' ? 'NEUES PASSWORT' : mode === 'forgot' ? 'ZUGANG WIEDERHERSTELLEN' : 'SCHÖN, DASS DU DA BIST'}</span>
+          <h2>{isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort neu setzen.' : mode === 'forgot' ? 'Passwort vergessen?' : 'Melde dich an.'}</h2>
+          <p className="muted">{isRegister ? 'Lege dein persönliches Dashboard an.' : mode === 'reset' ? 'Wähle ein neues, sicheres Passwort.' : mode === 'forgot' ? 'Wir senden dir einen Link, falls ein Konto zu dieser Adresse besteht.' : 'Melde dich an, um dein Dashboard zu öffnen.'}</p>
+          {isRegister && <label>Dein Name<input name="name" autoComplete="name" required maxLength={120} /></label>}
+          {mode !== 'reset' && <label>E-Mail-Adresse<input type="email" name="email" autoComplete="email" required /></label>}
+          {mode !== 'forgot' && <label>{mode === 'reset' ? 'Neues Passwort' : 'Passwort'}<input type="password" name="password" autoComplete={isRegister || mode === 'reset' ? 'new-password' : 'current-password'} minLength={isRegister || mode === 'reset' ? 12 : 1} required />{(isRegister || mode === 'reset') && <small>Mindestens 12 Zeichen</small>}</label>}
           {error && <p className="form-error" role="alert">{error}</p>}
-          <button className="button button-dark full-width" type="submit" disabled={busy}>{busy ? 'Einen Moment …' : register ? 'Konto erstellen' : 'Anmelden'} <Icon name="arrow" /></button>
-          <p className="auth-switch">{register ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setError(''); }}>{register ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>
+          {message && <p className="success-message" role="status">{message}</p>}
+          <button className="button button-dark full-width" type="submit" disabled={busy}>{busy ? 'Einen Moment …' : isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort speichern' : mode === 'forgot' ? 'Link anfordern' : 'Anmelden'} <Icon name="arrow" /></button>
+          {mode === 'login' && !register && oauthProviders.length > 0 && <div className="oauth-options"><span>ODER SICHER ANMELDEN MIT</span>{oauthProviders.map((provider) => <a className="button button-light" key={provider.id} href={`/api/oauth/${provider.id}/start`}>{provider.name}</a>)}</div>}
+          {mode === 'login' && !register && <p className="auth-switch"><button type="button" onClick={() => { setMode('forgot'); setMessage(''); setError(''); }}>Passwort vergessen?</button></p>}
+          {mode !== 'reset' && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}
+          {(mode === 'forgot' || mode === 'reset') && <p className="auth-switch"><button type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>{mode === 'reset' ? 'Zur Anmeldung' : 'Zurück zur Anmeldung'}</button></p>}
         </form>
         <footer>Mit Ruhe verwalten. Mit Klarheit entscheiden.</footer>
       </section>
@@ -75,6 +101,7 @@ function AuthScreen({ onLogin }: { onLogin: (user: User) => void }) {
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
+  const [resetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') ?? '');
   const [view, setView] = useState<View>('overview');
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -124,7 +151,9 @@ function App() {
     try {
       await api('/properties', 'POST', {
         name: form.get('name'), address: form.get('address'), purchase_price: Number(form.get('purchase_price') || 0),
-        purchase_date: form.get('purchase_date') || null,
+        purchase_date: form.get('purchase_date') || null, living_area: Number(form.get('living_area') || 0) || null,
+        inventory_price: Number(form.get('inventory_price') || 0), building_share: Number(form.get('building_share') || 80),
+        land_share: Number(form.get('land_share') || 20), depreciation_rate: Number(form.get('depreciation_rate') || 2),
       });
       setShowPropertyForm(false);
       await loadData();
@@ -144,6 +173,19 @@ function App() {
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Eintrag konnte nicht gespeichert werden.'); }
   };
 
+  const exportFinances = async () => {
+    try {
+      const filters = new URLSearchParams({ month: selectedMonth, year: selectedYear, export: '1' });
+      if (selectedProperty !== 'all') filters.set('property_id', selectedProperty);
+      const data = await api<{ transactions: Transaction[] }>(`/transactions?${filters}`);
+      await downloadWorkbook(`finanzen-${selectedYear}-${selectedMonth.padStart(2, '0')}.xlsx`, [
+        { name: 'Bewegungen', rows: [['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag (EUR)', 'Beschreibung'], ...data.transactions.map((transaction) => [transaction.transaction_date, transaction.property_name, transaction.kind === 'income' ? 'Einnahme' : 'Ausgabe', transaction.category, Number(transaction.amount), transaction.description])] },
+        { name: 'Monatsübersicht', rows: [['Monat', 'Art', 'Betrag (EUR)'], ...(dashboard?.monthly ?? []).map((row) => [row.month, row.kind === 'income' ? 'Einnahme' : 'Ausgabe', Number(row.total)])] },
+        { name: 'Jahresübersicht', rows: [['Kennzahl', 'Betrag (EUR)'], ['Einnahmen', Number(dashboard?.totals.income_year ?? 0)], ['Ausgaben', Number(dashboard?.totals.expense_year ?? 0)], ['Gewinn', Number(dashboard?.totals.income_year ?? 0) - Number(dashboard?.totals.expense_year ?? 0)], ['Kreditsumme', Number(dashboard?.totals.loan_balance ?? 0)]] },
+      ]);
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'XLSX-Export fehlgeschlagen.'); }
+  };
+
   const logout = async () => {
     try { await api('/logout', 'POST', {}); } finally { setUser(null); }
   };
@@ -154,24 +196,16 @@ function App() {
     localStorage.setItem('fewo-theme', next ? 'dark' : 'light');
   };
 
-  const chartData = useMemo(() => {
-    const months = new Map<string, { income: number; expense: number }>();
-    dashboard?.monthly.forEach((row) => {
-      const item = months.get(row.month) ?? { income: 0, expense: 0 };
-      item[row.kind] = Number(row.total);
-      months.set(row.month, item);
-    });
-    return [...months.entries()];
-  }, [dashboard]);
-
   if (!ready) return <div className="loading-screen"><span className="brand-mark">s.</span></div>;
-  if (!user) return <AuthScreen onLogin={setUser} />;
+  if (!user) return <AuthScreen onLogin={setUser} resetToken={resetToken} />;
 
   const totals = dashboard?.totals ?? {};
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
+  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR' };
+  const reportError = useCallback((message: string) => setError(message), []);
 
   return (
     <div className={`app-shell${darkMode ? ' dark' : ''}`}>
@@ -182,6 +216,11 @@ function App() {
           <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>
           <button className={view === 'properties' ? 'active' : ''} onClick={() => setView('properties')}><Icon name="home" /> Ferienwohnungen <span className="nav-count">{propertyCount}</span></button>
           <button className={view === 'finances' ? 'active' : ''} onClick={() => setView('finances')}><Icon name="receipt" /> Einnahmen &amp; Ausgaben</button>
+          <button className={view === 'loans' ? 'active' : ''} onClick={() => setView('loans')}>Kredite</button>
+          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}>Buchungen</button>
+          <button className={view === 'calendar' ? 'active' : ''} onClick={() => setView('calendar')}>Kalender</button>
+          <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}>Dokumente</button>
+          <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}>Steuern &amp; EÜR</button>
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-icon">?</span><strong>Alles im grünen Bereich?</strong><p>Deine Zahlen helfen dir, den Überblick zu behalten.</p></div>
@@ -191,14 +230,14 @@ function App() {
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumb">Mein Konto <span>/</span> <strong>{view === 'overview' ? 'Überblick' : view === 'properties' ? 'Ferienwohnungen' : 'Finanzen'}</strong></div>
+          <div className="breadcrumb">Mein Konto <span>/</span> <strong>{titles[view]}</strong></div>
           <div className="topbar-actions"><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span></div>
         </header>
 
         <div className="page-content">
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           <section className="page-heading">
-            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : 'DEINE BUCHHALTUNG'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : view === 'properties' ? 'Ferienwohnungen' : 'Einnahmen & Ausgaben'}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : 'Behalte deine Einnahmen und Ausgaben im Blick.'}</p></div>
+            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
             <div className="heading-actions">
               <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
               <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>
@@ -221,10 +260,7 @@ function App() {
               <article className="metric-card metric-highlight"><div className="metric-top"><span>Gewinn gesamt</span><span className="metric-icon pale">✳</span></div><strong>{euro(totals.profit)}</strong><small>Einnahmen minus Ausgaben</small></article>
             </section>
             <section className="overview-grid">
-              <article className="panel chart-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE ENTWICKLUNG</span><h2>Einnahmen &amp; Ausgaben</h2></div><span className="period-pill">Letzte 12 Monate</span></div>
-                {chartData.length ? <div className="chart" role="img" aria-label="Balkendiagramm der monatlichen Einnahmen und Ausgaben"><div className="chart-grid"><span>8.000 €</span><span>6.000 €</span><span>4.000 €</span><span>2.000 €</span><span>0 €</span></div><div className="chart-bars">{chartData.map(([month, values]) => { const max = Math.max(...chartData.flatMap(([, value]) => [value.income, value.expense]), 1); return <div className="chart-column" key={month}><div className="bar-pair"><span className="bar income-bar" style={{ height: `${Math.max(3, values.income / max * 100)}%` }} title={`Einnahmen ${euro(values.income)}`} /><span className="bar expense-bar" style={{ height: `${Math.max(3, values.expense / max * 100)}%` }} title={`Ausgaben ${euro(values.expense)}`} /></div><small>{new Intl.DateTimeFormat('de-DE', { month: 'short' }).format(new Date(`${month}-01T12:00:00`))}</small></div>; })}</div></div> : <div className="chart-empty">Deine Monatsübersicht erscheint hier, sobald du Einnahmen oder Ausgaben erfasst.</div>}
-                <div className="chart-legend"><span><i className="legend-dot income-dot" /> Einnahmen</span><span><i className="legend-dot expense-dot" /> Ausgaben</span></div>
-              </article>
+              <AnalyticsChart propertyId={selectedProperty} />
               <article className="panel property-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE OBJEKTE</span><h2>Ferienwohnungen</h2></div><button className="text-button" onClick={() => setView('properties')}>Alle ansehen <Icon name="arrow" /></button></div>{activeProperties.slice(0, 3).map((property, index) => <div className="property-row" key={property.id}><div className={`property-thumb thumb-${index % 3}`}><span>{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-row-copy"><strong>{property.name}</strong><small>{property.address || 'Adresse hinzufügen'}</small></div><span className={`status-dot${property.active ? '' : ' inactive'}`} title={property.active ? 'Aktiv' : 'Inaktiv'} /></div>)}{activeProperties.length === 0 && <div className="chart-empty">Für diesen Filter sind keine Ferienwohnungen vorhanden.</div>}<button className="add-property-link" onClick={() => setShowPropertyForm(true)}><Icon name="plus" /> Ferienwohnung hinzufügen</button></article>
             </section>
             <section className="panel transactions-panel"><div className="panel-heading"><div><span className="eyebrow">DIE LETZTEN BEWEGUNGEN</span><h2>Deine Finanzen</h2></div><button className="text-button" onClick={() => setView('finances')}>Alle Einträge <Icon name="arrow" /></button></div><TransactionTable transactions={transactions.slice(0, 5)} /></section>
@@ -232,13 +268,15 @@ function App() {
 
           {view === 'properties' && <section className="property-grid">{properties.map((property, index) => <article className="property-card" key={property.id}><div className={`property-cover thumb-${index % 3}`}><div className="cover-label">DEIN ZUHAUSE</div><span className="cover-initial">{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-card-body"><div className="property-card-title"><h2>{property.name}</h2><span className={`status-pill${property.active ? '' : ' inactive'}`}>{property.active ? 'Aktiv' : 'Inaktiv'}</span></div><p>{property.address || 'Noch keine Adresse hinterlegt'}</p><div className="property-facts"><span><small>Kaufpreis</small><strong>{euro(property.purchase_price)}</strong></span><span><small>Wohnfläche</small><strong>{property.living_area ? `${property.living_area} m²` : '–'}</strong></span></div><button className="text-button" onClick={() => { setSelectedProperty(String(property.id)); setView('overview'); }}>Finanzübersicht ansehen <Icon name="arrow" /></button></div></article>)}<button className="property-add-card" onClick={() => setShowPropertyForm(true)}><span className="add-circle"><Icon name="plus" /></span><strong>Ferienwohnung hinzufügen</strong><small>Ergänze dein Portfolio</small></button></section>}
 
-          {view === 'finances' && <section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><a className="button button-light" href="/api/export.csv"><span>↓</span> CSV exportieren</a></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section>}
+          {view === 'finances' && <section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href="/api/export.csv"><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX exportieren ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section>}
+
+          {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten bleiben privat und sind nur für dich sichtbar.</div>
         </div>
       </main>
 
-      {showPropertyForm && <Modal title="Ferienwohnung anlegen" subtitle="Ein neues Zuhause für deine Zahlen." onClose={() => setShowPropertyForm(false)}><form className="modal-form" onSubmit={addProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} /></label><div className="form-row"><label>Kaufpreis in €<input name="purchase_price" type="number" min="0" step="0.01" defaultValue="0" required /></label><label>Kaufdatum<input name="purchase_date" type="date" /></label></div><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
+      {showPropertyForm && <Modal title="Ferienwohnung anlegen" subtitle="Ein neues Zuhause für deine Zahlen." onClose={() => setShowPropertyForm(false)}><form className="modal-form" onSubmit={addProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} /></label><div className="form-row"><label>Kaufpreis Immobilie (€)<input name="purchase_price" type="number" min="0" step="0.01" defaultValue="0" required /></label><label>Kaufdatum<input name="purchase_date" type="date" /></label></div><div className="form-row"><label>Inventar-Kaufpreis (€)<input name="inventory_price" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Wohnfläche (m²)<input name="living_area" type="number" min="0.1" step="0.1" /></label></div><div className="form-row"><label>Gebäudeanteil (%)<input name="building_share" type="number" min="0" max="100" step="0.01" defaultValue="80" /></label><label>Grundstücksanteil (%)<input name="land_share" type="number" min="0" max="100" step="0.01" defaultValue="20" /></label></div><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue="2" /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
       {showTransactionForm && <Modal title={transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle="Trage eine neue Finanzbewegung ein." onClose={() => setShowTransactionForm(false)}><form className="modal-form" onSubmit={addTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={selectedProperty === 'all' ? '' : selectedProperty}><option value="" disabled>Ferienwohnung wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required>{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<input name="amount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label></div><button className="button button-dark full-width" type="submit">Eintrag speichern <Icon name="arrow" /></button></form></Modal>}
     </div>
   );

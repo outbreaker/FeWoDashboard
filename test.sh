@@ -47,5 +47,104 @@ curl --fail --silent \
   "$base_url/api/login" >"$temp_dir/login.json"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/properties" >"$temp_dir/properties.json"
 grep -q 'Dünenblick' "$temp_dir/properties.json"
+property_id="$(php -r '$data = json_decode(file_get_contents($argv[1]), true); echo $data["properties"][0]["id"] ?? "";' "$temp_dir/properties.json")"
+if [[ -z "$property_id" ]]; then
+  echo "Demo-Ferienwohnung konnte nicht ausgelesen werden." >&2
+  exit 1
+fi
+
+post_json() {
+  curl --fail --silent \
+    --cookie "$temp_dir/cookies" \
+    --cookie-jar "$temp_dir/cookies" \
+    --header "X-CSRF-Token: $csrf" \
+    --header 'Content-Type: application/json' \
+    --data "$2" "$base_url$1"
+}
+
+docker exec "$container" php -r '$db=new PDO("sqlite:/var/lib/fewodashboard/database.sqlite"); $user=(int)$db->query("SELECT id FROM users WHERE email = \"demo@fewodashboard.local\"")->fetchColumn(); $insert=$db->prepare("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, datetime(\"now\", \"+1 hour\"))"); foreach (["smoke-reset-token-1-123456789012345678901234", "smoke-reset-token-2-123456789012345678901234"] as $token) $insert->execute([$user, hash("sha256", $token)]);'
+post_json /api/password-reset/confirm '{"token":"smoke-reset-token-1-123456789012345678901234","password":"ChangedDemoPass1234!"}' >"$temp_dir/password-reset.json"
+reset_status="$(curl --silent --output "$temp_dir/invalidated-reset.json" --write-out '%{http_code}' \
+  --cookie "$temp_dir/cookies" --cookie-jar "$temp_dir/cookies" \
+  --header "X-CSRF-Token: $csrf" --header 'Content-Type: application/json' \
+  --data '{"token":"smoke-reset-token-2-123456789012345678901234","password":"ChangedDemoPass5678!"}' \
+  "$base_url/api/password-reset/confirm")"
+if [[ "$reset_status" != 422 ]]; then
+  echo "Ein zweiter Passwort-Reset-Link blieb nach dem Zurücksetzen gültig." >&2
+  exit 1
+fi
+
+post_json /api/properties '{"name":"AfA-Testobjekt","address":"Teststraße 1","purchase_price":250000,"purchase_date":"2025-01-15","living_area":75,"inventory_price":12000,"building_share":75,"land_share":25,"depreciation_rate":2.5}' >"$temp_dir/new-property.json"
+afa_property_id="$(php -r '$data=json_decode(file_get_contents($argv[1]), true); echo $data["id"] ?? "";' "$temp_dir/new-property.json")"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/properties" >"$temp_dir/properties-with-afa.json"
+php -r '$data=json_decode(file_get_contents($argv[1]), true); foreach ($data["properties"] ?? [] as $property) if ($property["name"] === "AfA-Testobjekt") { if ((float)$property["inventory_price"] != 12000 || (float)$property["building_share"] != 75 || (float)$property["depreciation_rate"] != 2.5) exit(1); exit(0); } exit(1);' "$temp_dir/properties-with-afa.json"
+post_json /api/properties '{"name":"AfA-Abschluss","purchase_price":1000,"purchase_date":"2020-01-01","building_share":100,"land_share":0,"depreciation_rate":100}' >"$temp_dir/afa-exhausted-property.json"
+exhausted_property_id="$(php -r '$data=json_decode(file_get_contents($argv[1]), true); echo $data["id"] ?? "";' "$temp_dir/afa-exhausted-property.json")"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/tax/euer?year=2026&property_id=$exhausted_property_id" >"$temp_dir/afa-exhausted.json"
+php -r '$data=json_decode(file_get_contents($argv[1]), true); if (($data["afa_total"] ?? -1) != 0 || ($data["afa"][0]["remaining_depreciable"] ?? -1) != 0) exit(1);' "$temp_dir/afa-exhausted.json"
+post_json /api/transactions "{\"property_id\":$property_id,\"kind\":\"income\",\"category\":\"Direktbuchung\",\"amount\":55,\"transaction_date\":\"2026-03-01\"}" >/dev/null
+post_json /api/transactions "{\"property_id\":$afa_property_id,\"kind\":\"income\",\"category\":\"Direktbuchung\",\"amount\":1000,\"transaction_date\":\"2026-03-01\"}" >/dev/null
+post_json /api/transactions "{\"property_id\":$afa_property_id,\"kind\":\"expense\",\"category\":\"Kreditrate\",\"amount\":400,\"transaction_date\":\"2026-03-01\"}" >/dev/null
+post_json /api/transactions "{\"property_id\":$afa_property_id,\"kind\":\"expense\",\"category\":\"Tilgung\",\"amount\":300,\"transaction_date\":\"2026-03-01\"}" >/dev/null
+post_json /api/transactions "{\"property_id\":$afa_property_id,\"kind\":\"expense\",\"category\":\"Zinsen\",\"amount\":100,\"transaction_date\":\"2026-03-01\"}" >/dev/null
+post_json /api/transactions "{\"property_id\":$afa_property_id,\"kind\":\"expense\",\"category\":\"Grundsteuer\",\"amount\":100,\"transaction_date\":\"2026-03-01\"}" >/dev/null
+post_json /api/property-tax/payments "{\"property_id\":$afa_property_id,\"payment_date\":\"2026-03-01\",\"amount\":100,\"description\":\"Bereits als Ausgabe erfasst\"}" >/dev/null
+post_json /api/property-tax/payments "{\"property_id\":$afa_property_id,\"payment_date\":\"2026-03-02\",\"amount\":50,\"description\":\"Separate Grundsteuerzahlung\"}" >/dev/null
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/tax/euer?year=2026&property_id=$afa_property_id" >"$temp_dir/euer-tax.json"
+php -r '$data=json_decode(file_get_contents($argv[1]), true); if (($data["expenses"] ?? 0) != 950 || ($data["deductible_expenses"] ?? 0) != 250 || ($data["taxable_result_before_afa"] ?? 0) != 750 || ($data["afa_total"] ?? 0) != 4987.5) exit(1);' "$temp_dir/euer-tax.json"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/export.euer.csv?year=2026" >"$temp_dir/euer.csv"
+grep -q 'Grundsteuer' "$temp_dir/euer.csv"
+grep -q 'AfA' "$temp_dir/euer.csv"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/export.euer.csv?year=2026&property_id=$afa_property_id" >"$temp_dir/euer-property.csv"
+if grep -q 'Dünenblick' "$temp_dir/euer-property.csv"; then
+  echo "Der CSV-Export enthält eine nicht ausgewählte Ferienwohnung." >&2
+  exit 1
+fi
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/forecast?method=average&property_id=$afa_property_id" >"$temp_dir/property-forecast.json"
+php -r '$data=json_decode(file_get_contents($argv[1]), true); $point=$data["forecast"][0] ?? []; if (($data["history_months"] ?? 0) != 36 || ($point["income"] ?? 0) != 27.78 || ($point["expense"] ?? 0) != 25) exit(1);' "$temp_dir/property-forecast.json"
+
+post_json /api/loans "{\"property_id\":$property_id,\"bank\":\"Demo Bank\",\"principal\":100000,\"interest_rate\":3,\"repayment_rate\":2,\"term_months\":360,\"start_date\":\"2026-01-01\"}" >"$temp_dir/loan.json"
+loan_id="$(php -r '$data = json_decode(file_get_contents($argv[1]), true); echo $data["id"] ?? "";' "$temp_dir/loan.json")"
+post_json "/api/loans/$loan_id/extra-payments" '{"payment_date":"2026-02-15","amount":1000}' >/dev/null
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/loans" >"$temp_dir/loans.json"
+php -r '$data=json_decode(file_get_contents($argv[1]), true); if (($data["loans"][0]["schedule"][0]["interest"] ?? 0) != 250 || !isset($data["loans"][0]["remaining_balance"])) exit(1);' "$temp_dir/loans.json"
+
+booking="{\"property_id\":$property_id,\"booking_number\":\"DEMO-2026-001\",\"guest_name\":\"Demo Gast\",\"platform\":\"Direkt\",\"arrival\":\"2026-11-02\",\"departure\":\"2026-11-05\",\"amount\":450,\"fees\":20,\"payout\":430}"
+post_json /api/bookings/import "{\"bookings\":[$booking]}" >"$temp_dir/import.json"
+grep -q '"inserted":1' "$temp_dir/import.json"
+post_json /api/bookings/import "{\"bookings\":[$booking]}" >"$temp_dir/duplicate.json"
+grep -q '"duplicates":1' "$temp_dir/duplicate.json"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/calendar?property_id=$property_id&year=2026&month=11" >"$temp_dir/calendar.json"
+grep -q '"occupied_nights":3' "$temp_dir/calendar.json"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/analytics?from=2026-11-01&to=2026-11-30&group=week" >"$temp_dir/analytics.json"
+grep -q '"group":"week"' "$temp_dir/analytics.json"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/forecast?method=seasonal" >"$temp_dir/forecast.json"
+grep -q '"method":"seasonal"' "$temp_dir/forecast.json"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/tax/euer?year=2026" >"$temp_dir/euer.json"
+grep -q '"afa_total"' "$temp_dir/euer.json"
+post_json /api/property-tax "{\"property_id\":$property_id,\"annual_amount\":600,\"interval_months\":3,\"next_due\":\"2026-12-01\"}" >/dev/null
+post_json /api/property-tax/payments "{\"property_id\":$property_id,\"payment_date\":\"2026-03-01\",\"amount\":150,\"description\":\"Grundsteuer Demo\"}" >/dev/null
+post_json /api/password-reset '{"email":"unknown@example.invalid"}' >"$temp_dir/reset.json"
+grep -q 'message' "$temp_dir/reset.json"
+
+printf '%s' '%PDF-1.4
+%%EOF
+' >"$temp_dir/demo.pdf"
+curl --fail --silent \
+  --cookie "$temp_dir/cookies" \
+  --cookie-jar "$temp_dir/cookies" \
+  --header "X-CSRF-Token: $csrf" \
+  --form "property_id=$property_id" \
+  --form 'document_type=Rechnung' \
+  --form "file=@$temp_dir/demo.pdf;type=application/pdf" \
+  "$base_url/api/documents" >"$temp_dir/document.json"
+document_id="$(php -r '$data=json_decode(file_get_contents($argv[1]), true); echo $data["id"] ?? "";' "$temp_dir/document.json")"
+curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/documents/$document_id/download" >"$temp_dir/download.pdf"
+grep -q '%PDF-1.4' "$temp_dir/download.pdf"
+unauthorized_download_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$base_url/api/documents/$document_id/download")"
+if [[ "$unauthorized_download_status" != 401 ]]; then
+  echo "Ein Dokument wurde ohne Anmeldung ausgeliefert." >&2
+  exit 1
+fi
 
 printf 'Lokaler Test erfolgreich.\nWebseite: %s\nContainer: %s\nDemo-Login: demo@fewodashboard.local / DemoPass1234!\n' "$base_url" "$container"

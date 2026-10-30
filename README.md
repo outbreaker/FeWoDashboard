@@ -33,12 +33,20 @@ Der Workflow unterstützt `DB_HOST`/`DB_DATABASE` (alternativ `DB_SERVER`/`DB_NA
 ## Enthaltene Funktionen
 
 - Registrierung und Anmeldung mit PHP-Sessions, `password_hash`, SameSite-/HttpOnly-Cookies und CSRF-Prüfung
+- Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
 - Benutzerbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
-- Dashboard-Kennzahlen und Verlauf der letzten zwölf Monate
-- CSV-Export der Finanzbewegungen
+- Kreditverwaltung mit Tilgungsplan und Sondertilgungen
+- Buchungsimport aus CSV/XLSX mit Dublettenerkennung und Belegungskalender
+- Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX)
+- AfA-, Grundsteuer- und EÜR-Übersicht
+- Flexible Diagramme für Tages-/Wochen-/Monats-/Quartals-/Jahresgruppen, Balken/Linie sowie historische und saisonale Prognosen
+- CSV- und XLSX-Finanzexport sowie XLSX-/Druck-/PDF-Steuerübersicht
+- Passwort-zurücksetzen per Einmal-Link (Mailzustellung benötigt PHP-Mail-Konfiguration)
 - MySQL-Migrationen und strikte Parameterbindung über PDO
 
-Die Datenbank enthält außerdem Ausgangstabellen für Kredite, Buchungen und Dokumentmetadaten. Weitere Funktionen aus dem Produktumfang (u. a. Buchungsimporte, Kredittilgungsplan, Steuerberichte, XLSX/PDF und OAuth) sind noch nicht implementiert.
+OAuth benötigt die optionalen GitHub-Environment-Secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` und `MICROSOFT_CLIENT_SECRET`; die jeweilige Callback-URL muss beim Anbieter eingetragen werden. Die gewünschte Designreferenz `https://test.outbreaker.org/` war aus dieser Laufumgebung nicht erreichbar (DNS-Auflösung fehlgeschlagen), daher konnte das Design nicht verlässlich an deren konkrete Optik angepasst werden.
+
+Die Prognose verwendet Durchschnittswerte gespeicherter Monatsdaten; die saisonbereinigte Variante vergleicht denselben Kalendermonat der Historie. Steuerübersichten sind eine vereinfachte Auswertung und ersetzen keine Steuerberatung. Der EÜR-CSV-Export enthält Belege/Transaktionen; XLSX-Steuerexport hat getrennte EÜR-, AfA- und Grundsteuer-Blätter. Eine vollständige externe Steuerberater-Schnittstelle oder echte Kalender-/Booking-Provider-Integration ist nicht enthalten.
 
 ## Prüfungen
 

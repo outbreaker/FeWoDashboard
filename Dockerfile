@@ -21,7 +21,9 @@ COPY database/ /var/www/database/
 COPY docker/entrypoint.sh /usr/local/bin/fewodashboard-entrypoint
 RUN chmod +x /usr/local/bin/fewodashboard-entrypoint \
     && mkdir -p /var/lib/fewodashboard \
-    && chown -R www-data:www-data /var/lib/fewodashboard
+    && mkdir -p /var/www/storage \
+    && chown -R www-data:www-data /var/lib/fewodashboard /var/www/storage \
+    && chmod 700 /var/www/storage
 ENV APP_ENV=local \
     DB_DRIVER=sqlite \
     DB_DATABASE=/var/lib/fewodashboard/database.sqlite \

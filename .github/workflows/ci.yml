@@ -51,6 +51,11 @@ jobs:
       FTP_USER: ${{ secrets.FTP_USER }}
       FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
       FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
+      APP_URL: https://dashboard.salz-und-kiefer.de
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+      MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: actions/setup-node@v4.4.0
@@ -83,6 +88,11 @@ jobs:
               'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
               'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
               'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
+              'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
+              'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
+              'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
+              'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
+              'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
           ];
           EOF
           chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
@@ -90,7 +100,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes php-cli php-mysql
-          php database/migrate.php
+          FEWODASHBOARD_CONFIG="$RUNNER_TEMP/fewodashboard-config.php" php database/migrate.php
       - name: Deploy over FTPS
         run: |
           sudo apt-get install --yes lftp
