@@ -150,6 +150,7 @@ jobs:
       name: DEV
     permissions:
       contents: read
+      pull-requests: read
     env:
       DB_HOST: ${{ secrets.DB_HOST || secrets.DB_SERVER }}
       DB_DATABASE: ${{ secrets.DB_DATABASE || secrets.DB_NAME }}
@@ -250,7 +251,13 @@ jobs:
       - name: Deploy PR directory over FTPS
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          PR_STATE="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)"
+          if [[ "$PR_STATE" != "open" ]]; then
+            echo "Skipping deployment of closed PR #$PR_NUMBER."
+            exit 0
+          fi
           sudo apt-get install --yes lftp
           PR_TARGET_DIR="${FTP_TARGET_DIR%/}/pr-${PR_NUMBER}"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \

@@ -1,0 +1,43 @@
+name: Clean up merged PR preview
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup-pr:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency:
+      group: dev-deploy
+      cancel-in-progress: false
+    environment:
+      name: DEV
+    env:
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Delete merged PR directory over FTPS
+        run: |
+          : "${FTP_HOST:?Missing FTP_HOST secret}"
+          : "${FTP_USER:?Missing FTP_USER secret}"
+          : "${FTP_PASSWORD?Missing FTP_PASSWORD secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR or FTP_DIR secret}"
+          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid PR number." >&2
+            exit 1
+          fi
+          if [[ "$FTP_TARGET_DIR" != /* || "$FTP_TARGET_DIR" == *\"* || "$FTP_TARGET_DIR" == *\\* || "$FTP_TARGET_DIR" == *$'\n'* || "$FTP_TARGET_DIR" == *$'\r'* ]]; then
+            echo "FTP_TARGET_DIR must be a safe absolute path or / for a jailed FTP account." >&2
+            exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install --yes lftp
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; cd \"$FTP_TARGET_DIR\"; rm -rf pr-${PR_NUMBER}; bye"
