@@ -21,6 +21,12 @@ function Icon({ name }: { name: string }) {
     arrow: 'M5 12h14 M13 6l6 6-6 6',
     sun: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6 7 7 M17 17l1.4 1.4 M18.4 5.6 17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     moon: 'M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13z',
+    bank: 'M3 10 12 4l9 6z M5 10v8 M9 10v8 M15 10v8 M19 10v8 M3 21h18',
+    booking: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3',
+    calendar: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4',
+    document: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6',
+    tax: 'M5 19 19 5 M7.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M16.5 18a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
+    users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14a6 6 0 0 1 3.5 6',
     logout: 'M10 17l5-5-5-5 M15 12H3 M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6',
   };
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name] ?? paths.grid} /></svg>;
@@ -235,12 +241,12 @@ function App() {
           <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>
           <button className={view === 'properties' ? 'active' : ''} onClick={() => setView('properties')}><Icon name="home" /> Ferienwohnungen <span className="nav-count">{propertyCount}</span></button>
           <button className={view === 'finances' ? 'active' : ''} onClick={() => setView('finances')}><Icon name="receipt" /> Einnahmen &amp; Ausgaben</button>
-          <button className={view === 'loans' ? 'active' : ''} onClick={() => setView('loans')}>Kredite</button>
-          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}>Buchungen</button>
-          <button className={view === 'calendar' ? 'active' : ''} onClick={() => setView('calendar')}>Kalender</button>
-          <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}>Dokumente</button>
-          <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}>Steuern &amp; EÜR</button>
-          {user.role === 'admin' && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}>Nutzerverwaltung</button>}
+          <button className={view === 'loans' ? 'active' : ''} onClick={() => setView('loans')}><Icon name="bank" /> Kredite</button>
+          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}><Icon name="booking" /> Buchungen</button>
+          <button className={view === 'calendar' ? 'active' : ''} onClick={() => setView('calendar')}><Icon name="calendar" /> Kalender</button>
+          <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
+          <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuern &amp; EÜR</button>
+          {user.role === 'admin' && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}><Icon name="users" /> Nutzerverwaltung</button>}
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-icon">?</span><strong>Alles im grünen Bereich?</strong><p>Deine Zahlen helfen dir, den Überblick zu behalten.</p></div>
