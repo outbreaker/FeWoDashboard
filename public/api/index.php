@@ -633,7 +633,7 @@ try {
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
-        $query = "SELECT l.id, l.property_id, p.name AS property_name, l.bank, l.principal, l.interest_rate, l.repayment_rate, l.term_months, l.start_date FROM loans l JOIN properties p ON p.id = l.property_id WHERE l.property_id IN ({$visiblePropertySql})";
+        $query = "SELECT l.id, l.property_id, p.name AS property_name, l.bank, l.principal, l.interest_rate, l.repayment_rate, l.term_months, l.monthly_payment, l.start_date FROM loans l JOIN properties p ON p.id = l.property_id WHERE l.property_id IN ({$visiblePropertySql})";
         $params = [];
         if ($propertyId !== null) {
             $query .= ' AND l.property_id = ?';
@@ -649,10 +649,13 @@ try {
             $loan['extra_payments'] = $extra->fetchAll();
             $balance = (float)$loan['principal'];
             $rate = (float)$loan['interest_rate'] / 100 / 12;
-            $monthlyPayment = (float)$loan['principal'] * ((float)$loan['interest_rate'] + (float)$loan['repayment_rate']) / 1200;
+            $monthlyPayment = $loan['monthly_payment'] !== null
+                ? (float)$loan['monthly_payment']
+                : (float)$loan['principal'] * ((float)$loan['interest_rate'] + (float)$loan['repayment_rate']) / 1200;
             $schedule = [];
             $extras = $loan['extra_payments'];
-            for ($monthIndex = 0; $monthIndex < (int)$loan['term_months'] && $balance > 0.005; $monthIndex++) {
+            $scheduleTerm = $loan['monthly_payment'] !== null ? 600 : (int)$loan['term_months'];
+            for ($monthIndex = 0; $monthIndex < $scheduleTerm && $balance > 0.005; $monthIndex++) {
                 $period = (new DateTimeImmutable((string)$loan['start_date']))->modify('+' . $monthIndex . ' months');
                 $interest = $balance * $rate;
                 $scheduledPrincipal = min($balance, max(0, $monthlyPayment - $interest));
@@ -689,17 +692,40 @@ try {
         $bank = trim((string)($input['bank'] ?? ''));
         $principal = filter_var($input['principal'] ?? null, FILTER_VALIDATE_FLOAT);
         $interest = filter_var($input['interest_rate'] ?? null, FILTER_VALIDATE_FLOAT);
-        $repayment = filter_var($input['repayment_rate'] ?? null, FILTER_VALIDATE_FLOAT);
+        $monthlyPayment = filter_var($input['monthly_payment'] ?? null, FILTER_VALIDATE_FLOAT);
+        $fixedPaymentMode = array_key_exists('monthly_payment', $input);
+        $repayment = $fixedPaymentMode ? null : filter_var($input['repayment_rate'] ?? null, FILTER_VALIDATE_FLOAT);
         $term = filter_var($input['term_months'] ?? null, FILTER_VALIDATE_INT);
         $startDate = $input['start_date'] ?? '';
         if (!$propertyId || $bank === '' || mb_strlen($bank) > 160 || $principal === false || $principal <= 0
-            || $interest === false || $interest < 0 || $interest > 100 || $repayment === false || $repayment <= 0 || $repayment > 100
-            || $term === false || $term < 1 || $term > 600 || !valid_date($startDate)) {
+            || $interest === false || $interest < 0 || $interest > 100
+            || (!$fixedPaymentMode && ($repayment === false || $repayment <= 0 || $repayment > 100
+                || $term === false || $term < 1 || $term > 600))
+            || ($fixedPaymentMode && ($monthlyPayment === false || $monthlyPayment <= 0))
+            || !valid_date($startDate)) {
             respond(['error' => 'Bitte prüfen Sie die Kreditangaben.'], 422);
         }
+        if ($fixedPaymentMode) {
+            $balance = (float)$principal;
+            $monthlyInterestRate = (float)$interest / 1200;
+            $firstInterest = $balance * $monthlyInterestRate;
+            if ($monthlyPayment <= $firstInterest) {
+                respond(['error' => 'Die Monatsrate muss höher als die anfänglichen Monatszinsen sein.'], 422);
+            }
+            $term = 0;
+            while ($balance > 0.005 && $term < 600) {
+                $interestPart = $balance * $monthlyInterestRate;
+                $balance = max(0, $balance - min($balance, (float)$monthlyPayment - $interestPart));
+                $term++;
+            }
+            if ($balance > 0.005) {
+                respond(['error' => 'Mit dieser Monatsrate dauert die Rückzahlung länger als 600 Monate.'], 422);
+            }
+            $repayment = max(0.001, ((float)$monthlyPayment - $firstInterest) * 1200 / (float)$principal);
+        }
         require_property_access($db, $user, (int)$propertyId, 'edit');
-        $insert = $db->prepare('INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-        $insert->execute([$userId, $propertyId, $bank, $principal, $interest, $repayment, $term, $startDate]);
+        $insert = $db->prepare('INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert->execute([$userId, $propertyId, $bank, $principal, $interest, $repayment, $term, $fixedPaymentMode ? $monthlyPayment : null, $startDate]);
         respond(['id' => (int)$db->lastInsertId()], 201);
     }
 

@@ -19,7 +19,9 @@ foreach ($migrations as $migration) {
     if ($check->fetchColumn()) {
         continue;
     }
-    $pdo->beginTransaction();
+    if ($driver === 'sqlite') {
+        $pdo->beginTransaction();
+    }
     try {
         $contents = (string)file_get_contents($migration);
         if ($driver === 'sqlite') {
@@ -31,10 +33,14 @@ foreach ($migrations as $migration) {
         }
         $record = $pdo->prepare('INSERT INTO schema_migrations (version) VALUES (?)');
         $record->execute([$version]);
-        $pdo->commit();
+        if ($driver === 'sqlite') {
+            $pdo->commit();
+        }
         fwrite(STDOUT, "Applied {$version}\n");
     } catch (Throwable $error) {
-        $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         throw $error;
     }
 }

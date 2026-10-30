@@ -238,22 +238,13 @@ jobs:
               if ($check->fetchColumn()) {
                   continue;
               }
-              $db->beginTransaction();
-              try {
-                  $contents = (string)file_get_contents($migration);
-                  foreach (array_filter(array_map('trim', explode(';', $contents))) as $statement) {
-                      $db->exec($statement);
-                  }
-                  $record = $db->prepare('INSERT INTO schema_migrations (version) VALUES (?)');
-                  $record->execute([$version]);
-                  $db->commit();
-                  fwrite(STDOUT, "Applied {$version}\n");
-              } catch (Throwable $error) {
-                  if ($db->inTransaction()) {
-                      $db->rollBack();
-                  }
-                  throw $error;
+              $contents = (string)file_get_contents($migration);
+              foreach (array_filter(array_map('trim', explode(';', $contents))) as $statement) {
+                  $db->exec($statement);
               }
+              $record = $db->prepare('INSERT INTO schema_migrations (version) VALUES (?)');
+              $record->execute([$version]);
+              fwrite(STDOUT, "Applied {$version}\n");
           }
           PHP
       - name: Deploy PR directory over FTPS

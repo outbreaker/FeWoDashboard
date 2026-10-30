@@ -1,0 +1,1 @@
+ALTER TABLE loans ADD COLUMN monthly_payment DECIMAL(12,2) NULL;
