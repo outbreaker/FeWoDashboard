@@ -409,3 +409,32 @@ input::placeholder { color: #aeb7b0; }
   .feature-heading { margin-bottom: 8px; }
   .feature-note { color: #444; }
 }
+
+.account-pending { display: grid; min-height: 100vh; align-content: center; justify-items: center; padding: 28px; background: var(--page); color: var(--ink); text-align: center; }
+.account-pending h1 { margin: 22px 0 8px; font: 700 27px 'Manrope', sans-serif; }
+.account-pending p { max-width: 430px; margin: 0 0 22px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.admin-panel { display: grid; gap: 15px; }
+.admin-section { min-width: 0; padding: 19px; }
+.admin-section .panel-heading { margin-bottom: 15px; }
+.admin-section td select { max-width: 180px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
+.admin-section input[type='checkbox'] { accent-color: var(--green); }
+.admin-user-copy { display: grid; gap: 3px; }
+.admin-user-copy strong { color: var(--ink); font-size: 10px; }
+.admin-user-copy small, .admin-grant-user > div:first-child small { color: var(--muted); font-size: 9px; }
+.admin-grants { display: grid; gap: 14px; }
+.admin-grant-user { display: grid; gap: 9px; padding: 13px; border: 1px solid var(--line); border-radius: 8px; }
+.admin-grant-user > div:first-child { display: grid; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.admin-grant-row { display: grid; grid-template-columns: minmax(150px, 1fr) 90px 120px auto; align-items: center; gap: 10px; color: var(--ink); font-size: 10px; }
+.admin-grant-row label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.admin-grant-row .button { min-height: 31px; }
+.no-access-panel { padding: 26px; }
+.no-access-panel h2 { margin: 0 0 6px; font: 700 16px 'Manrope', sans-serif; }
+.no-access-panel p { margin: 0; color: var(--muted); font-size: 11px; }
+.property-card-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+
+@media (max-width: 600px) {
+  .admin-section { padding: 13px 10px; }
+  .admin-grant-row { grid-template-columns: 1fr 1fr; }
+  .admin-grant-row > span { grid-column: 1 / -1; }
+  .admin-grant-row .button { grid-column: 1 / -1; }
+}

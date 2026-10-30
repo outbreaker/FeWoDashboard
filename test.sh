@@ -13,6 +13,7 @@ docker rm --force "$container" >/dev/null 2>&1 || true
 docker run --detach \
   --name "$container" \
   --publish "${port}:80" \
+  --env ADMIN_REGISTRATION_CODE=smoke-admin-code \
   --tmpfs /var/lib/fewodashboard:rw,noexec,nosuid,size=64m \
   "$image"
 
@@ -52,6 +53,60 @@ if [[ -z "$property_id" ]]; then
   echo "Demo-Ferienwohnung konnte nicht ausgelesen werden." >&2
   exit 1
 fi
+
+api_request_status() {
+  expected="$6"
+  status="$(curl --silent --output "$temp_dir/response.json" --write-out '%{http_code}' \
+    --request "$1" --cookie "$2" --cookie-jar "$2" \
+    --header "X-CSRF-Token: $3" --header 'Content-Type: application/json' \
+    --data "$5" "$base_url$4")"
+  if [[ "$status" != "$expected" ]]; then
+    cat "$temp_dir/response.json" >&2
+    echo "Erwarteter HTTP-Status $expected für $4, erhalten: $status" >&2
+    exit 1
+  fi
+}
+
+admin_cookies="$temp_dir/admin-cookies"
+admin_session="$(curl --fail --silent --cookie-jar "$admin_cookies" "$base_url/api/session")"
+admin_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$admin_session")"
+api_request_status POST "$admin_cookies" "$admin_csrf" /api/register \
+  '{"name":"Erster Admin","email":"admin@fewodashboard.local","password":"AdminPass12345!","registration_code":"smoke-admin-code"}' 201
+shared_cookies="$temp_dir/shared-cookies"
+shared_session="$(curl --fail --silent --cookie-jar "$shared_cookies" "$base_url/api/session")"
+shared_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$shared_session")"
+api_request_status POST "$shared_cookies" "$shared_csrf" /api/register \
+  '{"name":"Geteilter Benutzer","email":"shared@fewodashboard.local","password":"SharedPass12345!"}' 201
+shared_id="$(php -r '$data = json_decode(file_get_contents($argv[1]), true); echo $data["user"]["id"] ?? "";' "$temp_dir/response.json")"
+if ! grep -q '"account_status":"pending"' "$temp_dir/response.json"; then
+  echo "Ein neu registriertes Konto wurde nicht als ausstehend markiert." >&2
+  exit 1
+fi
+
+api_request_status PUT "$admin_cookies" "$admin_csrf" "/api/admin/users/$shared_id" \
+  '{"account_status":"active","can_create_properties":false}' 200
+api_request_status PUT "$admin_cookies" "$admin_csrf" /api/admin/property-access \
+  "{\"user_id\":$shared_id,\"property_id\":$property_id,\"can_view\":true,\"can_edit\":false}" 200
+curl --fail --silent --cookie "$shared_cookies" "$base_url/api/properties" >"$temp_dir/shared-properties.json"
+grep -q '"can_edit":false' "$temp_dir/shared-properties.json"
+readonly_status="$(curl --silent --output "$temp_dir/readonly.json" --write-out '%{http_code}' \
+  --cookie "$shared_cookies" --cookie-jar "$shared_cookies" --header "X-CSRF-Token: $shared_csrf" \
+  --header 'Content-Type: application/json' \
+  --data "{\"property_id\":$property_id,\"kind\":\"income\",\"category\":\"Test\",\"amount\":10,\"transaction_date\":\"2026-03-01\"}" \
+  "$base_url/api/transactions")"
+if [[ "$readonly_status" != 403 ]]; then
+  echo "Ein Benutzer mit Leserechten konnte Finanzdaten bearbeiten." >&2
+  exit 1
+fi
+
+api_request_status PUT "$admin_cookies" "$admin_csrf" /api/admin/property-access \
+  "{\"user_id\":$shared_id,\"property_id\":$property_id,\"can_view\":true,\"can_edit\":true}" 200
+api_request_status POST "$shared_cookies" "$shared_csrf" /api/transactions \
+  "{\"property_id\":$property_id,\"kind\":\"income\",\"category\":\"Direktbuchung\",\"amount\":10,\"transaction_date\":\"2026-03-02\"}" 201
+api_request_status PUT "$admin_cookies" "$admin_csrf" "/api/admin/users/$shared_id" \
+  '{"account_status":"active","can_create_properties":true}' 200
+api_request_status POST "$shared_cookies" "$shared_csrf" /api/properties \
+  '{"name":"Freigegebenes Objekt","purchase_price":1000,"building_share":80,"land_share":20,"depreciation_rate":2}' 201
 
 post_json() {
   curl --fail --silent \

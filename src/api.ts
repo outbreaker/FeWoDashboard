@@ -3,6 +3,8 @@ export interface User {
   name: string;
   email: string;
   role: 'admin' | 'user';
+  account_status: 'pending' | 'active' | 'disabled';
+  can_create_properties: boolean;
 }
 
 export interface Property {
@@ -13,6 +15,7 @@ export interface Property {
   purchase_date: string | null;
   living_area: string | null;
   active: boolean;
+  can_edit: boolean;
 }
 
 export interface Transaction {
@@ -32,9 +35,12 @@ export interface DashboardData {
 }
 
 let csrfToken = '';
+const apiBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api`;
+
+export const apiUrl = (path: string) => `${apiBase}${path}`;
 
 export async function initializeSession(): Promise<User | null> {
-  const response = await fetch('/api/session', { credentials: 'same-origin' });
+  const response = await fetch(apiUrl('/session'), { credentials: 'same-origin' });
   const data = (await response.json()) as { csrf: string; user: User | null };
   csrfToken = data.csrf;
   return data.user;
@@ -42,7 +48,7 @@ export async function initializeSession(): Promise<User | null> {
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(apiUrl(path), {
     method,
     credentials: 'same-origin',
     headers: {

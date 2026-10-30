@@ -77,11 +77,12 @@ if ($path === '/session' && $method === 'GET') {
         $profile = database()->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE id = ?');
         $profile->execute([(int)$sessionUser['id']]);
         $sessionUser = $profile->fetch() ?: null;
-        if ($sessionUser) {
+        if ($sessionUser && $sessionUser['account_status'] !== 'disabled') {
             $sessionUser['id'] = (int)$sessionUser['id'];
             $sessionUser['can_create_properties'] = (bool)$sessionUser['can_create_properties'];
             $_SESSION['user'] = $sessionUser;
         } else {
+            $sessionUser = null;
             unset($_SESSION['user']);
         }
     }
@@ -287,6 +288,9 @@ try {
         if (!$user || !password_verify((string)($input['password'] ?? ''), $user['password_hash'])) {
             respond(['error' => 'E-Mail-Adresse oder Passwort ist nicht korrekt.'], 401);
         }
+        if ($user['account_status'] === 'disabled') {
+            respond(['error' => 'Dieses Konto wurde durch den Administrator deaktiviert.'], 403);
+        }
         session_regenerate_id(true);
         unset($user['password_hash']);
         $user['id'] = (int)$user['id'];
@@ -395,7 +399,25 @@ try {
         require_admin($user);
         $users = $db->query('SELECT id, name, email, role, account_status, can_create_properties, created_at FROM users ORDER BY created_at');
         $access = $db->query('SELECT user_id, property_id, can_view, can_edit FROM property_access ORDER BY user_id, property_id');
-        respond(['users' => $users->fetchAll(), 'access' => $access->fetchAll()]);
+        $properties = $db->query('SELECT id, name, user_id FROM properties ORDER BY name');
+        $userRows = $users->fetchAll();
+        $accessRows = $access->fetchAll();
+        $propertyRows = $properties->fetchAll();
+        foreach ($userRows as &$row) {
+            $row['id'] = (int)$row['id'];
+            $row['can_create_properties'] = (bool)$row['can_create_properties'];
+        }
+        foreach ($accessRows as &$row) {
+            $row['user_id'] = (int)$row['user_id'];
+            $row['property_id'] = (int)$row['property_id'];
+            $row['can_view'] = (bool)$row['can_view'];
+            $row['can_edit'] = (bool)$row['can_edit'];
+        }
+        foreach ($propertyRows as &$row) {
+            $row['id'] = (int)$row['id'];
+            $row['user_id'] = (int)$row['user_id'];
+        }
+        respond(['users' => $userRows, 'access' => $accessRows, 'properties' => $propertyRows]);
     }
 
     if (preg_match('#^/admin/users/(\d+)$#', $path, $matches) === 1 && $method === 'PUT') {
@@ -454,7 +476,12 @@ try {
 
     if ($path === '/properties' && $method === 'GET') {
         $statement = $db->query("SELECT p.id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN p.user_id = {$userId} OR " . ($isAdmin ? '1' : '0') . " THEN 1 ELSE COALESCE(pa.can_edit, 0) END AS can_edit FROM properties p LEFT JOIN property_access pa ON pa.property_id = p.id AND pa.user_id = {$userId} WHERE " . ($isAdmin ? '1=1' : "p.user_id = {$userId} OR pa.can_view = 1") . ' ORDER BY p.created_at');
-        respond(['properties' => $statement->fetchAll()]);
+        $properties = $statement->fetchAll();
+        foreach ($properties as &$property) {
+            $property['can_edit'] = (bool)$property['can_edit'];
+            $property['active'] = (bool)$property['active'];
+        }
+        respond(['properties' => $properties]);
     }
 
     if (($path === '/properties' && $method === 'POST')
@@ -755,16 +782,17 @@ try {
         }
         $db->beginTransaction();
         try {
-            $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
-            $owner->execute([$propertyId, $userId]);
-            if (!$owner->fetch()) {
+            $lock = $db->prepare('SELECT id FROM properties WHERE id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
+            $lock->execute([$propertyId]);
+            if (!$lock->fetch()) {
                 $db->rollBack();
                 respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
             }
-            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE user_id = ? AND property_id = ? AND arrival < ? AND departure > ? LIMIT 1');
-            $bookingConflict->execute([$userId, $propertyId, $endDate, $startDate]);
-            $blockConflict = $db->prepare('SELECT id FROM calendar_blocks WHERE user_id = ? AND property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
-            $blockConflict->execute([$userId, $propertyId, $endDate, $startDate]);
+            require_property_access($db, $user, (int)$propertyId, 'edit');
+            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? LIMIT 1');
+            $bookingConflict->execute([$propertyId, $endDate, $startDate]);
+            $blockConflict = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
+            $blockConflict->execute([$propertyId, $endDate, $startDate]);
             if ($bookingConflict->fetchColumn() || $blockConflict->fetchColumn()) {
                 $db->rollBack();
                 respond(['error' => 'Der Zeitraum überschneidet sich mit einer Buchung oder bestehenden Sperrung.'], 409);

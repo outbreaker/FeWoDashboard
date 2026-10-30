@@ -15,10 +15,10 @@ $cases = [
 $db = database();
 $sqliteSchema = file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sqlite.sql');
 $db->exec($sqliteSchema);
-foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql'] as $migration) {
+foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql'] as $migration) {
     $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/' . $migration));
 }
-foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts'] as $tableName) {
+foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock'] as $tableName) {
     $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
     $table->execute([$tableName]);
     $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];

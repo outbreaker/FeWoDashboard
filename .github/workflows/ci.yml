@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -56,6 +57,7 @@ jobs:
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
       MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
+      ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: actions/setup-node@v4.4.0
@@ -72,6 +74,7 @@ jobs:
           : "${DB_DATABASE:?Missing DB_DATABASE or DB_NAME secret}"
           : "${DB_USER:?Missing DB_USER secret}"
           : "${DB_PASSWORD?Missing DB_PASSWORD secret}"
+          : "${ADMIN_REGISTRATION_CODE:?Missing ADMIN_REGISTRATION_CODE secret}"
           : "${FTP_HOST:?Missing FTP_HOST secret}"
           : "${FTP_USER:?Missing FTP_USER secret}"
           : "${FTP_PASSWORD?Missing FTP_PASSWORD secret}"
@@ -88,6 +91,7 @@ jobs:
               'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
               'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
               'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
+              'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
               'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
               'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
               'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
@@ -108,3 +112,92 @@ jobs:
           if [[ "$FTP_CONFIG_DIR" == "$FTP_TARGET_DIR" ]]; then FTP_CONFIG_DIR=.; fi
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
             "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"
+
+  deploy-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
+    needs: validate
+    runs-on: ubuntu-latest
+    concurrency:
+      group: dev-deploy
+      cancel-in-progress: false
+    environment:
+      name: DEV
+    permissions:
+      contents: read
+    env:
+      DB_HOST: ${{ secrets.DB_HOST || secrets.DB_SERVER }}
+      DB_DATABASE: ${{ secrets.DB_DATABASE || secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      FTP_HOST: ${{ secrets.FTP_HOST }}
+      FTP_USER: ${{ secrets.FTP_USER }}
+      FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+      FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
+      DEV_BASE_URL: ${{ secrets.DEV_BASE_URL }}
+      ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
+      MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build PR frontend
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          npm ci
+          npm run build -- --base "/pr-${PR_NUMBER}/"
+      - name: Prepare DEV database configuration
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          : "${DB_HOST:?Missing DB_HOST or DB_SERVER secret}"
+          : "${DB_DATABASE:?Missing DB_DATABASE or DB_NAME secret}"
+          : "${DB_USER:?Missing DB_USER secret}"
+          : "${DB_PASSWORD?Missing DB_PASSWORD secret}"
+          : "${FTP_HOST:?Missing FTP_HOST secret}"
+          : "${FTP_USER:?Missing FTP_USER secret}"
+          : "${FTP_PASSWORD?Missing FTP_PASSWORD secret}"
+          : "${FTP_TARGET_DIR:?Missing FTP_TARGET_DIR or FTP_DIR secret}"
+          : "${DEV_BASE_URL:?Missing DEV_BASE_URL secret}"
+          : "${ADMIN_REGISTRATION_CODE:?Missing ADMIN_REGISTRATION_CODE secret}"
+          if [[ "$FTP_TARGET_DIR" == "/" || "$FTP_TARGET_DIR" == "." ]]; then
+           echo "FTP_TARGET_DIR must identify the DEV website document root, not the FTP root." >&2
+           exit 1
+          fi
+          APP_URL="${DEV_BASE_URL%/}/pr-${PR_NUMBER}"
+          echo "APP_URL=$APP_URL" >> "$GITHUB_ENV"
+          encode_secret() { printf '%s' "$1" | base64 | tr -d '\n'; }
+          cat > "$RUNNER_TEMP/fewodashboard-config.php" <<EOF
+          <?php
+          return [
+             'DB_HOST' => base64_decode('$(encode_secret "$DB_HOST")'),
+             'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
+             'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
+             'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
+             'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
+             'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
+             'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
+             'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
+             'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
+             'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
+          ];
+          EOF
+          chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
+      - name: Apply shared DEV database migrations
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes php-cli php-mysql
+          FEWODASHBOARD_CONFIG="$RUNNER_TEMP/fewodashboard-config.php" php database/migrate.php
+      - name: Deploy PR directory over FTPS
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          sudo apt-get install --yes lftp
+          PR_TARGET_DIR="${FTP_TARGET_DIR%/}/pr-${PR_NUMBER}"
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+           "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mirror --reverse --verbose public \"$PR_TARGET_DIR\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\"; mv \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\" \"$PR_TARGET_DIR/fewodashboard-config.php\"; put public/.htaccess -o \"$PR_TARGET_DIR/.htaccess\"; bye"

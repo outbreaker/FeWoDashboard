@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, DashboardData, euro, initializeSession, Property, Transaction, User } from './api';
+import { api, apiUrl, DashboardData, euro, initializeSession, Property, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews from './FeatureViews';
+import AdminPanel from './AdminPanel';
 import { downloadWorkbook } from './xlsx';
 
-type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax';
+type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin';
 
 const incomeCategories = ['Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
@@ -30,8 +31,12 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
   const [message, setMessage] = useState(() => new URLSearchParams(window.location.search).get('oauth') === 'failed' ? 'Die Anmeldung über den Anbieter ist fehlgeschlagen.' : '');
   const [busy, setBusy] = useState(false);
   const [oauthProviders, setOauthProviders] = useState<Array<{ id: string; name: string }>>([]);
+  const [authConfig, setAuthConfig] = useState<{ admin_setup_required: boolean; admin_registration_available: boolean } | null>(null);
   const isRegister = register && mode === 'login';
   useEffect(() => {
+    api<{ admin_setup_required: boolean; admin_registration_available: boolean }>('/auth/config')
+      .then(setAuthConfig)
+      .catch(() => setAuthConfig(null));
     api<{ providers: Array<{ id: string; name: string }> }>('/oauth/providers')
       .then((result) => setOauthProviders(result.providers))
       .catch(() => setOauthProviders([]));
@@ -53,6 +58,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
       } else {
         const result = await api<{ user: User }>(isRegister ? '/register' : '/login', 'POST', {
           ...(isRegister ? { name: form.get('name') } : {}),
+          ...(isRegister && authConfig?.admin_setup_required ? { registration_code: form.get('registration_code') } : {}),
           email: form.get('email'),
           password: form.get('password'),
         });
@@ -82,12 +88,14 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           <h2>{isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort neu setzen.' : mode === 'forgot' ? 'Passwort vergessen?' : 'Melde dich an.'}</h2>
           <p className="muted">{isRegister ? 'Lege dein persönliches Dashboard an.' : mode === 'reset' ? 'Wähle ein neues, sicheres Passwort.' : mode === 'forgot' ? 'Wir senden dir einen Link, falls ein Konto zu dieser Adresse besteht.' : 'Melde dich an, um dein Dashboard zu öffnen.'}</p>
           {isRegister && <label>Dein Name<input name="name" autoComplete="name" required maxLength={120} /></label>}
+          {isRegister && authConfig?.admin_setup_required && authConfig.admin_registration_available && <label>Admin-Registrierungscode<input name="registration_code" type="password" autoComplete="off" required /></label>}
+          {isRegister && authConfig?.admin_setup_required && !authConfig.admin_registration_available && <p className="form-error" role="alert">Die Admin-Ersteinrichtung ist noch nicht konfiguriert. Bitte den Betreiber kontaktieren.</p>}
           {mode !== 'reset' && <label>E-Mail-Adresse<input type="email" name="email" autoComplete="email" required /></label>}
           {mode !== 'forgot' && <label>{mode === 'reset' ? 'Neues Passwort' : 'Passwort'}<input type="password" name="password" autoComplete={isRegister || mode === 'reset' ? 'new-password' : 'current-password'} minLength={isRegister || mode === 'reset' ? 12 : 1} required />{(isRegister || mode === 'reset') && <small>Mindestens 12 Zeichen</small>}</label>}
           {error && <p className="form-error" role="alert">{error}</p>}
           {message && <p className="success-message" role="status">{message}</p>}
           <button className="button button-dark full-width" type="submit" disabled={busy}>{busy ? 'Einen Moment …' : isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort speichern' : mode === 'forgot' ? 'Link anfordern' : 'Anmelden'} <Icon name="arrow" /></button>
-          {mode === 'login' && !register && oauthProviders.length > 0 && <div className="oauth-options"><span>ODER SICHER ANMELDEN MIT</span>{oauthProviders.map((provider) => <a className="button button-light" key={provider.id} href={`/api/oauth/${provider.id}/start`}>{provider.name}</a>)}</div>}
+          {mode === 'login' && !register && oauthProviders.length > 0 && <div className="oauth-options"><span>ODER SICHER ANMELDEN MIT</span>{oauthProviders.map((provider) => <a className="button button-light" key={provider.id} href={apiUrl(`/oauth/${provider.id}/start`)}>{provider.name}</a>)}</div>}
           {mode === 'login' && !register && <p className="auth-switch"><button type="button" onClick={() => { setMode('forgot'); setMessage(''); setError(''); }}>Passwort vergessen?</button></p>}
           {mode !== 'reset' && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}
           {(mode === 'forgot' || mode === 'reset') && <p className="auth-switch"><button type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>{mode === 'reset' ? 'Zur Anmeldung' : 'Zurück zur Anmeldung'}</button></p>}
@@ -110,6 +118,7 @@ function App() {
   const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
   const [showPropertyForm, setShowPropertyForm] = useState(false);
+  const [editingProperty, setEditingProperty] = useState<Property | null>(null);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [transactionKind, setTransactionKind] = useState<'income' | 'expense'>('income');
   const [error, setError] = useState('');
@@ -145,17 +154,19 @@ function App() {
 
   useEffect(() => { void loadData(); }, [loadData]);
 
-  const addProperty = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const propertyData = {
+      name: form.get('name'), address: form.get('address'), purchase_price: Number(form.get('purchase_price') || 0),
+      purchase_date: form.get('purchase_date') || null, living_area: Number(form.get('living_area') || 0) || null,
+      inventory_price: Number(form.get('inventory_price') || 0), building_share: Number(form.get('building_share') || 80),
+      land_share: Number(form.get('land_share') || 20), depreciation_rate: Number(form.get('depreciation_rate') || 2),
+    };
     try {
-      await api('/properties', 'POST', {
-        name: form.get('name'), address: form.get('address'), purchase_price: Number(form.get('purchase_price') || 0),
-        purchase_date: form.get('purchase_date') || null, living_area: Number(form.get('living_area') || 0) || null,
-        inventory_price: Number(form.get('inventory_price') || 0), building_share: Number(form.get('building_share') || 80),
-        land_share: Number(form.get('land_share') || 20), depreciation_rate: Number(form.get('depreciation_rate') || 2),
-      });
+      await api(editingProperty ? `/properties/${editingProperty.id}` : '/properties', editingProperty ? 'PUT' : 'POST', propertyData);
       setShowPropertyForm(false);
+      setEditingProperty(null);
       await loadData();
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Ferienwohnung konnte nicht gespeichert werden.'); }
   };
@@ -198,14 +209,20 @@ function App() {
 
   if (!ready) return <div className="loading-screen"><span className="brand-mark">s.</span></div>;
   if (!user) return <AuthScreen onLogin={setUser} resetToken={resetToken} />;
+  if (user.account_status !== 'active') return <main className="account-pending"><span className="brand-mark">s.</span><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
 
   const totals = dashboard?.totals ?? {};
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
-  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR' };
+  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung' };
   const reportError = useCallback((message: string) => setError(message), []);
+  const canCreateProperties = user.role === 'admin' || user.can_create_properties;
+  const editableProperties = properties.filter((property) => property.can_edit);
+  const canWriteSelectedProperty = selectedProperty === 'all'
+    ? editableProperties.length > 0
+    : editableProperties.some((property) => String(property.id) === selectedProperty);
 
   return (
     <div className={`app-shell${darkMode ? ' dark' : ''}`}>
@@ -221,6 +238,7 @@ function App() {
           <button className={view === 'calendar' ? 'active' : ''} onClick={() => setView('calendar')}>Kalender</button>
           <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}>Dokumente</button>
           <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}>Steuern &amp; EÜR</button>
+          {user.role === 'admin' && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}>Nutzerverwaltung</button>}
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-icon">?</span><strong>Alles im grünen Bereich?</strong><p>Deine Zahlen helfen dir, den Überblick zu behalten.</p></div>
@@ -242,15 +260,16 @@ function App() {
               <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
               <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>
               <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map((year) => <option key={year}>{year}</option>)}</select>
-              <button className="button button-dark" onClick={() => { setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>
+              {canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
             </div>
           </section>
 
-          {propertyCount === 0 && !loading && (
+          {propertyCount === 0 && !loading && canCreateProperties && (
             <section className="welcome-card">
               <div className="welcome-copy"><span className="eyebrow">DEIN START</span><h2>Ein guter Überblick<br />beginnt mit einem Zuhause.</h2><p>Lege deine erste Ferienwohnung an und bringe deine Finanzen an einen Ort.</p><button className="button button-dark" onClick={() => setShowPropertyForm(true)}>Erste Ferienwohnung anlegen <Icon name="arrow" /></button></div><div className="welcome-illustration"><div className="sun-disc" /><div className="house-roof" /><div className="house" /><div className="plant plant-one" /><div className="plant plant-two" /></div>
             </section>
           )}
+          {propertyCount === 0 && !loading && !canCreateProperties && <section className="panel no-access-panel"><h2>Noch keine Ferienwohnung freigegeben</h2><p>Ein Administrator muss dir Zugriff auf eine Ferienwohnung geben oder das Anlegen neuer Objekte erlauben.</p></section>}
 
           {view === 'overview' && propertyCount > 0 && <>
             <section className="metric-grid" aria-label="Kennzahlen">
@@ -261,23 +280,24 @@ function App() {
             </section>
             <section className="overview-grid">
               <AnalyticsChart propertyId={selectedProperty} />
-              <article className="panel property-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE OBJEKTE</span><h2>Ferienwohnungen</h2></div><button className="text-button" onClick={() => setView('properties')}>Alle ansehen <Icon name="arrow" /></button></div>{activeProperties.slice(0, 3).map((property, index) => <div className="property-row" key={property.id}><div className={`property-thumb thumb-${index % 3}`}><span>{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-row-copy"><strong>{property.name}</strong><small>{property.address || 'Adresse hinzufügen'}</small></div><span className={`status-dot${property.active ? '' : ' inactive'}`} title={property.active ? 'Aktiv' : 'Inaktiv'} /></div>)}{activeProperties.length === 0 && <div className="chart-empty">Für diesen Filter sind keine Ferienwohnungen vorhanden.</div>}<button className="add-property-link" onClick={() => setShowPropertyForm(true)}><Icon name="plus" /> Ferienwohnung hinzufügen</button></article>
+              <article className="panel property-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE OBJEKTE</span><h2>Ferienwohnungen</h2></div><button className="text-button" onClick={() => setView('properties')}>Alle ansehen <Icon name="arrow" /></button></div>{activeProperties.slice(0, 3).map((property, index) => <div className="property-row" key={property.id}><div className={`property-thumb thumb-${index % 3}`}><span>{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-row-copy"><strong>{property.name}</strong><small>{property.address || 'Adresse hinzufügen'}</small></div><span className={`status-dot${property.active ? '' : ' inactive'}`} title={property.active ? 'Aktiv' : 'Inaktiv'} /></div>)}{activeProperties.length === 0 && <div className="chart-empty">Für diesen Filter sind keine Ferienwohnungen vorhanden.</div>}{canCreateProperties && <button className="add-property-link" onClick={() => setShowPropertyForm(true)}><Icon name="plus" /> Ferienwohnung hinzufügen</button>}</article>
             </section>
             <section className="panel transactions-panel"><div className="panel-heading"><div><span className="eyebrow">DIE LETZTEN BEWEGUNGEN</span><h2>Deine Finanzen</h2></div><button className="text-button" onClick={() => setView('finances')}>Alle Einträge <Icon name="arrow" /></button></div><TransactionTable transactions={transactions.slice(0, 5)} /></section>
           </>}
 
-          {view === 'properties' && <section className="property-grid">{properties.map((property, index) => <article className="property-card" key={property.id}><div className={`property-cover thumb-${index % 3}`}><div className="cover-label">DEIN ZUHAUSE</div><span className="cover-initial">{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-card-body"><div className="property-card-title"><h2>{property.name}</h2><span className={`status-pill${property.active ? '' : ' inactive'}`}>{property.active ? 'Aktiv' : 'Inaktiv'}</span></div><p>{property.address || 'Noch keine Adresse hinterlegt'}</p><div className="property-facts"><span><small>Kaufpreis</small><strong>{euro(property.purchase_price)}</strong></span><span><small>Wohnfläche</small><strong>{property.living_area ? `${property.living_area} m²` : '–'}</strong></span></div><button className="text-button" onClick={() => { setSelectedProperty(String(property.id)); setView('overview'); }}>Finanzübersicht ansehen <Icon name="arrow" /></button></div></article>)}<button className="property-add-card" onClick={() => setShowPropertyForm(true)}><span className="add-circle"><Icon name="plus" /></span><strong>Ferienwohnung hinzufügen</strong><small>Ergänze dein Portfolio</small></button></section>}
+          {view === 'properties' && <section className="property-grid">{properties.map((property, index) => <article className="property-card" key={property.id}><div className={`property-cover thumb-${index % 3}`}><div className="cover-label">DEIN ZUHAUSE</div><span className="cover-initial">{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-card-body"><div className="property-card-title"><h2>{property.name}</h2><span className={`status-pill${property.active ? '' : ' inactive'}`}>{property.active ? 'Aktiv' : 'Inaktiv'}</span></div><p>{property.address || 'Noch keine Adresse hinterlegt'}</p><div className="property-facts"><span><small>Kaufpreis</small><strong>{euro(property.purchase_price)}</strong></span><span><small>Wohnfläche</small><strong>{property.living_area ? `${property.living_area} m²` : '–'}</strong></span></div><div className="property-card-actions"><button className="text-button" onClick={() => { setSelectedProperty(String(property.id)); setView('overview'); }}>Finanzübersicht ansehen <Icon name="arrow" /></button>{property.can_edit && <button className="text-button" onClick={() => { setEditingProperty(property); setShowPropertyForm(true); }}>Bearbeiten</button>}</div></div></article>)}{canCreateProperties && <button className="property-add-card" onClick={() => setShowPropertyForm(true)}><span className="add-circle"><Icon name="plus" /></span><strong>Ferienwohnung hinzufügen</strong><small>Ergänze dein Portfolio</small></button>}</section>}
 
-          {view === 'finances' && <section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href="/api/export.csv"><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX exportieren ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section>}
+          {view === 'finances' && <section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX exportieren ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section>}
 
+          {view === 'admin' && user.role === 'admin' && <AdminPanel onError={reportError} />}
           {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
-          <div className="page-footnote"><span>✳</span> Deine Daten bleiben privat und sind nur für dich sichtbar.</div>
+          <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
         </div>
       </main>
 
-      {showPropertyForm && <Modal title="Ferienwohnung anlegen" subtitle="Ein neues Zuhause für deine Zahlen." onClose={() => setShowPropertyForm(false)}><form className="modal-form" onSubmit={addProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} /></label><div className="form-row"><label>Kaufpreis Immobilie (€)<input name="purchase_price" type="number" min="0" step="0.01" defaultValue="0" required /></label><label>Kaufdatum<input name="purchase_date" type="date" /></label></div><div className="form-row"><label>Inventar-Kaufpreis (€)<input name="inventory_price" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Wohnfläche (m²)<input name="living_area" type="number" min="0.1" step="0.1" /></label></div><div className="form-row"><label>Gebäudeanteil (%)<input name="building_share" type="number" min="0" max="100" step="0.01" defaultValue="80" /></label><label>Grundstücksanteil (%)<input name="land_share" type="number" min="0" max="100" step="0.01" defaultValue="20" /></label></div><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue="2" /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
-      {showTransactionForm && <Modal title={transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle="Trage eine neue Finanzbewegung ein." onClose={() => setShowTransactionForm(false)}><form className="modal-form" onSubmit={addTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={selectedProperty === 'all' ? '' : selectedProperty}><option value="" disabled>Ferienwohnung wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required>{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<input name="amount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label></div><button className="button button-dark full-width" type="submit">Eintrag speichern <Icon name="arrow" /></button></form></Modal>}
+      {showPropertyForm && <Modal title={editingProperty ? 'Ferienwohnung bearbeiten' : 'Ferienwohnung anlegen'} subtitle={editingProperty ? 'Aktualisiere die Objektdaten.' : 'Ein neues Zuhause für deine Zahlen.'} onClose={() => { setShowPropertyForm(false); setEditingProperty(null); }}><form className="modal-form" onSubmit={saveProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} defaultValue={editingProperty?.name ?? ''} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} defaultValue={editingProperty?.address ?? ''} /></label><div className="form-row"><label>Kaufpreis Immobilie (€)<input name="purchase_price" type="number" min="0" step="0.01" defaultValue={editingProperty?.purchase_price ?? '0'} required /></label><label>Kaufdatum<input name="purchase_date" type="date" defaultValue={editingProperty?.purchase_date ?? ''} /></label></div><div className="form-row"><label>Inventar-Kaufpreis (€)<input name="inventory_price" type="number" min="0" step="0.01" defaultValue={editingProperty?.inventory_price ?? '0'} /></label><label>Wohnfläche (m²)<input name="living_area" type="number" min="0.1" step="0.1" defaultValue={editingProperty?.living_area ?? ''} /></label></div><div className="form-row"><label>Gebäudeanteil (%)<input name="building_share" type="number" min="0" max="100" step="0.01" defaultValue={editingProperty?.building_share ?? '80'} /></label><label>Grundstücksanteil (%)<input name="land_share" type="number" min="0" max="100" step="0.01" defaultValue={editingProperty?.land_share ?? '20'} /></label></div><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue={editingProperty?.depreciation_rate ?? '2'} /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
+      {showTransactionForm && <Modal title={transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle="Trage eine neue Finanzbewegung ein." onClose={() => setShowTransactionForm(false)}><form className="modal-form" onSubmit={addTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={selectedProperty === 'all' ? '' : selectedProperty}><option value="" disabled>Ferienwohnung wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required>{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<input name="amount" type="number" min="0.01" step="0.01" placeholder="0,00" required /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label></div><button className="button button-dark full-width" type="submit">Eintrag speichern <Icon name="arrow" /></button></form></Modal>}
     </div>
   );
 }

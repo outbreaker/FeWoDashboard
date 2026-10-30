@@ -14,8 +14,8 @@ if ($existing->fetchColumn()) {
 
 $db->beginTransaction();
 try {
-    $user = $db->prepare('INSERT INTO users (email, password_hash, name, role) VALUES (?, ?, ?, ?)');
-    $user->execute([$email, password_hash('DemoPass1234!', PASSWORD_DEFAULT), 'Demo Gastgeber', 'user']);
+    $user = $db->prepare('INSERT INTO users (email, password_hash, name, role, account_status, can_create_properties) VALUES (?, ?, ?, ?, ?, ?)');
+    $user->execute([$email, password_hash('DemoPass1234!', PASSWORD_DEFAULT), 'Demo Gastgeber', 'user', 'active', 1]);
     $userId = (int)$db->lastInsertId();
 
     $property = $db->prepare('INSERT INTO properties (user_id, name, address, purchase_price, purchase_date, living_area, description) VALUES (?, ?, ?, ?, ?, ?, ?)');

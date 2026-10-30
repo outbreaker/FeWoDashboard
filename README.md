@@ -28,11 +28,15 @@ Das Vite-Frontend leitet `/api` während der Entwicklung an den PHP-Server weite
 
 Der `main`-Push startet nach bestandener Validierung einen separaten Job im GitHub-Environment `PROD`. Die Datenbank-Credentials werden aus den Environment-Secrets gelesen und zuerst für die Schema-Migration genutzt. Der Datenbankserver muss daher Verbindungen vom GitHub-Runner erlauben. Anschließend wird die DB-Konfiguration als PHP-Datei erstellt und per FTPS **neben** `FTP_TARGET_DIR` abgelegt – nicht im Website-Document-Root. Die API lädt diese Datei von dort. Daher muss `FTP_TARGET_DIR` exakt auf das Document-Root der Domain zeigen und dessen übergeordnetes Verzeichnis darf nicht öffentlich ausgeliefert werden.
 
-Der Workflow unterstützt `DB_HOST`/`DB_DATABASE` (alternativ `DB_SERVER`/`DB_NAME`) sowie `FTP_TARGET_DIR` (alternativ `FTP_DIR`). Die Datenbankdatei wird nicht in den Website-Ordner synchronisiert; der Upload nutzt FTPS und die temporäre Datei wird anschließend serverseitig umbenannt.
+Der Workflow unterstützt `DB_HOST`/`DB_DATABASE` (alternativ `DB_SERVER`/`DB_NAME`) sowie `FTP_TARGET_DIR` (alternativ `FTP_DIR`). Zusätzlich wird `ADMIN_REGISTRATION_CODE` als GitHub-Environment-Secret benötigt. Die Datenbankdatei wird nicht in den Website-Ordner synchronisiert; der Upload nutzt FTPS und die temporäre Datei wird anschließend serverseitig umbenannt.
+
+Pull Requests aus diesem Repository werden nach erfolgreicher Validierung in das GitHub-Environment `DEV` deployed. Dafür müssen dort dieselben Datenbank-/FTPS-Secrets wie für PROD sowie `DEV_BASE_URL` (Basis-URL der DEV-Webseite ohne abschließenden Schrägstrich) und `ADMIN_REGISTRATION_CODE` hinterlegt sein. Jede Vorschau liegt unter `/pr-<PR-Nummer>/`; alle DEV-Vorschauen verwenden dieselbe DEV-Datenbank. Die PR-Konfiguration liegt in ihrem Vorschauordner und wird durch dessen `.htaccess` geschützt. Zum Schutz der Deployment-Secrets deployt der Workflow keine Fork-PRs; für zusätzliche Absicherung sollte das DEV-Environment eine manuelle Freigabe erfordern.
 
 ## Enthaltene Funktionen
 
 - Registrierung und Anmeldung mit PHP-Sessions, `password_hash`, SameSite-/HttpOnly-Cookies und CSRF-Prüfung
+- Erstes Administratorkonto nur mit `ADMIN_REGISTRATION_CODE`; weitere Registrierungen warten bis zur Admin-Freigabe
+- Admin-Nutzerverwaltung mit Aktivierung/Deaktivierung, Objekt-Erstellrecht sowie Lese-/Bearbeitungsrechten pro Ferienwohnung
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
 - Benutzerbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
 - Kreditverwaltung mit Tilgungsplan und Sondertilgungen
