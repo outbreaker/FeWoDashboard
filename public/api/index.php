@@ -438,7 +438,7 @@ try {
             || $term === false || $term < 1 || $term > 600 || !valid_date($startDate)) {
             respond(['error' => 'Bitte prüfen Sie die Kreditangaben.'], 422);
         }
-        $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
+        $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?');
         $owner->execute([$propertyId, $userId]);
         if (!$owner->fetch()) {
             respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
@@ -508,7 +508,7 @@ try {
                     || $amount === false || $amount < 0 || $fees === false || $fees < 0 || $payout === false || $payout < 0) {
                     throw new InvalidArgumentException('Eine Buchungszeile enthält ungültige Werte.');
                 }
-                $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?');
+                $owner = $db->prepare('SELECT id FROM properties WHERE id = ? AND user_id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
                 $owner->execute([$propertyId, $userId]);
                 if (!$owner->fetch()) {
                     throw new InvalidArgumentException('Eine Ferienwohnung im Import gehört nicht zum Konto.');
