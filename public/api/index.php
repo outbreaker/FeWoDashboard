@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
+require __DIR__ . '/invoice_ocr.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -955,6 +956,25 @@ try {
         $insert = $db->prepare('INSERT INTO documents (user_id, property_id, document_type, description, document_date, storage_key, original_name, mime_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
         $insert->execute([$userId, $propertyId, $type, $description, $documentDate ?: null, $key, basename((string)$upload['name']), $mime]);
         respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/documents/(\\d+)/extract$#', $path, $matches) === 1 && $method === 'POST') {
+        $statement = $db->query("SELECT property_id, storage_key, mime_type FROM documents WHERE id = " . (int)$matches[1] . " AND property_id IN ({$visiblePropertySql})");
+        $document = $statement->fetch();
+        if (!$document) {
+            respond(['error' => 'Dokument nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$document['property_id'], 'edit');
+        $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
+        $file = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'documents' . DIRECTORY_SEPARATOR . $document['storage_key'];
+        if (!is_file($file)) {
+            respond(['error' => 'Dokumentendatei wurde nicht gefunden.'], 404);
+        }
+        $result = extract_invoice_data($file, (string)$document['mime_type']);
+        if ($result === null || $result['amount'] === null) {
+            respond(['error' => 'Der Rechnungsbetrag konnte nicht erkannt werden. Bitte manuell erfassen.'], 422);
+        }
+        respond(['suggestion' => $result]);
     }
 
     if (preg_match('#^/documents/(\d+)/download$#', $path, $matches) === 1 && $method === 'GET') {

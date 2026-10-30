@@ -4,6 +4,7 @@ declare(strict_types=1);
 putenv('DB_DRIVER=sqlite');
 putenv('DB_DATABASE=:memory:');
 require __DIR__ . '/../public/api/bootstrap.php';
+require __DIR__ . '/../public/api/invoice_ocr.php';
 
 $cases = [
     ['valid ISO date', valid_date('2026-10-30'), true],
@@ -11,6 +12,12 @@ $cases = [
     ['reject impossible date', valid_date('2026-02-30'), false],
     ['reject non-string date', valid_date(20261030), false],
 ];
+
+$invoice = parse_invoice_text("Rechnung vom 15.03.2026\nNetto 1.000,00 EUR\nMwSt 19% 190,00\nGesamtbetrag: 1.190,00 €");
+$cases[] = ['invoice total parsed', $invoice['amount'], 1190.0];
+$cases[] = ['invoice date parsed', $invoice['date'], '2026-03-15'];
+$cases[] = ['invoice english amount', parse_invoice_amount('1,234.56'), 1234.56];
+$cases[] = ['invoice integer thousands', parse_invoice_amount('1.234'), 1234.0];
 
 $db = database();
 $sqliteSchema = file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sqlite.sql');
