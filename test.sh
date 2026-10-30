@@ -32,6 +32,17 @@ if [[ "$ready" != true ]]; then
 fi
 
 grep -q 'Salz &amp; Kiefer' "$temp_dir/home.html"
+docker exec "$container" sh -c "printf '%s' '<?php echo \"configuration\";' > /var/www/html/fewodashboard-config.php.tmp"
+config_status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$base_url/fewodashboard-config.php.tmp")"
+if [[ "$config_status" != 403 ]]; then
+  echo "Eine temporäre Datenbankkonfiguration ist öffentlich erreichbar." >&2
+  exit 1
+fi
+docker exec "$container" sh -c 'mkdir -p /var/www/html/pr-17 && cp -R /var/www/html/api /var/www/html/pr-17/api && cp /var/www/html/.htaccess /var/www/html/pr-17/.htaccess'
+pr_session="$(curl --fail --silent --cookie-jar "$temp_dir/pr-cookies" "$base_url/pr-17/api/session")"
+grep -q '"csrf"' <<<"$pr_session"
+pr_config="$(curl --fail --silent --cookie "$temp_dir/pr-cookies" "$base_url/pr-17/api/auth/config")"
+grep -q '"admin_setup_required":true' <<<"$pr_config"
 session="$(curl --fail --silent --cookie-jar "$temp_dir/cookies" "$base_url/api/session")"
 csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$session")"
 if [[ -z "$csrf" ]]; then

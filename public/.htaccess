@@ -1,8 +1,8 @@
 Options -Indexes
 
-<Files "fewodashboard-config.php">
+<FilesMatch "^fewodashboard-config\.php">
     Require all denied
-</Files>
+</FilesMatch>
 
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"

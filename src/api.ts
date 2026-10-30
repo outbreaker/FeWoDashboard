@@ -14,6 +14,10 @@ export interface Property {
   purchase_price: string;
   purchase_date: string | null;
   living_area: string | null;
+  inventory_price: string;
+  building_share: string;
+  land_share: string;
+  depreciation_rate: string;
   active: boolean;
   can_edit: boolean;
 }

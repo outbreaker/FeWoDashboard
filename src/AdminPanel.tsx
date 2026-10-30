@@ -117,6 +117,9 @@ export default function AdminPanel({ onError }: { onError: (message: string) => 
             {regularUsers.map((user) => <article className="admin-grant-user" key={user.id}>
               <div><strong>{user.name}</strong><small>{user.email}</small></div>
               {data.properties.map((property) => {
+                if (property.user_id === user.id) {
+                  return <div className="admin-grant-row" key={property.id}><span>{property.name}</span><strong className="admin-owner-access">Eigentümer · Lesen &amp; Bearbeiten</strong></div>;
+                }
                 const grant = data.access.find((item) => item.user_id === user.id && item.property_id === property.id)
                   ?? { user_id: user.id, property_id: property.id, can_view: false, can_edit: false };
                 const key = `grant-${user.id}-${property.id}`;

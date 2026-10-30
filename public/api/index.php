@@ -4,22 +4,30 @@ declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
 
 header_remove('X-Powered-By');
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$appBasePath = '';
+if (preg_match('#^(.*?)/api(?=/|$)#', $requestPath, $apiMatch) === 1) {
+    $appBasePath = $apiMatch[1];
+    $path = substr($requestPath, strlen($appBasePath) + 4);
+} else {
+    $path = $requestPath;
+}
+$path = rtrim($path, '/') ?: '/';
+if ($appBasePath !== '') {
+    session_name('fewodashboard_' . substr(hash('sha256', $appBasePath), 0, 12));
+}
 ini_set('session.use_strict_mode', '1');
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
 session_set_cookie_params([
     'lifetime' => 0,
-    'path' => '/',
+    'path' => $appBasePath === '' ? '/' : $appBasePath . '/',
     'secure' => getenv('APP_ENV') === 'production' || (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
     'httponly' => true,
     'samesite' => 'Lax',
 ]);
 session_start();
-
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$path = preg_replace('#^/api#', '', $path);
-$path = rtrim($path, '/') ?: '/';
 
 function calculate_afa(array $property, int $year): array
 {
@@ -217,6 +225,9 @@ try {
             }
             $link = $db->prepare('INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (?, ?, ?)');
             $link->execute([(int)$oauthUser['id'], $provider, (string)$profile['sub']]);
+        }
+        if ($oauthUser['account_status'] === 'disabled') {
+            $failure();
         }
         session_regenerate_id(true);
         $oauthUser['id'] = (int)$oauthUser['id'];
