@@ -5,7 +5,7 @@ import { downloadWorkbook, parseFirstWorksheet } from './xlsx';
 type View = 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax';
 interface Loan {
   id: number; property_id: number; property_name: string; bank: string; principal: string;
-  interest_rate: string; repayment_rate: string; term_months: number; start_date: string;
+  interest_rate: string; repayment_rate: string; term_months: number; start_date: string; fixed_payment: boolean;
   monthly_payment: number; remaining_balance: number; interest_total: number;
   schedule: Array<{ date: string; payment: number; interest: number; principal: number; balance: number }>;
 }
@@ -77,7 +77,7 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
     {loans.length === 0 ? <EmptyFeature text="Noch keine Kredite erfasst." /> : loans.map((loan) => <article className="panel feature-card" key={loan.id}>
       <div className="feature-card-heading"><div><span className="eyebrow">{loan.property_name}</span><h2>{loan.bank}</h2></div><button className="text-button" onClick={() => setExpanded(expanded === loan.id ? null : loan.id)}>{expanded === loan.id ? 'Plan schließen' : 'Tilgungsplan'} ↓</button></div>
       <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Ende Plan</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
-      <p className="feature-note">{loan.interest_rate} % Sollzins · {loan.monthly_payment ? 'Feste Monatsrate' : `${loan.repayment_rate} % anfängliche Tilgung`} · Start {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}</p>
+      <p className="feature-note">{loan.interest_rate} % Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${loan.repayment_rate} % anfängliche Tilgung`} · Start {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}</p>
       {properties.some((property) => property.id === loan.property_id && property.can_edit) && <button className="text-button" onClick={() => setAddExtra(loan.id)}>＋ Sondertilgung erfassen</button>}
       {expanded === loan.id && <div className="table-scroll feature-table"><table><thead><tr><th>Monat</th><th>Rate</th><th>Zinsen</th><th>Tilgung</th><th>Restschuld</th></tr></thead><tbody>{loan.schedule.slice(0, 120).map((month) => <tr key={month.date}><td>{new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' }).format(new Date(`${month.date}T12:00:00`))}</td><td>{euro(month.payment)}</td><td>{euro(month.interest)}</td><td>{euro(month.principal)}</td><td>{euro(month.balance)}</td></tr>)}</tbody></table>{loan.schedule.length > 120 && <p className="feature-note">Erste 120 Monate von {loan.schedule.length} Monaten angezeigt.</p>}</div>}
     </article>)}

@@ -649,6 +649,7 @@ try {
             $loan['extra_payments'] = $extra->fetchAll();
             $balance = (float)$loan['principal'];
             $rate = (float)$loan['interest_rate'] / 100 / 12;
+            $loan['fixed_payment'] = $loan['monthly_payment'] !== null;
             $monthlyPayment = $loan['monthly_payment'] !== null
                 ? (float)$loan['monthly_payment']
                 : (float)$loan['principal'] * ((float)$loan['interest_rate'] + (float)$loan['repayment_rate']) / 1200;
@@ -721,7 +722,7 @@ try {
             if ($balance > 0.005) {
                 respond(['error' => 'Mit dieser Monatsrate dauert die Rückzahlung länger als 600 Monate.'], 422);
             }
-            $repayment = max(0.001, ((float)$monthlyPayment - $firstInterest) * 1200 / (float)$principal);
+            $repayment = 0;
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
         $insert = $db->prepare('INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');

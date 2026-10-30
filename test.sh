@@ -177,10 +177,10 @@ post_json /api/loans "{\"property_id\":$property_id,\"bank\":\"Demo Bank\",\"pri
 loan_id="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["id"] ?? "";' <"$temp_dir/loan.json")"
 post_json "/api/loans/$loan_id/extra-payments" '{"payment_date":"2026-02-15","amount":1000}' >/dev/null
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/loans" >"$temp_dir/loans.json"
-container_php '$data=json_decode(stream_get_contents(STDIN), true); if (($data["loans"][0]["schedule"][0]["interest"] ?? 0) != 250 || !isset($data["loans"][0]["remaining_balance"])) exit(1);' <"$temp_dir/loans.json"
+container_php '$data=json_decode(stream_get_contents(STDIN), true); foreach ($data["loans"] as $loan) if (($loan["bank"] ?? "") === "Demo Bank") { if (($loan["schedule"][0]["interest"] ?? 0) != 250 || !isset($loan["remaining_balance"]) || ($loan["fixed_payment"] ?? true)) exit(1); exit(0); } exit(1);' <"$temp_dir/loans.json"
 post_json /api/loans "{\"property_id\":$property_id,\"bank\":\"Festzins Bank\",\"principal\":100000,\"interest_rate\":3,\"monthly_payment\":5000,\"start_date\":\"2026-01-01\"}" >"$temp_dir/fixed-loan.json"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/loans?property_id=$property_id" >"$temp_dir/fixed-loans.json"
-container_php '$data=json_decode(stream_get_contents(STDIN), true); foreach ($data["loans"] as $loan) if (($loan["bank"] ?? "") === "Festzins Bank") { if (($loan["schedule"][0]["interest"] ?? 0) != 250 || ($loan["schedule"][0]["principal"] ?? 0) != 4750 || ($loan["monthly_payment"] ?? 0) != 5000 || ($loan["schedule"][count($loan["schedule"]) - 1]["balance"] ?? 1) != 0) exit(1); exit(0); } exit(1);' <"$temp_dir/fixed-loans.json"
+container_php '$data=json_decode(stream_get_contents(STDIN), true); foreach ($data["loans"] as $loan) if (($loan["bank"] ?? "") === "Festzins Bank") { if (($loan["schedule"][0]["interest"] ?? 0) != 250 || ($loan["schedule"][0]["principal"] ?? 0) != 4750 || ($loan["monthly_payment"] ?? 0) != 5000 || ($loan["schedule"][count($loan["schedule"]) - 1]["balance"] ?? 1) != 0 || !($loan["fixed_payment"] ?? false)) exit(1); exit(0); } exit(1);' <"$temp_dir/fixed-loans.json"
 
 booking="{\"property_id\":$property_id,\"booking_number\":\"DEMO-2026-001\",\"guest_name\":\"Demo Gast\",\"platform\":\"Direkt\",\"arrival\":\"2026-11-02\",\"departure\":\"2026-11-05\",\"amount\":450,\"fees\":20,\"payout\":430}"
 post_json /api/bookings/import "{\"bookings\":[$booking]}" >"$temp_dir/import.json"
