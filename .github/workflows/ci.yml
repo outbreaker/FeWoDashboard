@@ -211,7 +211,9 @@ jobs:
           EOF
           chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
       - name: Add PR SQL migrations to the trusted runner
-        run: cp "$RUNNER_TEMP/pr-package/database/migrations/"* database/migrations/
+        run: |
+          mkdir -p database/migrations
+          cp "$RUNNER_TEMP/pr-package/database/migrations/"* database/migrations/
       - name: Apply shared DEV database migrations
         run: |
           sudo apt-get update

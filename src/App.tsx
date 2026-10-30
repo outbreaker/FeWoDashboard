@@ -124,6 +124,7 @@ function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
+  const reportError = useCallback((message: string) => setError(message), []);
 
   useEffect(() => {
     initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
@@ -217,7 +218,6 @@ function App() {
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
   const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung' };
-  const reportError = useCallback((message: string) => setError(message), []);
   const canCreateProperties = user.role === 'admin' || user.can_create_properties;
   const editableProperties = properties.filter((property) => property.can_edit);
   const canWriteSelectedProperty = selectedProperty === 'all'
