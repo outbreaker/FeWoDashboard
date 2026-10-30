@@ -1,7 +1,11 @@
 <?php
 declare(strict_types=1);
 
-$configFile = getenv('FEWODASHBOARD_CONFIG') ?: dirname(__DIR__) . '/../fewodashboard-config.php';
+$configFile = getenv('FEWODASHBOARD_CONFIG');
+if ($configFile === false || $configFile === '') {
+    $documentRootConfig = dirname(__DIR__) . '/fewodashboard-config.php';
+    $configFile = is_file($documentRootConfig) ? $documentRootConfig : dirname(__DIR__) . '/../fewodashboard-config.php';
+}
 if (is_file($configFile)) {
     $runtimeConfig = require $configFile;
     if (is_array($runtimeConfig)) {
