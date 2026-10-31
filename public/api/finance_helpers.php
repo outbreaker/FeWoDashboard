@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+function scheduled_month_date(string $startDate, int $offset): DateTimeImmutable
+{
+    $start = new DateTimeImmutable($startDate);
+    $month = $start->modify('first day of this month')->modify("+{$offset} months");
+    return $month->setDate((int)$month->format('Y'), (int)$month->format('n'), min((int)$start->format('j'), (int)$month->format('t')));
+}
+
 /** Adds monthly_payment, remaining_balance, interest_total and the amortization schedule to a loan row that already contains extra_payments. */
 function build_loan_schedule(array $loan): array
 {
@@ -14,7 +21,7 @@ function build_loan_schedule(array $loan): array
     $extras = $loan['extra_payments'];
     $scheduleTerm = $loan['monthly_payment'] !== null ? 600 : (int)$loan['term_months'];
     for ($monthIndex = 0; $monthIndex < $scheduleTerm && $balance > 0.005; $monthIndex++) {
-        $period = (new DateTimeImmutable((string)$loan['start_date']))->modify('+' . $monthIndex . ' months');
+        $period = scheduled_month_date((string)$loan['start_date'], $monthIndex);
         $interest = $balance * $rate;
         $scheduledPrincipal = min($balance, max(0, $monthlyPayment - $interest));
         $extraAmount = 0.0;
@@ -53,16 +60,35 @@ function fixed_costs_by_month(PDO $db, string $propertyFilter, string $fromMonth
     for ($month = new DateTimeImmutable($fromMonth . '-01'); $month->format('Y-m') <= $toMonth; $month = $month->modify('+1 month')) {
         $months[$month->format('Y-m')] = ['recurring' => 0.0, 'loans' => 0.0];
     }
+    if ($months === []) {
+        return [];
+    }
+    $to = (new DateTimeImmutable($toMonth . '-01'))->modify('last day of this month')->format('Y-m-d');
+    foreach (fixed_expense_rows($db, $propertyFilter, $fromMonth . '-01', $to) as $row) {
+        $months[substr($row['transaction_date'], 0, 7)][$row['source']] += $row['total'];
+    }
+    return $months;
+}
+
+/** Planned costs are reporting entries only; they do not create paid transactions. */
+function fixed_expense_rows(PDO $db, string $propertyFilter, string $from, string $to): array
+{
+    $rows = [];
     $recurringRows = $db->query("SELECT interval_months, amount, start_date, end_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})")->fetchAll();
-    foreach ($months as $period => $_) {
-        $monthDate = new DateTimeImmutable($period . '-01');
-        foreach ($recurringRows as $recurring) {
-            $recurringStart = new DateTimeImmutable(substr((string)$recurring['start_date'], 0, 7) . '-01');
-            $elapsed = ((int)$monthDate->format('Y') - (int)$recurringStart->format('Y')) * 12
-                + (int)$monthDate->format('n') - (int)$recurringStart->format('n');
-            $endMonth = $recurring['end_date'] ? substr((string)$recurring['end_date'], 0, 7) : null;
-            if ($elapsed >= 0 && $elapsed % (int)$recurring['interval_months'] === 0 && ($endMonth === null || $period <= $endMonth)) {
-                $months[$period]['recurring'] += (float)$recurring['amount'];
+    foreach ($recurringRows as $recurring) {
+        $start = new DateTimeImmutable((string)$recurring['start_date']);
+        $first = new DateTimeImmutable($from);
+        $elapsed = ((int)$first->format('Y') - (int)$start->format('Y')) * 12 + (int)$first->format('n') - (int)$start->format('n');
+        $interval = (int)$recurring['interval_months'];
+        $offset = max(0, intdiv($elapsed, $interval) * $interval);
+        $end = min($to, $recurring['end_date'] ?: $to);
+        for (; ; $offset += $interval) {
+            $date = scheduled_month_date((string)$recurring['start_date'], $offset)->format('Y-m-d');
+            if ($date > $end) {
+                break;
+            }
+            if ($date >= $from) {
+                $rows[] = ['transaction_date' => $date, 'kind' => 'expense', 'total' => (float)$recurring['amount'], 'source' => 'recurring'];
             }
         }
     }
@@ -72,13 +98,23 @@ function fixed_costs_by_month(PDO $db, string $propertyFilter, string $fromMonth
         $extra->execute([(int)$loan['id']]);
         $loan['extra_payments'] = $extra->fetchAll();
         foreach (build_loan_schedule($loan)['schedule'] as $row) {
-            $period = substr($row['date'], 0, 7);
-            if (isset($months[$period])) {
-                $months[$period]['loans'] += $row['payment'];
+            if ($row['date'] >= $from && $row['date'] <= $to) {
+                $rows[] = ['transaction_date' => $row['date'], 'kind' => 'expense', 'total' => round($row['payment'] - $row['extra_payment'], 2), 'source' => 'loans'];
+            }
+            $extraRemaining = $row['extra_payment'];
+            foreach ($loan['extra_payments'] as $payment) {
+                if (substr((string)$payment['payment_date'], 0, 7) !== substr($row['date'], 0, 7)) {
+                    continue;
+                }
+                $amount = min($extraRemaining, (float)$payment['amount']);
+                $extraRemaining -= $amount;
+                if ($amount > 0 && $payment['payment_date'] >= $from && $payment['payment_date'] <= $to) {
+                    $rows[] = ['transaction_date' => $payment['payment_date'], 'kind' => 'expense', 'total' => $amount, 'source' => 'loans'];
+                }
             }
         }
     }
-    return $months;
+    return $rows;
 }
 
 /**

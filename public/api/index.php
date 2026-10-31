@@ -1132,9 +1132,16 @@ try {
         $query .= ' GROUP BY transaction_date, kind ORDER BY transaction_date';
         $statement = $db->prepare($query);
         $statement->execute($params);
-        $points = [];
+        $rows = [];
         foreach ($statement->fetchAll() as $row) {
-            $date = new DateTimeImmutable((string)$row['transaction_date']);
+            $rows[] = [(string)$row['transaction_date'], $row['kind'], (float)$row['total']];
+        }
+        foreach (fixed_expense_rows($db, $propertyFilter, $from, $to) as $row) {
+            $rows[] = [$row['transaction_date'], $row['kind'], $row['total']];
+        }
+        $points = [];
+        foreach ($rows as [$rowDate, $rowKind, $rowTotal]) {
+            $date = new DateTimeImmutable($rowDate);
             $key = match ($group) {
                 'day' => $date->format('Y-m-d'),
                 'week' => $date->setISODate((int)$date->format('o'), (int)$date->format('W'))->format('Y-m-d'),
@@ -1143,8 +1150,14 @@ try {
                 'year' => $date->format('Y'),
             };
             $points[$key] ??= ['period' => $key, 'income' => 0.0, 'expense' => 0.0];
-            $points[$key][$row['kind']] += (float)$row['total'];
+            $points[$key][$rowKind] += $rowTotal;
         }
+        ksort($points);
+        foreach ($points as &$point) {
+            $point['income'] = round($point['income'], 2);
+            $point['expense'] = round($point['expense'], 2);
+        }
+        unset($point);
         respond(['from' => $from, 'to' => $to, 'group' => $group, 'points' => array_values($points)]);
     }
 
@@ -1380,9 +1393,15 @@ try {
         $totals['expense_month'] = round((float)$totals['expense_month'] + $totals['expense_recurring_month'] + $totals['expense_loans_month'], 2);
         $totals['expense_year'] = round((float)$totals['expense_year'] + array_sum(array_column($fixedCosts, 'recurring')) + array_sum(array_column($fixedCosts, 'loans')), 2);
 
-        $balanceQuery = "SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS profit FROM transactions WHERE property_id IN ({$propertyFilter})";
-        $balance = $db->query($balanceQuery);
+        $balanceQuery = "SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS profit FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date <= ?";
+        $balance = $db->prepare($balanceQuery);
+        $balance->execute([$today->format('Y-m-d')]);
         $totals['profit'] = $balance->fetchColumn();
+        $firstFixed = $db->query("SELECT MIN(d) FROM (SELECT start_date AS d FROM loans WHERE property_id IN ({$propertyFilter}) UNION ALL SELECT start_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})) x")->fetchColumn();
+        if ($firstFixed) {
+            $fixedToDate = fixed_expense_rows($db, $propertyFilter, (string)$firstFixed, $today->format('Y-m-d'));
+            $totals['profit'] = round((float)$totals['profit'] - array_sum(array_column($fixedToDate, 'total')), 2);
+        }
 
         $loanQuery = "SELECT COALESCE(SUM(l.principal), 0) AS loan_balance FROM loans l WHERE l.property_id IN ({$propertyFilter})";
         $loans = $db->query($loanQuery);
@@ -1392,10 +1411,21 @@ try {
         $monthExpression = getenv('DB_DRIVER') === 'sqlite'
             ? "strftime('%Y-%m', transaction_date)"
             : "DATE_FORMAT(transaction_date, '%Y-%m')";
-        $monthlyQuery = "SELECT {$monthExpression} AS month, kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? GROUP BY month, kind ORDER BY month";
+        $monthlyQuery = "SELECT {$monthExpression} AS month, kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? AND transaction_date <= ? GROUP BY month, kind ORDER BY month";
         $monthly = $db->prepare($monthlyQuery);
-        $monthly->execute([$chartStart]);
-        respond(['totals' => $totals, 'monthly' => $monthly->fetchAll()]);
+        $monthly->execute([$chartStart, $today->format('Y-m-d')]);
+        $monthlyRows = [];
+        foreach ($monthly->fetchAll() as $row) {
+            $monthlyRows[$row['month'] . ':' . $row['kind']] = $row;
+        }
+        foreach (fixed_expense_rows($db, $propertyFilter, $chartStart, $today->format('Y-m-d')) as $row) {
+            $period = substr($row['transaction_date'], 0, 7);
+            $key = $period . ':expense';
+            $monthlyRows[$key] ??= ['month' => $period, 'kind' => 'expense', 'total' => 0.0];
+            $monthlyRows[$key]['total'] = round((float)$monthlyRows[$key]['total'] + $row['total'], 2);
+        }
+        ksort($monthlyRows);
+        respond(['totals' => $totals, 'monthly' => array_values($monthlyRows)]);
     }
 
     if ($path === '/export.csv' && $method === 'GET') {

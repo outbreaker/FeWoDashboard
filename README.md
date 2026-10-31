@@ -58,6 +58,8 @@ Die Prognose ist im Dashboard unter „Überblick“ → „Einnahmen & Ausgaben
 
 ## Prüfungen
 
+Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplante Kreditraten (Zins und Tilgung, einschließlich Sondertilgungen) und aktive regelmäßige Ausgaben. Tages- und Wochenansichten verwenden die jeweiligen Fälligkeitstermine; bei Monatsende wird der Tag auf den letzten gültigen Monatstag begrenzt. „Gewinn gesamt“ ist der kumulierte Liquiditätsüberschuss bis heute einschließlich dieser Kosten, kein steuerlicher Gewinn. Die Monatssumme umfasst den gesamten gewählten Monat. Die Planwerte erzeugen keine bezahlten Transaktionen; dieselben Kosten sollten deshalb nicht zusätzlich manuell als Ausgabe gebucht werden.
+
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
-- `npm test` – PHP-Validierungstests
+- `npm test` – PHP-Validierungstests und Finanz-API-Regressionstests mit isolierter SQLite-Datenbank
 - `find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l` – PHP-Syntaxprüfung

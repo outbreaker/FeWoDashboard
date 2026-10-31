@@ -23,7 +23,7 @@ function labelFor(period: string, group: Group): string {
   return new Intl.DateTimeFormat('de-DE', group === 'day' ? { day: '2-digit', month: '2-digit' } : { month: 'short', year: '2-digit' }).format(date);
 }
 
-export default function AnalyticsChart({ propertyId }: { propertyId: string }) {
+export default function AnalyticsChart({ propertyId, dataRevision }: { propertyId: string; dataRevision: number }) {
   const [range, setRange] = useState('year');
   const [from, setFrom] = useState(offsetDate(364));
   const [to, setTo] = useState(dateInput(today));
@@ -45,7 +45,7 @@ export default function AnalyticsChart({ propertyId }: { propertyId: string }) {
       .then((result) => { if (active) { setPoints(result.points); setError(''); } })
       .catch((issue: unknown) => { if (active) setError(issue instanceof Error ? issue.message : 'Diagrammdaten konnten nicht geladen werden.'); });
     return () => { active = false; };
-  }, [from, group, propertyId, to]);
+  }, [dataRevision, from, group, propertyId, to]);
 
   useEffect(() => {
     if (forecastMethod === 'none') { setForecast([]); setAnnualForecast([]); setAiSummary(''); return; }
@@ -56,7 +56,7 @@ export default function AnalyticsChart({ propertyId }: { propertyId: string }) {
       .then((result) => { if (active) { setForecast(result.forecast); setAnnualForecast(result.annual_forecast); setAiSummary(result.ai_summary ?? ''); setError(''); } })
       .catch((issue: unknown) => { if (active) setError(issue instanceof Error ? issue.message : 'Prognose konnte nicht geladen werden.'); });
     return () => { active = false; };
-  }, [forecastMethod, forecastYears, propertyId]);
+  }, [dataRevision, forecastMethod, forecastYears, propertyId]);
 
   const visiblePoints = useMemo(() => [...points, ...forecast], [forecast, points]);
   const chart = useMemo(() => {
