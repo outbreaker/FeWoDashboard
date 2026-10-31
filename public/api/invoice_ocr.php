@@ -83,7 +83,7 @@ function extract_invoice_with_gemini(string $file, string $mime, string $apiKey)
     if ($content === false || !function_exists('curl_init')) {
         return ['error' => 'PHP-cURL ist auf dem Server nicht verfügbar.'];
     }
-    $model = preg_replace('/[^a-z0-9.\-]/i', '', getenv('GEMINI_MODEL') ?: 'gemini-2.5-flash') ?: 'gemini-2.5-flash';
+    $model = preg_replace('/[^a-z0-9.\-]/i', '', getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash') ?: 'gemini-3.8-flash';
     $payload = [
         'contents' => [[
             'parts' => [

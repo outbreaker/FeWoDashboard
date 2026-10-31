@@ -50,7 +50,7 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 - Passwort-zurücksetzen per Einmal-Link (Mailzustellung benötigt PHP-Mail-Konfiguration)
 - MySQL-Migrationen und strikte Parameterbindung über PDO
 
-Rechnungserkennung: In der Dokumentenliste liest „Betrag erkennen“ den Rechnungsbetrag aus PDF/JPG/PNG; erst nach Bestätigung wird eine Ausgabe angelegt. Mit dem optionalen Secret `GEMINI_API_KEY` (kostenloser Google-AI-Studio-Key, optional `GEMINI_MODEL`) wird die Datei zur Auswertung an die Gemini-API gesendet; ohne Key nutzt die App – falls auf dem Server installiert – `pdftotext`/`tesseract`.
+Rechnungserkennung: In der Dokumentenliste liest „Betrag erkennen“ den Rechnungsbetrag aus PDF/JPG/PNG; erst nach Bestätigung wird eine Ausgabe angelegt. Mit dem optionalen Secret `GEMINI_API_KEY` (kostenloser Google-AI-Studio-Key, optional `GEMINI_MODEL`, Standard `gemini-3.8-flash`) wird die Datei zur Auswertung an die Gemini-API gesendet; ohne Key nutzt die App – falls auf dem Server installiert – `pdftotext`/`tesseract`.
 
 OAuth benötigt die optionalen GitHub-Environment-Secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` und `MICROSOFT_CLIENT_SECRET`; die jeweilige Callback-URL muss beim Anbieter eingetragen werden. Die gewünschte Designreferenz `https://test.outbreaker.org/` war aus dieser Laufumgebung nicht erreichbar (DNS-Auflösung fehlgeschlagen), daher konnte das Design nicht verlässlich an deren konkrete Optik angepasst werden.
 
