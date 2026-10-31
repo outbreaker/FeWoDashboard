@@ -3,11 +3,12 @@ import { api, apiUrl, DashboardData, euro, initializeSession, Property, Transact
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews from './FeatureViews';
 import AdminPanel from './AdminPanel';
+import SettingsPanel from './SettingsPanel';
 import { downloadWorkbook } from './xlsx';
 import RecurringExpenses from './RecurringExpenses';
 import logo from './logo.svg';
 
-type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin';
+type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin' | 'settings';
 
 const incomeCategories = ['Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
@@ -27,6 +28,7 @@ function Icon({ name }: { name: string }) {
     document: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6',
     tax: 'M5 19 19 5 M7.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M16.5 18a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
     users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14a6 6 0 0 1 3.5 6',
+    settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1-2 3.4-.2-.1a1.7 1.7 0 0 0-1.9.2 1.7 1.7 0 0 0-.9 1.6V22h-4v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.8-.2l-.2.1-2-3.4.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3v-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1 2-3.4.2.1a1.7 1.7 0 0 0 1.9-.2 1.7 1.7 0 0 0 .9-1.6V2h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.8.2l.2-.1 2 3.4-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21v4h-.1a1.7 1.7 0 0 0-1.5 1z',
     logout: 'M10 17l5-5-5-5 M15 12H3 M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6',
   };
   return <svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name] ?? paths.grid} /></svg>;
@@ -225,7 +227,7 @@ function App() {
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
-  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung' };
+  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung', settings: 'Einstellungen' };
   const canCreateProperties = user.role === 'admin' || user.can_create_properties;
   const editableProperties = properties.filter((property) => property.can_edit);
   const canWriteSelectedProperty = selectedProperty === 'all'
@@ -247,6 +249,7 @@ function App() {
           <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
           <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuern &amp; EÜR</button>
           {user.role === 'admin' && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}><Icon name="users" /> Nutzerverwaltung</button>}
+          {user.role === 'admin' && <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}><Icon name="settings" /> Einstellungen</button>}
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-icon">?</span><strong>Alles im grünen Bereich?</strong><p>Deine Zahlen helfen dir, den Überblick zu behalten.</p></div>
@@ -298,6 +301,7 @@ function App() {
           {view === 'finances' && <><section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX exportieren ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section><RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} /></>}
 
           {view === 'admin' && user.role === 'admin' && <AdminPanel onError={reportError} />}
+          {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
           {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>

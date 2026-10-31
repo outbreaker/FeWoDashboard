@@ -22,10 +22,10 @@ $cases[] = ['invoice integer thousands', parse_invoice_amount('1.234'), 1234.0];
 $db = database();
 $sqliteSchema = file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sqlite.sql');
 $db->exec($sqliteSchema);
-foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql'] as $migration) {
+foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql'] as $migration) {
     $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/' . $migration));
 }
-foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses'] as $tableName) {
+foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings'] as $tableName) {
     $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
     $table->execute([$tableName]);
     $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];
@@ -33,6 +33,10 @@ foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings
 $monthlyPaymentColumn = $db->query("PRAGMA table_info('loans')");
 $loanColumns = array_column($monthlyPaymentColumn->fetchAll(PDO::FETCH_ASSOC), 'name');
 $cases[] = ['SQLite loans schema supports fixed monthly payments', in_array('monthly_payment', $loanColumns, true), true];
+
+$cases[] = ['default gemini model', configured_gemini_model($db), 'gemini-3.8-flash'];
+$db->exec("INSERT INTO app_settings (setting_key, setting_value) VALUES ('gemini_model', 'gemini-test')");
+$cases[] = ['stored gemini model', configured_gemini_model($db), 'gemini-test'];
 
 $failed = 0;
 foreach ($cases as [$name, $actual, $expected]) {

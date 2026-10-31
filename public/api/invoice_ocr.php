@@ -77,13 +77,13 @@ function extract_invoice_locally(string $file, string $mime): ?array
 }
 
 /** Uses the Google Gemini API (free tier available) to read the invoice. */
-function extract_invoice_with_gemini(string $file, string $mime, string $apiKey): ?array
+function extract_invoice_with_gemini(string $file, string $mime, string $apiKey, string $model): ?array
 {
     $content = @file_get_contents($file);
     if ($content === false || !function_exists('curl_init')) {
         return ['error' => 'PHP-cURL ist auf dem Server nicht verfügbar.'];
     }
-    $model = preg_replace('/[^a-z0-9.\-]/i', '', getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash') ?: 'gemini-3.8-flash';
+    $model = preg_replace('/[^a-z0-9.\-]/i', '', $model) ?: 'gemini-3.8-flash';
     $payload = [
         'contents' => [[
             'parts' => [
@@ -131,13 +131,13 @@ function extract_invoice_with_gemini(string $file, string $mime, string $apiKey)
     return ['amount' => $amount, 'date' => $date, 'description' => $description, 'source' => 'gemini'];
 }
 
-function extract_invoice_data(string $file, string $mime): array
+function extract_invoice_data(string $file, string $mime, ?string $model = null): array
 {
     $apiKey = getenv('GEMINI_API_KEY') ?: '';
     $supported = ['application/pdf', 'image/jpeg', 'image/png'];
     $reason = $apiKey === '' ? 'GEMINI_API_KEY ist auf dem Server nicht gesetzt.' : null;
     if ($apiKey !== '' && in_array($mime, $supported, true)) {
-        $result = extract_invoice_with_gemini($file, $mime, $apiKey);
+        $result = extract_invoice_with_gemini($file, $mime, $apiKey, $model ?: (getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash'));
         if (isset($result['error'])) {
             $reason = $result['error'];
         } elseif ($result !== null && $result['amount'] !== null) {
@@ -151,4 +151,49 @@ function extract_invoice_data(string $file, string $mime): array
         return $local;
     }
     return ['error' => $reason ?? 'Kein Betrag erkannt.'];
+}
+
+/** Lists Gemini models that support generateContent for the configured key. */
+function list_gemini_models(string $apiKey): array
+{
+    if (!function_exists('curl_init')) {
+        return ['error' => 'PHP-cURL ist auf dem Server nicht verfügbar.'];
+    }
+    $models = [];
+    $pageToken = '';
+    for ($page = 0; $page < 5; $page++) {
+        $curl = curl_init('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100' . ($pageToken !== '' ? '&pageToken=' . rawurlencode($pageToken) : ''));
+        curl_setopt_array($curl, [
+            CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . $apiKey],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 20,
+        ]);
+        $response = curl_exec($curl);
+        $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        curl_close($curl);
+        $data = is_string($response) ? json_decode($response, true) : null;
+        if ($status !== 200 || !is_array($data)) {
+            $detail = is_array($data) ? (string)($data['error']['message'] ?? '') : '';
+            return ['error' => 'Modelle konnten nicht geladen werden (HTTP ' . $status . ')' . ($detail !== '' ? ': ' . mb_substr($detail, 0, 200) : '')];
+        }
+        foreach ($data['models'] ?? [] as $model) {
+            if (is_array($model) && is_string($model['name'] ?? null) && in_array('generateContent', $model['supportedGenerationMethods'] ?? [], true)) {
+                $models[] = ['id' => preg_replace('#^models/#', '', $model['name']), 'name' => (string)($model['displayName'] ?? $model['name'])];
+            }
+        }
+        $pageToken = (string)($data['nextPageToken'] ?? '');
+        if ($pageToken === '') {
+            break;
+        }
+    }
+    usort($models, static fn(array $a, array $b): int => strcmp($a['id'], $b['id']));
+    return ['models' => $models];
+}
+
+function configured_gemini_model(PDO $db): string
+{
+    $statement = $db->prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'gemini_model'");
+    $statement->execute();
+    $value = $statement->fetchColumn();
+    return is_string($value) && $value !== '' ? $value : (getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash');
 }

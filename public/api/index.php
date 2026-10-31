@@ -407,6 +407,32 @@ try {
     $visiblePropertyIds = array_map('intval', $visibleQuery->fetchAll(PDO::FETCH_COLUMN));
     $visiblePropertySql = $visiblePropertyIds ? implode(',', $visiblePropertyIds) : '0';
 
+    if ($path === '/settings' && $method === 'GET') {
+        require_admin($user);
+        $apiKey = getenv('GEMINI_API_KEY') ?: '';
+        $result = $apiKey === '' ? ['error' => 'GEMINI_API_KEY ist auf dem Server nicht gesetzt.'] : list_gemini_models($apiKey);
+        respond([
+            'gemini_model' => configured_gemini_model($db),
+            'gemini_configured' => $apiKey !== '',
+            'models' => $result['models'] ?? [],
+            'models_error' => $result['error'] ?? null,
+        ]);
+    }
+
+    if ($path === '/settings' && $method === 'PUT') {
+        require_admin($user);
+        $model = trim((string)(request_data()['gemini_model'] ?? ''));
+        if (preg_match('/^[a-z0-9][a-z0-9.\\-]{0,79}$/i', $model) !== 1) {
+            respond(['error' => 'Bitte ein gültiges Modell wählen.'], 422);
+        }
+        $update = $db->prepare('UPDATE app_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?');
+        $update->execute([$model, 'gemini_model']);
+        if ($update->rowCount() === 0) {
+            $db->prepare('INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)')->execute(['gemini_model', $model]);
+        }
+        respond(['gemini_model' => $model]);
+    }
+
     if ($path === '/admin/users' && $method === 'GET') {
         require_admin($user);
         $users = $db->query('SELECT id, name, email, role, account_status, can_create_properties, created_at FROM users ORDER BY created_at');
@@ -970,7 +996,7 @@ try {
         if (!is_file($file)) {
             respond(['error' => 'Dokumentendatei wurde nicht gefunden.'], 404);
         }
-        $result = extract_invoice_data($file, (string)$document['mime_type']);
+        $result = extract_invoice_data($file, (string)$document['mime_type'], configured_gemini_model($db));
         if (isset($result['error'])) {
             respond(['error' => 'Der Rechnungsbetrag konnte nicht erkannt werden (' . rtrim($result['error'], '.') . '). Bitte manuell erfassen.'], 422);
         }
