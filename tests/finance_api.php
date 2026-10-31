@@ -59,11 +59,15 @@ try {
     if (!$ready) {
         throw new RuntimeException('API server did not become ready');
     }
-    $request = static function (string $path) use ($address): array {
-        $context = stream_context_create(['http' => ['header' => 'Cookie: PHPSESSID=finance-regression', 'timeout' => 5]]);
+    $request = static function (string $path, int $expectedStatus = 200) use ($address): array {
+        $context = stream_context_create(['http' => ['header' => 'Cookie: PHPSESSID=finance-regression', 'timeout' => 5, 'ignore_errors' => true]]);
         $response = file_get_contents('http://' . $address . '/api' . $path, false, $context);
         if ($response === false) {
             throw new RuntimeException('API request failed: ' . $path);
+        }
+        $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : $http_response_header;
+        if (!str_contains($headers[0] ?? '', " $expectedStatus ")) {
+            throw new RuntimeException('Unexpected HTTP status: ' . ($headers[0] ?? 'none'));
         }
         return json_decode($response, true, 512, JSON_THROW_ON_ERROR);
     };
@@ -101,6 +105,70 @@ try {
     $db->exec("INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (1, 1, '$month-15', 500)");
     $equal('Special payment uses its own date', array_sum(array_column(fixed_expense_rows($db, '1', "$month-15", "$month-15"), 'total')), 500);
     $equal('Month includes special payment once', fixed_costs_by_month($db, '1', $month, $month)[$month]['loans'], 1900);
+
+    $db->exec("INSERT INTO properties (id, user_id, name, purchase_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 'Tax cottage', 100000.63, 80, 2.3, '2026-04-15'), (5, 1, 'Fully depreciated', 100, 100, 100, '2000-01-01')");
+    $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES
+        (1, 4, 'income', 'Rent', 1000.11, '2026-01-01', 'First annual item'),
+        (1, 4, 'expense', 'Strom', 30.01, '2026-01-02', ''),
+        (1, 4, 'expense', 'Zinsen', 70.02, '2026-01-03', ''),
+        (1, 4, 'expense', 'Tilgung', 200.03, '2026-01-04', ''),
+        (1, 4, 'expense', 'Kreditrate', 300.04, '2026-01-05', ''),
+        (1, 4, 'expense', 'Grundsteuer', 40.05, '2026-01-06', ''),
+        (1, 4, 'income', 'Rent', 10.09, '2026-12-31', 'Last annual item'),
+        (1, 4, 'income', 'Rent', 999.99, '2025-12-31', ''),
+        (1, 4, 'income', 'Rent', 888.88, '2027-01-01', '')");
+    $db->exec("INSERT INTO property_tax_payments (user_id, property_id, payment_date, amount, description) VALUES
+        (1, 4, '2026-01-06', 40.05, 'Duplicate'), (1, 4, '2026-02-15', 60.07, 'Tax payment'),
+        (1, 4, '2025-12-31', 50, 'Prior year'), (2, 3, '2026-02-15', 9999, 'Private tax')");
+    $db->exec("INSERT INTO loans (id, user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (4, 1, 4, 'Tax bank', 10000, 12, 0, 120, 1000, '2026-01-31')");
+    $db->exec("INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (1, 4, '2026-02-15', 123.45)");
+    $report = $request('/tax/euer?property_id=4&year=2026');
+    $equal('Tax report has all twelve months', count($report['monthly']), 12);
+    $equal('Tax report property identity', $report['properties'], [['id' => 4, 'name' => 'Tax cottage']]);
+    $equal('Tax income includes full year only', $report['income'], 1010.20);
+    $equal('Tax expenses deduplicate property tax', $report['expenses'], 700.22);
+    $equal('Tax expenses exclude principal and unsplit installments', $report['deductible_expenses'], 200.15);
+    $equal('Tax interest excludes loan forecasts', $report['interest_expenses'], 70.02);
+    $equal('Tax report includes all paid items', count($report['entries']), 8);
+    $equal('Tax report contains December 31 item', $report['entries'][7]['description'], 'Last annual item');
+    $equal('Tax categories combine both tax sources', array_values(array_filter($report['categories'], static fn(array $row): bool => $row['category'] === 'Grundsteuer'))[0]['total'], 100.12);
+    $equal('AfA starts in purchase month', array_slice($report['afa'][0]['months'], 0, 3), [0, 0, 0]);
+    $equal('AfA purchase year is prorated', $report['afa_total'], 1380.01);
+    $equal('AfA monthly allocation reconciles to cents', round(array_sum($report['afa'][0]['months']), 2), $report['afa_total']);
+    $equal('January expense total', $report['monthly'][0]['expenses'], 640.15);
+    $equal('February contains paid tax only', $report['monthly'][1]['expenses'], 60.07);
+    $equal('Loan interest separated', $report['loan_monthly'][0]['interest'], 100);
+    $equal('Loan regular principal separated', $report['loan_monthly'][0]['principal'], 900);
+    $equal('Loan extra payment included in plan once', $report['loan_monthly'][1]['extra_payment'], 123.45);
+    foreach (['income', 'expenses', 'deductible_expenses', 'cash_result', 'taxable_result_after_afa'] as $key) {
+        $equal("Tax monthly $key equals year", round(array_sum(array_column($report['monthly'], $key)), 2), $report[$key]);
+    }
+    foreach ($report['categories'] as $category) {
+        $equal('Category monthly amounts equal annual amount', round(array_sum($category['months']), 2), $category['total']);
+    }
+    $equal('Tax result deducts AfA once', $report['taxable_result_after_afa'], -569.96);
+    $equal('Before purchase no AfA', $request('/tax/euer?property_id=4&year=2025')['afa_total'], 0);
+    $equal('Fully depreciated property has zero current AfA', $request('/tax/euer?property_id=5&year=2026')['afa_total'], 0);
+    $empty = $request('/tax/euer?property_id=4&year=2030');
+    $equal('Empty tax year has zero totals', $empty['income'], 0);
+    $equal('Empty tax year retains twelve months', count($empty['monthly']), 12);
+    $equal('Empty tax year has no paid items', $empty['entries'], []);
+    $equal('No loans after payoff', $empty['loan_entries'], []);
+    $equal('Tax report rejects inaccessible property', isset($request('/tax/euer?property_id=3&year=2026', 403)['error']), true);
+    foreach (['year=abc', 'year=1999', 'year=2101', 'property_id=abc', 'property_id=0', 'property_id=-1'] as $query) {
+        $equal('Tax report rejects invalid filter', isset($request('/tax/euer?' . $query, 422)['error']), true);
+    }
+    $allTax = $request('/tax/euer?year=2026');
+    $equal('Tax report excludes private transactions', in_array('Private', array_column($allTax['entries'], 'property_name'), true), false);
+    $equal('Tax report excludes private loans', in_array('Private', array_column($allTax['loan_entries'], 'property_name'), true), false);
+
+    $insert = $db->prepare("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES (1, 4, 'expense', 'Reinigung', 0.01, '2026-06-01', ?)");
+    for ($index = 0; $index < 601; $index++) {
+        $insert->execute(["Item $index"]);
+    }
+    $complete = $request('/tax/euer?property_id=4&year=2026');
+    $equal('Tax report does not apply transaction UI limit', count($complete['entries']), 609);
+    $equal('Small expense amounts reconcile in cents', $complete['expenses'], 706.23);
     echo "$checks finance API regression checks passed.\n";
 } finally {
     if (is_resource($server)) {

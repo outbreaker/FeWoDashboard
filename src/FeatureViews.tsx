@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 import { api, apiUrl, euro, Property } from './api';
-import { downloadWorkbook, parseFirstWorksheet } from './xlsx';
+import { parseFirstWorksheet, WorkbookValue } from './xlsx';
+import { exportTaxReport, TaxData, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
 
 type View = 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax';
 interface Loan {
@@ -34,24 +35,19 @@ interface DocumentRecord {
   id: number; property_id: number; document_type: string; description: string;
   document_date: string | null; original_name: string; created_at: string;
 }
-interface TaxData {
-  year: number; categories: Array<{ kind: 'income' | 'expense'; category: string; total: string }>;
-  income: number; expenses: number; deductible_expenses: number; afa: Array<{ property_id: number; property_name: string; annual_afa: number; year_afa: number; cumulative_afa: number; remaining_depreciable: number }>;
-  afa_total: number; interest_expenses: number; taxable_result_before_afa: number; taxable_result_after_afa: number;
-}
 
 const today = () => new Date().toISOString().slice(0, 10);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Die Anfrage ist fehlgeschlagen.';
 const propertyParam = (propertyId: string) => propertyId === 'all' ? '' : `?property_id=${encodeURIComponent(propertyId)}`;
 
-function FeatureViews({ view, properties, selectedProperty, onError, onRefresh }: {
-  view: View; properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void;
+function FeatureViews({ view, properties, selectedProperty, dataRevision, onError, onRefresh }: {
+  view: View; properties: Property[]; selectedProperty: string; dataRevision: number; onError: (message: string) => void; onRefresh: () => void;
 }) {
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'calendar') return <CalendarView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
-  return <TaxView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
+  return <TaxView properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={onError} onRefresh={onRefresh} />;
 }
 
 function LoansView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
@@ -278,10 +274,16 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
   </section>;
 }
 
-function TaxView({ properties, selectedProperty, onError, onRefresh }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void }) {
+function TaxView({ properties, selectedProperty, dataRevision, onError, onRefresh }: { properties: Property[]; selectedProperty: string; dataRevision: number; onError: (message: string) => void; onRefresh: () => void }) {
   const writableProperties = properties.filter((property) => property.can_edit && (selectedProperty === 'all' || String(property.id) === selectedProperty));
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [data, setData] = useState<TaxData | null>(null);
+  const [yearInput, setYearInput] = useState(String(new Date().getFullYear()));
+  const year = Number(yearInput);
+  const validYear = /^\d{4}$/.test(yearInput) && year >= 2000 && year <= 2100;
+  const [loadedData, setLoadedData] = useState<TaxData | null>(null);
+  const [loadedScope, setLoadedScope] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [detailPage, setDetailPage] = useState(0);
+  const data = validYear && loadedData?.year === year && loadedScope === selectedProperty ? loadedData : null;
   const [taxSettings, setTaxSettings] = useState<Array<{ id: number; property_id: number; property_name: string; annual_amount: string; interval_months: number; next_due: string }>>([]);
   const [taxPayments, setTaxPayments] = useState<Array<{ id: number; property_id: number; payment_date: string; amount: string; description: string }>>([]);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
@@ -289,12 +291,17 @@ function TaxView({ properties, selectedProperty, onError, onRefresh }: { propert
   const [showPayment, setShowPayment] = useState(false);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
+    let active = true;
+    setLoadedData(null);
+    setDetailPage(0);
+    if (!validYear) return;
     const query = new URLSearchParams({ year: String(year) });
     if (selectedProperty !== 'all') query.set('property_id', selectedProperty);
     Promise.all([api<TaxData>(`/tax/euer?${query}`), api<{ settings: typeof taxSettings; payments: typeof taxPayments }>('/property-tax')])
-      .then(([euer, taxes]) => { setData(euer); setTaxSettings(taxes.settings); setTaxPayments(taxes.payments); })
-      .catch((error: unknown) => onError(errorText(error)));
-  }, [onError, refresh, selectedProperty, year]);
+      .then(([euer, taxes]) => { if (active) { setLoadedData(euer); setLoadedScope(selectedProperty); setTaxSettings(taxes.settings); setTaxPayments(taxes.payments); } })
+      .catch((error: unknown) => { if (active) onError(errorText(error)); });
+    return () => { active = false; };
+  }, [dataRevision, onError, refresh, selectedProperty, validYear, year]);
   const saveTaxSetting = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     try { await api('/property-tax', 'POST', { property_id: Number(form.get('property_id')), annual_amount: Number(form.get('annual_amount')), interval_months: Number(form.get('interval_months')), next_due: form.get('next_due') }); setShowSettings(false); setRefresh((value) => value + 1); onRefresh(); }
@@ -305,27 +312,36 @@ function TaxView({ properties, selectedProperty, onError, onRefresh }: { propert
     try { await api('/property-tax/payments', 'POST', { property_id: Number(form.get('property_id')), payment_date: form.get('payment_date'), amount: Number(form.get('amount')), description: form.get('description') }); setShowPayment(false); setRefresh((value) => value + 1); onRefresh(); }
     catch (error) { onError(errorText(error)); }
   };
-  const taxYears = Array.from({ length: 8 }, (_, index) => new Date().getFullYear() - index);
   const visibleSettings = selectedProperty === 'all' ? taxSettings : taxSettings.filter((setting) => String(setting.property_id) === selectedProperty);
-  const visiblePayments = selectedProperty === 'all' ? taxPayments : taxPayments.filter((payment) => String(payment.property_id) === selectedProperty);
-  const exportTaxReport = async () => {
+  const visiblePayments = taxPayments.filter((payment) => (selectedProperty === 'all' || String(payment.property_id) === selectedProperty) && payment.payment_date.startsWith(String(year)));
+  const sheets = data ? taxReportSheets(data) : [];
+  const downloadReport = async (format: 'xlsx' | 'pdf') => {
     if (!data) return;
-    await downloadWorkbook(`steueruebersicht-${year}.xlsx`, [
-      { name: 'EÜR', rows: [['Art', 'Kategorie', `Betrag ${year} (EUR)`], ...data.categories.map((row) => [row.kind === 'income' ? 'Einnahme' : 'Ausgabe', row.category, Number(row.total)]), [], ['Einnahmen', '', data.income], ['Ausgaben gesamt', '', data.expenses], ['Abziehbare Ausgaben', '', data.deductible_expenses], ['AfA', '', data.afa_total], ['Ergebnis nach AfA', '', data.taxable_result_after_afa], ['Kreditzinsen', '', data.interest_expenses]] },
-      { name: 'AfA', rows: [['Ferienwohnung', 'AfA Jahr (EUR)', 'Kumuliert (EUR)', 'Verbleibend (EUR)'], ...data.afa.map((row) => [row.property_name, row.year_afa, row.cumulative_afa, row.remaining_depreciable])] },
-      { name: 'Grundsteuer', rows: [['Ferienwohnung ID', 'Zahlungsdatum', 'Betrag (EUR)', 'Beschreibung'], ...visiblePayments.map((payment) => [payment.property_id, payment.payment_date, Number(payment.amount), payment.description])] },
-    ]);
+    setExporting(true);
+    try { await exportTaxReport(data, format); }
+    catch (error) { onError(errorText(error)); }
+    finally { setExporting(false); }
   };
   return <section className="feature-stack">
-    <FeatureHeading eyebrow="STEUERÜBERSICHT" title="Steuern &amp; EÜR" description="Einnahmen, Ausgaben, Kreditzinsen, AfA und Grundsteuer für das gewählte Steuerjahr." action={<div className="feature-actions"><button className="button button-light" onClick={() => window.print()}>PDF / Drucken</button><button className="button button-dark" onClick={() => void exportTaxReport()}>XLSX exportieren ↓</button><a className="button button-light" href={apiUrl(`/export.euer.csv?year=${year}${selectedProperty !== 'all' ? `&property_id=${encodeURIComponent(selectedProperty)}` : ''}`)}>CSV</a></div>} />
-    <div className="tax-toolbar"><label>Steuerjahr<select value={year} onChange={(event) => setYear(Number(event.target.value))}>{taxYears.map((option) => <option key={option}>{option}</option>)}</select></label></div>
-    <section className="metric-grid tax-metrics"><article className="metric-card"><div className="metric-top">Einnahmen</div><strong>{euro(data?.income)}</strong><small>Steuerjahr {year}</small></article><article className="metric-card"><div className="metric-top">Abziehbare Ausgaben</div><strong>{euro(data?.deductible_expenses)}</strong><small>Tilgung nicht abgezogen</small></article><article className="metric-card"><div className="metric-top">AfA im Jahr</div><strong>{euro(data?.afa_total)}</strong><small>Absetzung für Abnutzung</small></article><article className="metric-card metric-highlight"><div className="metric-top">Ergebnis nach AfA</div><strong>{euro(data?.taxable_result_after_afa)}</strong><small>Keine Steuerberatung</small></article></section>
-    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">EINNAHMEN-ÜBERSCHUSS-RECHNUNG</span><h2>Kategorien {year}</h2></div></div><div className="table-scroll"><table><thead><tr><th>Art</th><th>Kategorie</th><th>Betrag</th></tr></thead><tbody>{data?.categories.map((category, index) => <tr key={`${category.kind}-${category.category}-${index}`}><td>{category.kind === 'income' ? 'Einnahme' : 'Ausgabe'}</td><td>{category.category}</td><td>{euro(category.total)}</td></tr>)}{data?.categories.length === 0 && <tr><td colSpan={3}>Keine Daten für dieses Steuerjahr.</td></tr>}</tbody></table></div><p className="feature-note">Tilgungen und Kreditraten werden nicht als steuerlich abziehbare Ausgaben angesetzt; erfasste Grundsteuerzahlungen werden berücksichtigt. Vereinfachte Übersicht, keine Steuerberatung – bitte Werte fachlich prüfen lassen.</p></article>
-    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">ABSCHREIBUNGEN</span><h2>AfA-Übersicht</h2></div></div><div className="table-scroll"><table><thead><tr><th>Ferienwohnung</th><th>AfA Jahr</th><th>Kumuliert</th><th>Verbleibend</th></tr></thead><tbody>{data?.afa.map((item) => <tr key={item.property_id}><td>{item.property_name}</td><td>{euro(item.year_afa)}</td><td>{euro(item.cumulative_afa)}</td><td>{euro(item.remaining_depreciable)}</td></tr>)}{data?.afa.length === 0 && <tr><td colSpan={4}>Kaufdaten und Gebäudeanteil in den Objektdaten ergänzen.</td></tr>}</tbody></table></div></article>
+    <FeatureHeading eyebrow="STEUERÜBERSICHT" title="Steuern &amp; EÜR" description="Einnahmen, Ausgaben, Kreditzinsen, AfA und Grundsteuer für das gewählte Steuerjahr." action={<div className="feature-actions"><button className="button button-light" disabled={!data || exporting} onClick={() => void downloadReport('pdf')}>PDF exportieren ↓</button><button className="button button-dark" disabled={!data || exporting} onClick={() => void downloadReport('xlsx')}>Excel exportieren ↓</button>{validYear && <a className="button button-light" href={apiUrl(`/export.euer.csv?year=${year}${selectedProperty !== 'all' ? `&property_id=${encodeURIComponent(selectedProperty)}` : ''}`)}>CSV</a>}</div>} />
+    <div className="tax-toolbar"><label>Steuerjahr<input aria-label="Steuerjahr" aria-invalid={!validYear} type="number" min="2000" max="2100" value={yearInput} onChange={(event) => setYearInput(event.target.value)} /></label></div>
+    {!validYear && <p className="form-error" role="alert">Bitte ein Steuerjahr zwischen 2000 und 2100 eingeben.</p>}
+    <p className="feature-note">{data ? `${data.properties.map((property) => property.name).join(', ') || 'Keine Ferienwohnungen'} · Januar bis Dezember ${data.year} · alle Beträge in EUR` : validYear ? 'Steuerübersicht noch nicht verfügbar.' : 'Bitte ein gültiges Steuerjahr wählen.'}</p>
+    {data && <>
+    <section className="metric-grid tax-metrics"><article className="metric-card"><div className="metric-top">Einnahmen</div><strong>{taxMoney(data.income)} €</strong><small>Steuerjahr {data.year}</small></article><article className="metric-card"><div className="metric-top">Abziehbare Ausgaben</div><strong>{taxMoney(data.deductible_expenses)} €</strong><small>Ohne Tilgung und AfA</small></article><article className="metric-card"><div className="metric-top">AfA im Jahr</div><strong>{taxMoney(data.afa_total)} €</strong><small>Absetzung für Abnutzung</small></article><article className="metric-card metric-highlight"><div className="metric-top">Ergebnis nach AfA</div><strong>{taxMoney(data.taxable_result_after_afa)} €</strong><small>Keine Steuerberatung</small></article></section>
+    <article className="panel feature-card tax-report"><div className="panel-heading"><div><span className="eyebrow">MONATS- UND JAHRESSUMMEN</span><h2>Jahresübersicht {data.year}</h2></div></div><TaxReportTable rows={sheets[0].rows} /><p className="feature-note">{taxReportNotes[0]} {taxReportNotes[1]}</p></article>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">ERFASSTE ZAHLUNGEN</span><h2>{data.entries.length} Einzelposten {data.year}</h2></div></div><TaxReportTable rows={[sheets[1].rows[0], ...sheets[1].rows.slice(detailPage * 50 + 1, detailPage * 50 + 51)]} /><div className="feature-actions"><button className="button button-light" disabled={detailPage === 0} onClick={() => setDetailPage((page) => page - 1)}>Zurück</button><span>Seite {detailPage + 1} / {Math.max(1, Math.ceil(data.entries.length / 50))}</span><button className="button button-light" disabled={(detailPage + 1) * 50 >= data.entries.length} onClick={() => setDetailPage((page) => page + 1)}>Weiter</button></div><p className="feature-note">Excel und PDF enthalten alle Einzelposten des Jahres, unabhängig von dieser Seitenauswahl. {taxReportNotes[2]}</p></article>
+    <article className="panel feature-card tax-report"><div className="panel-heading"><div><span className="eyebrow">KREDITE · NUR PLANWERTE</span><h2>Kreditübersicht {data.year}</h2></div></div><TaxReportTable rows={sheets[3].rows} /><p className="feature-note">{taxReportNotes[4]} Excel und PDF enthalten zusätzlich die einzelnen Kreditraten mit Bank, Zinsen, Tilgung und Restschuld.</p></article>
+    </>}
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">ABSCHREIBUNGEN</span><h2>AfA-Übersicht</h2></div></div><div className="table-scroll"><table><thead><tr><th>Ferienwohnung</th><th>AfA Jahr (EUR)</th><th>Kumuliert (EUR)</th><th>Verbleibend (EUR)</th></tr></thead><tbody>{data?.afa.map((item) => <tr key={item.property_id}><td>{item.property_name}</td><td>{taxMoney(item.year_afa)}</td><td>{taxMoney(item.cumulative_afa)}</td><td>{taxMoney(item.remaining_depreciable)}</td></tr>)}{data?.afa.length === 0 && <tr><td colSpan={4}>Kaufdaten und Gebäudeanteil in den Objektdaten ergänzen.</td></tr>}</tbody></table></div><p className="feature-note">{taxReportNotes[3]} {taxReportNotes[5]}</p></article>
     <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">GRUNDSTEUER</span><h2>Fälligkeiten &amp; Zahlungen</h2></div>{writableProperties.length > 0 && <div className="feature-actions"><button className="button button-light" onClick={() => setShowPayment(true)}>＋ Zahlung</button><button className="button button-dark" onClick={() => setShowSettings(true)}>Fälligkeit einrichten</button></div>}</div>{visibleSettings.map((setting) => <div className="document-row" key={setting.id}><div className="document-copy"><strong>{setting.property_name} · {euro(setting.annual_amount)} / Jahr</strong><small>Alle {setting.interval_months} Monate · nächste Fälligkeit {new Intl.DateTimeFormat('de-DE').format(new Date(`${setting.next_due}T12:00:00`))}</small></div></div>)}{visiblePayments.slice(0, 6).map((payment) => <div className="document-row" key={payment.id}><div className="document-copy"><strong>{payment.description} · {euro(payment.amount)}</strong><small>{payment.payment_date}</small></div></div>)}</article>
     {showSettings && <Modal title="Grundsteuer einrichten" onClose={() => setShowSettings(false)}><form className="modal-form" onSubmit={saveTaxSetting}><label>Ferienwohnung<select name="property_id" required value={writableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{writableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Grundsteuer pro Jahr<input name="annual_amount" type="number" step="0.01" min="0.01" required /></label><div className="form-row"><label>Zahlungsintervall<select name="interval_months"><option value="1">Monatlich</option><option value="3">Vierteljährlich</option><option value="6">Halbjährlich</option><option value="12">Jährlich</option></select></label><label>Nächste Fälligkeit<input name="next_due" type="date" required /></label></div><button className="button button-dark full-width">Speichern</button></form></Modal>}
     {showPayment && <Modal title="Grundsteuerzahlung erfassen" onClose={() => setShowPayment(false)}><form className="modal-form" onSubmit={addTaxPayment}><label>Ferienwohnung<select name="property_id" required value={writableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{writableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Datum<input name="payment_date" type="date" defaultValue={today()} required /></label><label>Betrag<input name="amount" type="number" min="0.01" step="0.01" required /></label></div><label>Beschreibung<input name="description" defaultValue="Grundsteuer" maxLength={255} /></label><button className="button button-dark full-width">Zahlung speichern</button></form></Modal>}
   </section>;
+}
+
+function TaxReportTable({ rows }: { rows: WorkbookValue[][] }) {
+  return <div className="table-scroll tax-report-table"><table><thead><tr>{rows[0].map((cell, index) => <th key={index}>{cell}</th>)}</tr></thead><tbody>{rows.slice(1).map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}>{typeof cell === 'number' ? taxMoney(cell) : cell}</td>)}</tr>)}{rows.length === 1 && <tr><td colSpan={rows[0].length}>Keine Einzelposten für dieses Steuerjahr.</td></tr>}</tbody></table></div>;
 }
 
 function BookingTable({ bookings }: { bookings: Booking[] }) {

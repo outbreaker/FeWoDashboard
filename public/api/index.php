@@ -4,6 +4,7 @@ declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/invoice_ocr.php';
 require __DIR__ . '/finance_helpers.php';
+require __DIR__ . '/tax_report.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -1042,73 +1043,19 @@ try {
     }
 
     if ($path === '/tax/euer' && $method === 'GET') {
-        $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT) ?: (int)date('Y');
-        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
-        if ($year < 2000 || $year > 2100) {
+        $year = filter_var($_GET['year'] ?? date('Y'), FILTER_VALIDATE_INT);
+        $propertyId = isset($_GET['property_id']) ? filter_var($_GET['property_id'], FILTER_VALIDATE_INT) : null;
+        if ($year === false || $year < 2000 || $year > 2100) {
             respond(['error' => 'Ungültiges Steuerjahr.'], 422);
         }
-        $start = sprintf('%04d-01-01', $year);
-        $end = sprintf('%04d-01-01', $year + 1);
+        if ($propertyId !== null && ($propertyId === false || $propertyId < 1)) {
+            respond(['error' => 'Ungültige Ferienwohnung.'], 422);
+        }
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
         $propertyFilter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
-        $statement = $db->query("SELECT t.kind, t.category, SUM(t.amount) AS total FROM transactions t WHERE t.property_id IN ({$propertyFilter}) AND t.transaction_date >= '{$start}' AND t.transaction_date < '{$end}' GROUP BY t.kind, t.category ORDER BY t.kind, t.category");
-        $categories = $statement->fetchAll();
-        $income = 0.0;
-        $expenses = 0.0;
-        $nonDeductibleLoanPrincipal = 0.0;
-        foreach ($categories as $category) {
-            if ($category['kind'] === 'income') {
-                $income += (float)$category['total'];
-            } else {
-                $expenses += (float)$category['total'];
-                if (in_array($category['category'], ['Kreditrate', 'Tilgung'], true)) {
-                    $nonDeductibleLoanPrincipal += (float)$category['total'];
-                }
-            }
-        }
-        $deductibleExpenses = max(0, $expenses - $nonDeductibleLoanPrincipal);
-        $properties = $db->query("SELECT id, name, purchase_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
-        $afa = [];
-        $afaTotal = 0.0;
-        foreach ($properties->fetchAll() as $property) {
-            if (!$property['purchase_date'] || substr((string)$property['purchase_date'], 0, 4) > (string)$year) {
-                continue;
-            }
-            $depreciation = calculate_afa($property, $year);
-            $afaTotal += $depreciation['year_afa'];
-            $afa[] = ['property_id' => (int)$property['id'], 'property_name' => $property['name'], ...$depreciation];
-        }
-        $interest = $db->query("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE property_id IN ({$propertyFilter}) AND kind = 'expense' AND category = 'Zinsen' AND transaction_date >= '{$start}' AND transaction_date < '{$end}'");
-        $taxPayments = $db->query("SELECT property_id, payment_date, amount FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= '{$start}' AND payment_date < '{$end}'");
-        $taxPaymentTotal = 0.0;
-        $duplicateTaxPayment = $db->prepare("SELECT id FROM transactions WHERE property_id = ? AND kind = 'expense' AND category = 'Grundsteuer' AND transaction_date = ? AND amount = ? LIMIT 1");
-        foreach ($taxPayments->fetchAll() as $taxPayment) {
-            $duplicateTaxPayment->execute([(int)$taxPayment['property_id'], $taxPayment['payment_date'], $taxPayment['amount']]);
-            if (!$duplicateTaxPayment->fetchColumn()) {
-                $taxPaymentTotal += (float)$taxPayment['amount'];
-            }
-        }
-        if ($taxPaymentTotal > 0) {
-            $expenses += $taxPaymentTotal;
-            $deductibleExpenses += $taxPaymentTotal;
-            $categories[] = ['kind' => 'expense', 'category' => 'Grundsteuer', 'total' => number_format($taxPaymentTotal, 2, '.', '')];
-        }
-        $taxPaymentsByProperty = $db->query("SELECT property_id, SUM(amount) AS total FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= '{$start}' AND payment_date < '{$end}' GROUP BY property_id");
-        respond([
-            'year' => $year,
-            'categories' => $categories,
-            'income' => round($income, 2),
-            'expenses' => round($expenses, 2),
-            'deductible_expenses' => round($deductibleExpenses, 2),
-            'afa' => $afa,
-            'afa_total' => round($afaTotal, 2),
-            'interest_expenses' => round((float)$interest->fetchColumn(), 2),
-            'property_tax_payments' => $taxPaymentsByProperty->fetchAll(),
-            'taxable_result_before_afa' => round($income - $deductibleExpenses, 2),
-            'taxable_result_after_afa' => round($income - $deductibleExpenses - $afaTotal, 2),
-        ]);
+        respond(build_tax_report($db, $propertyFilter, $year));
     }
 
     if ($path === '/analytics' && $method === 'GET') {

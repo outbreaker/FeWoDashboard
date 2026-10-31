@@ -280,8 +280,12 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .document-copy strong { overflow: hidden; color: var(--ink); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .document-copy small { overflow: hidden; color: #929e96; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .tax-toolbar { display: flex; justify-content: flex-end; }
-.tax-toolbar select { min-width: 100px; height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
+.tax-toolbar input { width: 100px; height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
 .tax-metrics { margin: 0; }
+.tax-report-table td:not(:first-child), .tax-report-table th:not(:first-child) { font-variant-numeric: tabular-nums; }
+.tax-report .tax-report-table table { min-width: 1300px; }
+.tax-report .tax-report-table td:first-child, .tax-report .tax-report-table th:first-child { min-width: 220px; white-space: normal; }
+.tax-report .tax-report-table td:last-child, .tax-report .tax-report-table th:last-child { font-weight: 700; }
 
 .modal-backdrop { position: fixed; z-index: 5; inset: 0; display: grid; place-items: center; padding: 18px; overflow-y: auto; align-items: start; background: #1d2b2580; }
 .modal { position: relative; width: min(460px, 100%); padding: 30px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: auto; box-shadow: 0 20px 70px #12231d30; }

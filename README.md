@@ -46,7 +46,7 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 - Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX)
 - AfA-, Grundsteuer- und EÜR-Übersicht
 - Flexible Diagramme für Tages-/Wochen-/Monats-/Quartals-/Jahresgruppen, Balken/Linie sowie historische und saisonale Prognosen mit Jahresübersicht für das laufende und bis zu vier Folgejahre
-- CSV- und XLSX-Finanzexport sowie XLSX-/Druck-/PDF-Steuerübersicht
+- CSV- und XLSX-Finanzexport sowie Jahres-Steuerübersicht mit direktem Excel- und PDF-Download
 - Passwort-zurücksetzen per Einmal-Link (Mailzustellung benötigt PHP-Mail-Konfiguration)
 - MySQL-Migrationen und strikte Parameterbindung über PDO
 
@@ -54,7 +54,17 @@ Rechnungserkennung: In der Dokumentenliste liest „Betrag erkennen“ den Rechn
 
 OAuth benötigt die optionalen GitHub-Environment-Secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` und `MICROSOFT_CLIENT_SECRET`; die jeweilige Callback-URL muss beim Anbieter eingetragen werden. Die gewünschte Designreferenz `https://test.outbreaker.org/` war aus dieser Laufumgebung nicht erreichbar (DNS-Auflösung fehlgeschlagen), daher konnte das Design nicht verlässlich an deren konkrete Optik angepasst werden.
 
-Die Prognose ist im Dashboard unter „Überblick“ → „Einnahmen & Ausgaben“ im Auswahlfeld „Prognose“ zu finden. Sie verwendet Durchschnittswerte gespeicherter Monatsdaten; die saisonbereinigte Variante vergleicht denselben Kalendermonat der Historie. Die Jahresübersicht kombiniert im laufenden Jahr bisherige Buchungen mit der Prognose der verbleibenden Monate. Regelmäßige Ausgaben aus „Finanzen“ werden in zukünftigen Prognosemonaten berücksichtigt, aber nicht automatisch als bezahlte Transaktionen gebucht. Steuerübersichten sind eine vereinfachte Auswertung und ersetzen keine Steuerberatung. Der EÜR-CSV-Export enthält Belege/Transaktionen; XLSX-Steuerexport hat getrennte EÜR-, AfA- und Grundsteuer-Blätter. Eine vollständige externe Steuerberater-Schnittstelle oder echte Kalender-/Booking-Provider-Integration ist nicht enthalten.
+Die Prognose ist im Dashboard unter „Überblick“ → „Einnahmen & Ausgaben“ im Auswahlfeld „Prognose“ zu finden. Sie verwendet Durchschnittswerte gespeicherter Monatsdaten; die saisonbereinigte Variante vergleicht denselben Kalendermonat der Historie. Die Jahresübersicht kombiniert im laufenden Jahr bisherige Buchungen mit der Prognose der verbleibenden Monate. Regelmäßige Ausgaben aus „Finanzen“ werden in zukünftigen Prognosemonaten berücksichtigt, aber nicht automatisch als bezahlte Transaktionen gebucht. Eine vollständige externe Steuerberater-Schnittstelle oder echte Kalender-/Booking-Provider-Integration ist nicht enthalten.
+
+### Jahresübersicht für die Steuererklärung
+
+Unter **Steuern & EÜR** oben die Ferienwohnung (oder alle zugänglichen Wohnungen) und im Feld **Steuerjahr** das Jahr zwischen 2000 und 2100 wählen. Der Bericht umfasst unabhängig vom Dashboard-Monatsfilter immer Januar bis Dezember. Er zeigt Einnahmen und Ausgaben je Kategorie (einschließlich gebuchter Kreditzinsen, Tilgung, Kreditraten und Grundsteuer), Abschreibung je Wohnung sowie Monats- und Jahressummen für bezahlte Ausgaben, abziehbare Kosten einschließlich AfA, Zahlungsüberschuss und steuerliches Ergebnis. Beträge werden mit zwei Nachkommastellen dargestellt.
+
+**Excel exportieren** lädt eine echte `.xlsx`-Datei mit sechs Blättern herunter: Jahresübersicht, vollständige Einzelposten, monatliche AfA, monatlicher Kreditplan, Kreditplan-Einzelposten und Hinweise mit Jahr/Objekten. **PDF exportieren** lädt dieselben Daten als mehrseitigen Bericht im A3-Querformat herunter; kein Druckdialog erforderlich. Beide Exporte enthalten alle Einzelposten des gewählten Jahres, nicht nur die aktuell sichtbare Tabellenseite. Bei mehr als 100.000 Einzelposten pro Blatt wird der Excel-Export mit einem Hinweis abgebrochen statt unbemerkt gekürzt. Der bestehende CSV-Export bleibt eine reine Beleg-/Transaktionsliste.
+
+Die Steuerberechnung verwendet nur erfasste Zahlungen; regelmäßige Kosten, Grundsteuer-Fälligkeiten und berechnete Kreditraten sind keine Zahlungsbelege. Kreditplanwerte einschließlich Sondertilgungen erscheinen separat und erhöhen die Steuersummen nicht. Tatsächliche Zinszahlungen bitte als **Zinsen**, Tilgungen als **Tilgung** erfassen; unaufgeteilte **Kreditrate** und **Tilgung** werden nicht als abziehbar angesetzt. Separat erfasste Grundsteuerzahlungen werden berücksichtigt, außer es gibt bereits eine Grundsteuer-Ausgabe mit derselben Wohnung, demselben Datum und Betrag (bestehende Dublettenregel).
+
+Die vereinfachte AfA verwendet Kaufpreis, Gebäudeanteil, Inventarpreis und AfA-Satz aus den Objektdaten. Im Kaufjahr beginnt sie im Kaufmonat; die Jahres-AfA wird centgenau auf die aktiven Monate verteilt. Diese Übersicht ersetzt keine Steuerberatung: insbesondere Inventar-AfA, Kaufnebenkosten, Eigennutzung und individuelle Abziehbarkeit fachlich prüfen lassen.
 
 ## Prüfungen
 
@@ -62,4 +72,5 @@ Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplan
 
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
 - `npm test` – PHP-Validierungstests und Finanz-API-Regressionstests mit isolierter SQLite-Datenbank
+- `npm run test:exports` – nach `npm ci`: XLSX-/PDF-Regressionstests für vollständige Einzelposten, Monats-/Jahressummen und mehrseitige PDFs
 - `find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l` – PHP-Syntaxprüfung
