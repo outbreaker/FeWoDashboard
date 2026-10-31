@@ -549,12 +549,11 @@ try {
         $inventoryPrice = filter_var($input['inventory_price'] ?? 0, FILTER_VALIDATE_FLOAT);
         $area = ($input['living_area'] ?? '') === '' ? null : filter_var($input['living_area'], FILTER_VALIDATE_FLOAT);
         $buildingShare = filter_var($input['building_share'] ?? 80, FILTER_VALIDATE_FLOAT);
-        $landShare = filter_var($input['land_share'] ?? 20, FILTER_VALIDATE_FLOAT);
         $depreciationRate = filter_var($input['depreciation_rate'] ?? 2, FILTER_VALIDATE_FLOAT);
+        $landShare = $buildingShare === false ? 0 : round(100 - $buildingShare, 2);
         if ($name === '' || mb_strlen($name) > 160 || mb_strlen($address) > 255 || $price === false || $price < 0
             || $inventoryPrice === false || $inventoryPrice < 0 || ($area !== null && ($area === false || $area <= 0))
             || $buildingShare === false || $buildingShare < 0 || $buildingShare > 100
-            || $landShare === false || $landShare < 0 || $landShare > 100 || abs($buildingShare + $landShare - 100) > 0.01
             || $depreciationRate === false || $depreciationRate <= 0 || $depreciationRate > 100
             || ($purchaseDate !== null && $purchaseDate !== '' && !valid_date($purchaseDate))) {
             respond(['error' => 'Bitte prüfen Sie Name, Adresse, Kaufpreis und Kaufdatum.'], 422);
