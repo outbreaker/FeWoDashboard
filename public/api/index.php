@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/invoice_ocr.php';
+require __DIR__ . '/finance_helpers.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -683,41 +684,7 @@ try {
         foreach ($loans as &$loan) {
             $extra->execute([(int)$loan['id']]);
             $loan['extra_payments'] = $extra->fetchAll();
-            $balance = (float)$loan['principal'];
-            $rate = (float)$loan['interest_rate'] / 100 / 12;
-            $loan['fixed_payment'] = $loan['monthly_payment'] !== null;
-            $monthlyPayment = $loan['monthly_payment'] !== null
-                ? (float)$loan['monthly_payment']
-                : (float)$loan['principal'] * ((float)$loan['interest_rate'] + (float)$loan['repayment_rate']) / 1200;
-            $schedule = [];
-            $extras = $loan['extra_payments'];
-            $scheduleTerm = $loan['monthly_payment'] !== null ? 600 : (int)$loan['term_months'];
-            for ($monthIndex = 0; $monthIndex < $scheduleTerm && $balance > 0.005; $monthIndex++) {
-                $period = (new DateTimeImmutable((string)$loan['start_date']))->modify('+' . $monthIndex . ' months');
-                $interest = $balance * $rate;
-                $scheduledPrincipal = min($balance, max(0, $monthlyPayment - $interest));
-                $extraAmount = 0.0;
-                foreach ($extras as $extraPayment) {
-                    if ((string)$extraPayment['payment_date'] >= $period->format('Y-m-01')
-                        && (string)$extraPayment['payment_date'] <= $period->modify('last day of this month')->format('Y-m-d')) {
-                        $extraAmount += (float)$extraPayment['amount'];
-                    }
-                }
-                $principalPayment = min($balance, $scheduledPrincipal + $extraAmount);
-                $balance = max(0, $balance - $principalPayment);
-                $schedule[] = [
-                    'date' => $period->format('Y-m-d'),
-                    'payment' => round($interest + $principalPayment, 2),
-                    'interest' => round($interest, 2),
-                    'principal' => round($principalPayment, 2),
-                    'extra_payment' => round(min($extraAmount, max(0, $principalPayment - $scheduledPrincipal)), 2),
-                    'balance' => round($balance, 2),
-                ];
-            }
-            $loan['monthly_payment'] = round($monthlyPayment, 2);
-            $loan['remaining_balance'] = round($balance, 2);
-            $loan['interest_total'] = round(array_sum(array_column($schedule, 'interest')), 2);
-            $loan['schedule'] = $schedule;
+            $loan = build_loan_schedule($loan);
         }
         unset($loan);
         respond(['loans' => $loans]);
@@ -1183,7 +1150,7 @@ try {
 
     if ($path === '/forecast' && $method === 'GET') {
         $forecastMethod = $_GET['method'] ?? 'average';
-        if (!in_array($forecastMethod, ['average', 'seasonal'], true)) {
+        if (!in_array($forecastMethod, ['average', 'seasonal', 'ai'], true)) {
             respond(['error' => 'Ungültiges Prognoseverfahren.'], 422);
         }
         $forecastYears = isset($_GET['years']) ? filter_var($_GET['years'], FILTER_VALIDATE_INT) : 3;
@@ -1247,28 +1214,46 @@ try {
         $lastMonth = new DateTimeImmutable(sprintf('%04d-12-01', (int)$start->format('Y') + $forecastYears - 1));
         $monthCount = max(0, ((int)$lastMonth->format('Y') - (int)$start->format('Y')) * 12
             + (int)$lastMonth->format('n') - (int)$start->format('n') + 1);
+        $fixedForecast = fixed_costs_by_month($db, $propertyFilter, $start->format('Y-m'), $lastMonth->format('Y-m'));
+        $aiMonths = null;
+        $aiSummary = null;
+        if ($forecastMethod === 'ai') {
+            $apiKey = getenv('GEMINI_API_KEY') ?: '';
+            if ($apiKey === '') {
+                respond(['error' => 'Für die KI-Prognose muss GEMINI_API_KEY auf dem Server gesetzt sein.'], 503);
+            }
+            $aiHistory = [];
+            foreach ($history as $historyPeriod => $monthData) {
+                $aiHistory[] = ['period' => $historyPeriod, 'income' => round($monthData['income'], 2), 'expense' => round($monthData['expense'], 2)];
+            }
+            $aiPeriods = [];
+            for ($offset = 0; $offset < $monthCount; $offset++) {
+                $aiPeriods[] = $start->modify("+{$offset} months")->format('Y-m');
+            }
+            $aiResult = ai_forecast_with_gemini($aiHistory, $aiPeriods, $apiKey, configured_gemini_model($db));
+            if (isset($aiResult['error'])) {
+                respond(['error' => $aiResult['error']], 502);
+            }
+            $aiMonths = $aiResult['months'];
+            $aiSummary = $aiResult['summary'];
+        }
         $forecast = [];
         for ($offset = 0; $offset < $monthCount; $offset++) {
             $monthDate = $start->modify("+{$offset} months");
             $monthNumber = (int)$monthDate->format('n');
             $period = $monthDate->format('Y-m');
-            $recurringAmount = 0.0;
-            foreach ($recurringRows as $recurring) {
-                $recurringStart = new DateTimeImmutable(substr((string)$recurring['start_date'], 0, 7) . '-01');
-                $monthsElapsed = ((int)$monthDate->format('Y') - (int)$recurringStart->format('Y')) * 12
-                    + (int)$monthDate->format('n') - (int)$recurringStart->format('n');
-                $endMonth = $recurring['end_date'] ? substr((string)$recurring['end_date'], 0, 7) : null;
-                if ($monthsElapsed >= 0 && $monthsElapsed % (int)$recurring['interval_months'] === 0
-                    && ($endMonth === null || $period <= $endMonth)) {
-                    $recurringAmount += (float)$recurring['amount'];
-                }
-            }
-            $point = ['period' => $period, 'income' => 0.0, 'expense' => 0.0, 'recurring_expenses' => round($recurringAmount, 2)];
+            $recurringAmount = $fixedForecast[$period]['recurring'] ?? 0.0;
+            $loanAmount = $fixedForecast[$period]['loans'] ?? 0.0;
+            $point = ['period' => $period, 'income' => 0.0, 'expense' => 0.0, 'recurring_expenses' => round($recurringAmount, 2), 'loan_payments' => round($loanAmount, 2)];
             foreach (['income', 'expense'] as $kind) {
+                if ($aiMonths !== null) {
+                    $point[$kind] = $aiMonths[$period][$kind];
+                    continue;
+                }
                 $values = $seasonal[$monthNumber][$kind] ?? [];
                 $point[$kind] = round($forecastMethod === 'seasonal' && count($values) > 0 ? array_sum($values) / count($values) : $average[$kind], 2);
             }
-            $point['expense'] = round($point['expense'] + $recurringAmount, 2);
+            $point['expense'] = round($point['expense'] + $recurringAmount + $loanAmount, 2);
             $forecast[] = $point;
         }
         $annualForecast = [];
@@ -1303,6 +1288,7 @@ try {
             'forecast_years' => $forecastYears,
             'forecast' => $forecast,
             'annual_forecast' => array_values($annualForecast),
+            'ai_summary' => $aiSummary,
         ]);
     }
 
@@ -1385,6 +1371,14 @@ try {
         $params = [$currentMonth, $nextMonth, $currentMonth, $nextMonth, $yearStart, $nextYear, $yearStart, $nextYear];
         $statement->execute($params);
         $totals = $statement->fetch();
+
+        $fixedCosts = fixed_costs_by_month($db, $propertyFilter, sprintf('%04d-01', $year), sprintf('%04d-12', $year));
+        $monthKey = $monthStart->format('Y-m');
+        $totals['expense_booked_month'] = $totals['expense_month'];
+        $totals['expense_recurring_month'] = round($fixedCosts[$monthKey]['recurring'], 2);
+        $totals['expense_loans_month'] = round($fixedCosts[$monthKey]['loans'], 2);
+        $totals['expense_month'] = round((float)$totals['expense_month'] + $totals['expense_recurring_month'] + $totals['expense_loans_month'], 2);
+        $totals['expense_year'] = round((float)$totals['expense_year'] + array_sum(array_column($fixedCosts, 'recurring')) + array_sum(array_column($fixedCosts, 'loans')), 2);
 
         $balanceQuery = "SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS profit FROM transactions WHERE property_id IN ({$propertyFilter})";
         $balance = $db->query($balanceQuery);
