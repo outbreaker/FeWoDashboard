@@ -124,6 +124,7 @@ function App() {
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [dataRevision, setDataRevision] = useState(0);
   const [selectedProperty, setSelectedProperty] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
@@ -156,6 +157,7 @@ function App() {
       setProperties(propertyData.properties);
       setTransactions(transactionData.transactions);
       setDashboard(summary);
+      setDataRevision((revision) => revision + 1);
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : 'Daten konnten nicht geladen werden.');
     } finally {
@@ -286,11 +288,11 @@ function App() {
             <section className="metric-grid" aria-label="Kennzahlen">
               <article className="metric-card"><div className="metric-top"><span>Einnahmen heute</span><span className="metric-icon green">↗</span></div><strong>{euro(totals.income_today)}</strong><small>Aktueller Tag</small></article>
               <article className="metric-card"><div className="metric-top"><span>Einnahmen im Monat</span><span className="metric-icon green">↗</span></div><strong>{euro(totals.income_month)}</strong><small>{selectedPeriodLabel}</small></article>
-              <article className="metric-card"><div className="metric-top"><span>Ausgaben im Monat</span><span className="metric-icon rose">↘</span></div><strong>{euro(totals.expense_month)}</strong><small>{selectedPeriodLabel}</small></article>
-              <article className="metric-card metric-highlight"><div className="metric-top"><span>Gewinn gesamt</span><span className="metric-icon pale">✳</span></div><strong>{euro(totals.profit)}</strong><small>Einnahmen minus Ausgaben</small></article>
+              <article className="metric-card"><div className="metric-top"><span>Ausgaben im Monat</span><span className="metric-icon rose">↘</span></div><strong>{euro(totals.expense_month)}</strong><small>{selectedPeriodLabel} · inkl. Kreditraten {euro(totals.expense_loans_month)} und regelmäßige Ausgaben {euro(totals.expense_recurring_month)}</small></article>
+              <article className="metric-card metric-highlight"><div className="metric-top"><span>Gewinn gesamt</span><span className="metric-icon pale">✳</span></div><strong>{euro(totals.profit)}</strong>              <small>Bis heute, inkl. Kreditraten und regelmäßiger Ausgaben</small></article>
             </section>
             <section className="overview-grid">
-              <AnalyticsChart propertyId={selectedProperty} />
+              <AnalyticsChart propertyId={selectedProperty} dataRevision={dataRevision} />
               <article className="panel property-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE OBJEKTE</span><h2>Ferienwohnungen</h2></div><button className="text-button" onClick={() => setView('properties')}>Alle ansehen <Icon name="arrow" /></button></div>{activeProperties.slice(0, 3).map((property, index) => <div className="property-row" key={property.id}><div className={`property-thumb thumb-${index % 3}`}><span>{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-row-copy"><strong>{property.name}</strong><small>{property.address || 'Adresse hinzufügen'}</small></div><span className={`status-dot${property.active ? '' : ' inactive'}`} title={property.active ? 'Aktiv' : 'Inaktiv'} /></div>)}{activeProperties.length === 0 && <div className="chart-empty">Für diesen Filter sind keine Ferienwohnungen vorhanden.</div>}{canCreateProperties && <button className="add-property-link" onClick={() => setShowPropertyForm(true)}><Icon name="plus" /> Ferienwohnung hinzufügen</button>}</article>
             </section>
             <section className="panel transactions-panel"><div className="panel-heading"><div><span className="eyebrow">DIE LETZTEN BEWEGUNGEN</span><h2>Deine Finanzen</h2></div><button className="text-button" onClick={() => setView('finances')}>Alle Einträge <Icon name="arrow" /></button></div><TransactionTable transactions={transactions.slice(0, 5)} /></section>

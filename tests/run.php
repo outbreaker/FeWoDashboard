@@ -5,6 +5,7 @@ putenv('DB_DRIVER=sqlite');
 putenv('DB_DATABASE=:memory:');
 require __DIR__ . '/../public/api/bootstrap.php';
 require __DIR__ . '/../public/api/invoice_ocr.php';
+require __DIR__ . '/../public/api/finance_helpers.php';
 
 $cases = [
     ['valid ISO date', valid_date('2026-10-30'), true],
@@ -12,6 +13,10 @@ $cases = [
     ['reject impossible date', valid_date('2026-02-30'), false],
     ['reject non-string date', valid_date(20261030), false],
 ];
+
+$loan = build_loan_schedule(['principal' => '120000', 'interest_rate' => '3', 'repayment_rate' => '2', 'term_months' => 120, 'monthly_payment' => null, 'start_date' => '2026-01-01', 'extra_payments' => []]);
+$cases[] = ['loan monthly payment', $loan['monthly_payment'], 500.0];
+$cases[] = ['loan first schedule month', $loan['schedule'][0]['date'], '2026-01-01'];
 
 $invoice = parse_invoice_text("Rechnung vom 15.03.2026\nNetto 1.000,00 EUR\nMwSt 19% 190,00\nGesamtbetrag: 1.190,00 €");
 $cases[] = ['invoice total parsed', $invoice['amount'], 1190.0];
