@@ -104,18 +104,30 @@ function extract_invoice_with_gemini(string $file, string $mime, string $apiKey,
             ],
         ],
     ];
-    $curl = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent');
-    curl_setopt_array($curl, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($payload),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey],
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 45,
-    ]);
-    $response = curl_exec($curl);
-    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-    $curlError = curl_error($curl);
-    curl_close($curl);
+    @set_time_limit(60);
+    // Minimal thinking keeps the request short; retry without it if the model rejects the option.
+    foreach ([['thinkingLevel' => 'minimal'], null] as $thinking) {
+        $attempt = $payload;
+        if ($thinking !== null) {
+            $attempt['generationConfig']['thinkingConfig'] = $thinking;
+        }
+        $curl = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent');
+        curl_setopt_array($curl, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => json_encode($attempt),
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_TIMEOUT => 25,
+        ]);
+        $response = curl_exec($curl);
+        $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        $curlError = curl_error($curl);
+        curl_close($curl);
+        if ($status !== 400 || $thinking === null) {
+            break;
+        }
+    }
     if (!is_string($response) || $status !== 200) {
         $detail = is_string($response) ? (string)(json_decode($response, true)['error']['message'] ?? '') : $curlError;
         return ['error' => 'Gemini-Anfrage fehlgeschlagen (HTTP ' . $status . ')' . ($detail !== '' ? ': ' . mb_substr($detail, 0, 200) : '')];
