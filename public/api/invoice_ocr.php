@@ -130,7 +130,7 @@ function extract_invoice_with_gemini(string $file, string $mime, string $apiKey,
     }
     if (!is_string($response) || $status !== 200) {
         $detail = is_string($response) ? (string)(json_decode($response, true)['error']['message'] ?? '') : $curlError;
-        return ['error' => 'Gemini-Anfrage fehlgeschlagen (HTTP ' . $status . ')' . ($detail !== '' ? ': ' . mb_substr($detail, 0, 200) : '')];
+        return ['error' => 'Gemini-Anfrage fehlgeschlagen (HTTP ' . $status . ')' . ($detail !== '' ? ': ' . mb_substr($detail, 0, 200) : '') . '. Tipp: Unter Einstellungen ein schnelleres Modell (z. B. „flash-lite“) wählen und testen.'];
     }
     $text = json_decode($response, true)['candidates'][0]['content']['parts'][0]['text'] ?? null;
     $data = is_string($text) ? json_decode($text, true) : null;
@@ -208,4 +208,30 @@ function configured_gemini_model(PDO $db): string
     $statement->execute();
     $value = $statement->fetchColumn();
     return is_string($value) && $value !== '' ? $value : (getenv('GEMINI_MODEL') ?: 'gemini-3.8-flash');
+}
+
+/** Sends a tiny text prompt to measure whether the key/model respond quickly. */
+function test_gemini_model(string $apiKey, string $model): array
+{
+    $model = preg_replace('/[^a-z0-9.\-]/i', '', $model) ?: '';
+    $curl = curl_init('https://generativelanguage.googleapis.com/v1beta/models/' . $model . ':generateContent');
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => json_encode(['contents' => [['parts' => [['text' => 'Antworte nur mit: OK']]]]]),
+        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $apiKey],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 8,
+        CURLOPT_TIMEOUT => 25,
+    ]);
+    $started = microtime(true);
+    $response = curl_exec($curl);
+    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $curlError = curl_error($curl);
+    curl_close($curl);
+    $seconds = round(microtime(true) - $started, 1);
+    if (!is_string($response) || $status !== 200) {
+        $detail = is_string($response) ? (string)(json_decode($response, true)['error']['message'] ?? '') : $curlError;
+        return ['ok' => false, 'seconds' => $seconds, 'message' => 'HTTP ' . $status . ($detail !== '' ? ': ' . mb_substr($detail, 0, 200) : '')];
+    }
+    return ['ok' => true, 'seconds' => $seconds, 'message' => 'Modell antwortet'];
 }

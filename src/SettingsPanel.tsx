@@ -13,6 +13,7 @@ export default function SettingsPanel({ onError }: { onError: (message: string) 
   const [model, setModel] = useState('');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [testing, setTesting] = useState(false);
 
   useEffect(() => {
     api<SettingsData>('/settings')
@@ -31,6 +32,16 @@ export default function SettingsPanel({ onError }: { onError: (message: string) 
     } finally { setSaving(false); }
   };
 
+  const test = async () => {
+    setTesting(true); setMessage('');
+    try {
+      const result = await api<{ ok: boolean; seconds: number; message: string }>('/settings/test-gemini', 'POST', { gemini_model: model });
+      setMessage(`${result.ok ? 'Test erfolgreich' : 'Test fehlgeschlagen'} (${result.seconds} s): ${result.message}`);
+    } catch (issue) {
+      onError(issue instanceof Error ? issue.message : 'Test fehlgeschlagen.');
+    } finally { setTesting(false); }
+  };
+
   if (!data) return <section className="panel"><p className="muted">Lädt …</p></section>;
   const options = data.models.some((item) => item.id === model) ? data.models : [{ id: model, name: `${model} (aktuell)` }, ...data.models];
   return <section className="panel feature-card">
@@ -40,6 +51,7 @@ export default function SettingsPanel({ onError }: { onError: (message: string) 
     <form className="document-upload-form" onSubmit={(event) => void save(event)}>
       <label>Modell<select value={model} onChange={(event) => setModel(event.target.value)}>{options.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.id})</option>)}</select></label>
       <button className="button button-dark" disabled={saving || model === ''}>{saving ? 'Speichert …' : 'Speichern'}</button>
+      <button type="button" className="button button-light" disabled={testing || model === ''} onClick={() => void test()}>{testing ? 'Testet …' : 'Modell testen'}</button>
     </form>
     {message && <p className="success-message" role="status">{message}</p>}
     <p className="feature-note">Es werden alle Modelle angezeigt, die für deinen API-Key Inhalte generieren können. Die Auswahl gilt für alle Nutzer.</p>

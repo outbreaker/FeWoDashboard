@@ -433,6 +433,16 @@ try {
         respond(['gemini_model' => $model]);
     }
 
+    if ($path === '/settings/test-gemini' && $method === 'POST') {
+        require_admin($user);
+        $apiKey = getenv('GEMINI_API_KEY') ?: '';
+        $model = trim((string)(request_data()['gemini_model'] ?? ''));
+        if ($apiKey === '' || preg_match('/^[a-z0-9][a-z0-9.\\-]{0,79}$/i', $model) !== 1) {
+            respond(['error' => 'API-Key oder Modell fehlt.'], 422);
+        }
+        respond(test_gemini_model($apiKey, $model));
+    }
+
     if ($path === '/admin/users' && $method === 'GET') {
         require_admin($user);
         $users = $db->query('SELECT id, name, email, role, account_status, can_create_properties, created_at FROM users ORDER BY created_at');
