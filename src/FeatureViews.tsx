@@ -50,7 +50,7 @@ function FeatureViews({ view, properties, selectedProperty, onError, onRefresh }
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'calendar') return <CalendarView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
-  if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
+  if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
   return <TaxView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
 }
 
@@ -225,12 +225,18 @@ function CalendarView({ properties, selectedProperty, onError }: { properties: P
   </section>;
 }
 
-function DocumentsView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
+const invoiceCategories = ['Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
+interface InvoiceSuggestion { amount: number; date: string | null; description: string | null; source: string }
+
+function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void }) {
   const editableProperties = properties.filter((property) => property.can_edit);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState<number | null>(null);
+  const [pending, setPending] = useState<{ document: DocumentRecord; suggestion: InvoiceSuggestion } | null>(null);
+  const [saved, setSaved] = useState('');
   useEffect(() => { api<{ documents: DocumentRecord[] }>(`/documents${propertyParam(selectedProperty)}`).then((result) => setDocuments(result.documents)).catch((error: unknown) => onError(errorText(error))); }, [onError, refresh, selectedProperty]);
   const upload = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -242,10 +248,33 @@ function DocumentsView({ properties, selectedProperty, onError }: { properties: 
     } catch (error) { onError(errorText(error)); }
     finally { setBusy(false); }
   };
+  const readInvoice = async (document: DocumentRecord) => {
+    setReading(document.id); setSaved('');
+    try {
+      const result = await api<{ suggestion: InvoiceSuggestion }>(`/documents/${document.id}/extract`, 'POST');
+      setPending({ document, suggestion: result.suggestion });
+    } catch (error) { onError(errorText(error)); }
+    finally { setReading(null); }
+  };
+  const confirmExpense = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!pending) return;
+    const form = new FormData(event.currentTarget);
+    setBusy(true);
+    try {
+      await api('/transactions', 'POST', {
+        property_id: pending.document.property_id, kind: 'expense', category: form.get('category'),
+        amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
+      });
+      setSaved(`Ausgabe über ${euro(Number(form.get('amount')))} wurde übernommen.`); setPending(null); onRefresh();
+    } catch (error) { onError(errorText(error)); }
+    finally { setBusy(false); }
+  };
+  const canRead = (document: DocumentRecord) => /\.(pdf|jpe?g|png)$/i.test(document.original_name) && properties.some((property) => property.id === document.property_id && property.can_edit);
   return <section className="feature-stack">
     <FeatureHeading eyebrow="ARCHIV" title="Dokumente" description="Belege und Unterlagen privat je Ferienwohnung ablegen." />
     <article className="panel feature-card">{editableProperties.length > 0 ? <form className="document-upload-form" onSubmit={upload}><label>Ferienwohnung<select name="property_id" required value={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Dokumenttyp<select name="document_type"><option>Rechnung</option><option>Kreditvertrag</option><option>Versicherung</option><option>Nebenkosten</option><option>Kaufvertrag</option><option>Steuerunterlage</option><option>Sonstiges</option></select></label><label>Datum<input name="document_date" type="date" /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label><label>Datei (PDF, JPG, PNG, XLSX, DOCX)<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" required /></label><button className="button button-dark" disabled={busy}>{busy ? 'Lädt hoch …' : 'Dokument hochladen'}</button></form> : <p className="feature-note">Zum Hochladen benötigst du Bearbeitungsrechte für eine Ferienwohnung.</p>}<p className="feature-note">Maximale Dateigröße: 10 MB. Dateien werden außerhalb des Web-Roots abgelegt und können nur nach Anmeldung geladen werden.</p></article>
-    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documents.length} Dokumente</h2></div></div>{documents.length === 0 ? <EmptyFeature text="Noch keine Dokumente hochgeladen." /> : <div className="document-list">{documents.map((document) => <div className="document-row" key={document.id}><span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span><div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small></div><a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a></div>)}</div>}</article>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documents.length} Dokumente</h2></div></div>{documents.length === 0 ? <EmptyFeature text="Noch keine Dokumente hochgeladen." /> : <div className="document-list">{documents.map((document) => <div className="document-row" key={document.id}><span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span><div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small></div>{canRead(document) && <button className="text-button" disabled={reading !== null} onClick={() => void readInvoice(document)}>{reading === document.id ? 'Liest …' : 'Betrag erkennen'}</button>}<a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a></div>)}</div>}{saved && <p className="success-message" role="status">{saved}</p>}{pending && <form className="document-upload-form" onSubmit={confirmExpense}><strong>Erkannten Betrag prüfen: {pending.document.original_name}</strong><label>Kategorie<select name="category" defaultValue="Sonstige Kosten">{invoiceCategories.map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<input name="amount" type="number" min="0.01" step="0.01" defaultValue={pending.suggestion.amount} required /></label><label>Datum<input name="transaction_date" type="date" defaultValue={pending.suggestion.date ?? pending.document.document_date ?? today()} required /></label><label>Beschreibung<input name="description" maxLength={500} defaultValue={pending.suggestion.description ?? pending.document.description} /></label><div className="feature-actions"><button className="button button-dark" disabled={busy}>Bestätigen &amp; als Ausgabe speichern</button><button type="button" className="button button-light" onClick={() => setPending(null)}>Verwerfen</button></div><p className="feature-note">Automatisch erkannt ({pending.suggestion.source === 'gemini' ? 'KI' : 'Texterkennung'}) – bitte Werte prüfen. Es wird erst nach Bestätigung eine Ausgabe angelegt.</p></form>}</article>
   </section>;
 }
 

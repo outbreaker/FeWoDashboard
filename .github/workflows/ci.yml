@@ -57,6 +57,7 @@ jobs:
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
       MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
     steps:
       - uses: actions/checkout@v4.2.2
@@ -97,6 +98,7 @@ jobs:
               'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
               'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
               'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
+              'GEMINI_API_KEY' => base64_decode('$(encode_secret "$GEMINI_API_KEY")'),
           ];
           EOF
           chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
@@ -166,6 +168,7 @@ jobs:
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
       MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
       - uses: actions/checkout@v4.2.2
         with:
@@ -208,6 +211,7 @@ jobs:
              'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
              'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
              'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
+             'GEMINI_API_KEY' => base64_decode('$(encode_secret "$GEMINI_API_KEY")'),
           ];
           EOF
           chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"

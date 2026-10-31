@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
+require __DIR__ . '/invoice_ocr.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -405,6 +406,42 @@ try {
     }
     $visiblePropertyIds = array_map('intval', $visibleQuery->fetchAll(PDO::FETCH_COLUMN));
     $visiblePropertySql = $visiblePropertyIds ? implode(',', $visiblePropertyIds) : '0';
+
+    if ($path === '/settings' && $method === 'GET') {
+        require_admin($user);
+        $apiKey = getenv('GEMINI_API_KEY') ?: '';
+        $result = $apiKey === '' ? ['error' => 'GEMINI_API_KEY ist auf dem Server nicht gesetzt.'] : list_gemini_models($apiKey);
+        respond([
+            'gemini_model' => configured_gemini_model($db),
+            'gemini_configured' => $apiKey !== '',
+            'models' => $result['models'] ?? [],
+            'models_error' => $result['error'] ?? null,
+        ]);
+    }
+
+    if ($path === '/settings' && $method === 'PUT') {
+        require_admin($user);
+        $model = trim((string)(request_data()['gemini_model'] ?? ''));
+        if (preg_match('/^[a-z0-9][a-z0-9.\\-]{0,79}$/i', $model) !== 1) {
+            respond(['error' => 'Bitte ein gültiges Modell wählen.'], 422);
+        }
+        $update = $db->prepare('UPDATE app_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?');
+        $update->execute([$model, 'gemini_model']);
+        if ($update->rowCount() === 0) {
+            $db->prepare('INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)')->execute(['gemini_model', $model]);
+        }
+        respond(['gemini_model' => $model]);
+    }
+
+    if ($path === '/settings/test-gemini' && $method === 'POST') {
+        require_admin($user);
+        $apiKey = getenv('GEMINI_API_KEY') ?: '';
+        $model = trim((string)(request_data()['gemini_model'] ?? ''));
+        if ($apiKey === '' || preg_match('/^[a-z0-9][a-z0-9.\\-]{0,79}$/i', $model) !== 1) {
+            respond(['error' => 'API-Key oder Modell fehlt.'], 422);
+        }
+        respond(test_gemini_model($apiKey, $model));
+    }
 
     if ($path === '/admin/users' && $method === 'GET') {
         require_admin($user);
@@ -955,6 +992,25 @@ try {
         $insert = $db->prepare('INSERT INTO documents (user_id, property_id, document_type, description, document_date, storage_key, original_name, mime_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
         $insert->execute([$userId, $propertyId, $type, $description, $documentDate ?: null, $key, basename((string)$upload['name']), $mime]);
         respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/documents/(\\d+)/extract$#', $path, $matches) === 1 && $method === 'POST') {
+        $statement = $db->query("SELECT property_id, storage_key, mime_type FROM documents WHERE id = " . (int)$matches[1] . " AND property_id IN ({$visiblePropertySql})");
+        $document = $statement->fetch();
+        if (!$document) {
+            respond(['error' => 'Dokument nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$document['property_id'], 'edit');
+        $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
+        $file = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'documents' . DIRECTORY_SEPARATOR . $document['storage_key'];
+        if (!is_file($file)) {
+            respond(['error' => 'Dokumentendatei wurde nicht gefunden.'], 404);
+        }
+        $result = extract_invoice_data($file, (string)$document['mime_type'], configured_gemini_model($db));
+        if (isset($result['error'])) {
+            respond(['error' => 'Der Rechnungsbetrag konnte nicht erkannt werden (' . rtrim($result['error'], '.') . '). Bitte manuell erfassen.'], 422);
+        }
+        respond(['suggestion' => $result]);
     }
 
     if (preg_match('#^/documents/(\d+)/download$#', $path, $matches) === 1 && $method === 'GET') {

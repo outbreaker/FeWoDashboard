@@ -60,8 +60,8 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
       ...(method === 'GET' ? {} : { 'X-CSRF-Token': csrfToken }),
     },
     body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-  });
-  const data = (await response.json()) as T & { error?: string };
+  }).catch(() => { throw new Error('Server nicht erreichbar oder Zeitüberschreitung. Bitte erneut versuchen.'); });
+  const data = (await response.json().catch(() => ({ error: `Unerwartete Serverantwort (HTTP ${response.status}).` }))) as T & { error?: string };
   if (!response.ok) {
     throw new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.');
   }
