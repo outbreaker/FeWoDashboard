@@ -81,9 +81,9 @@ function extract_invoice_with_gemini(string $file, string $mime, string $apiKey)
 {
     $content = @file_get_contents($file);
     if ($content === false || !function_exists('curl_init')) {
-        return null;
+        return ['error' => 'PHP-cURL ist auf dem Server nicht verfügbar.'];
     }
-    $model = preg_replace('/[^a-z0-9.\-]/i', '', getenv('GEMINI_MODEL') ?: 'gemini-2.0-flash') ?: 'gemini-2.0-flash';
+    $model = preg_replace('/[^a-z0-9.\-]/i', '', getenv('GEMINI_MODEL') ?: 'gemini-2.5-flash') ?: 'gemini-2.5-flash';
     $payload = [
         'contents' => [[
             'parts' => [
@@ -114,14 +114,16 @@ function extract_invoice_with_gemini(string $file, string $mime, string $apiKey)
     ]);
     $response = curl_exec($curl);
     $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $curlError = curl_error($curl);
     curl_close($curl);
     if (!is_string($response) || $status !== 200) {
-        return null;
+        $detail = is_string($response) ? (string)(json_decode($response, true)['error']['message'] ?? '') : $curlError;
+        return ['error' => 'Gemini-Anfrage fehlgeschlagen (HTTP ' . $status . ')' . ($detail !== '' ? ': ' . mb_substr($detail, 0, 200) : '')];
     }
     $text = json_decode($response, true)['candidates'][0]['content']['parts'][0]['text'] ?? null;
     $data = is_string($text) ? json_decode($text, true) : null;
     if (!is_array($data)) {
-        return null;
+        return ['error' => 'Gemini lieferte keine auswertbare Antwort.'];
     }
     $amount = is_numeric($data['amount'] ?? null) && (float)$data['amount'] > 0 && (float)$data['amount'] <= 10000000 ? round((float)$data['amount'], 2) : null;
     $date = is_string($data['date'] ?? null) && valid_date($data['date']) ? $data['date'] : null;
@@ -129,15 +131,24 @@ function extract_invoice_with_gemini(string $file, string $mime, string $apiKey)
     return ['amount' => $amount, 'date' => $date, 'description' => $description, 'source' => 'gemini'];
 }
 
-function extract_invoice_data(string $file, string $mime): ?array
+function extract_invoice_data(string $file, string $mime): array
 {
     $apiKey = getenv('GEMINI_API_KEY') ?: '';
     $supported = ['application/pdf', 'image/jpeg', 'image/png'];
+    $reason = $apiKey === '' ? 'GEMINI_API_KEY ist auf dem Server nicht gesetzt.' : null;
     if ($apiKey !== '' && in_array($mime, $supported, true)) {
         $result = extract_invoice_with_gemini($file, $mime, $apiKey);
-        if ($result !== null && $result['amount'] !== null) {
+        if (isset($result['error'])) {
+            $reason = $result['error'];
+        } elseif ($result !== null && $result['amount'] !== null) {
             return $result;
+        } else {
+            $reason = 'Gemini hat keinen Rechnungsbetrag gefunden.';
         }
     }
-    return extract_invoice_locally($file, $mime);
+    $local = extract_invoice_locally($file, $mime);
+    if ($local !== null && $local['amount'] !== null) {
+        return $local;
+    }
+    return ['error' => $reason ?? 'Kein Betrag erkannt.'];
 }

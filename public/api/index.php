@@ -971,8 +971,8 @@ try {
             respond(['error' => 'Dokumentendatei wurde nicht gefunden.'], 404);
         }
         $result = extract_invoice_data($file, (string)$document['mime_type']);
-        if ($result === null || $result['amount'] === null) {
-            respond(['error' => 'Der Rechnungsbetrag konnte nicht erkannt werden. Bitte manuell erfassen.'], 422);
+        if (isset($result['error'])) {
+            respond(['error' => 'Der Rechnungsbetrag konnte nicht erkannt werden (' . rtrim($result['error'], '.') . '). Bitte manuell erfassen.'], 422);
         }
         respond(['suggestion' => $result]);
     }
