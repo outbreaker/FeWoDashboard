@@ -273,6 +273,13 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .document-upload-form > button { height: 39px; }
 .document-upload-form select, .document-upload-form input { min-width: 0; max-width: 100%; }
 .document-upload-form label { min-width: 0; }
+.settings-intro { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.settings-form label { min-width: 0; }
+.settings-form label small { color: #9ca69f; font-weight: 400; }
+.settings-form select { width: 100%; height: 39px; padding: 0 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
+.settings-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
+.settings-actions .button { min-width: 140px; height: 39px; }
 .document-list { margin-top: 8px; }
 .document-row { display: flex; align-items: center; gap: 11px; padding: 12px 0; border-top: 1px solid var(--line); }
 .document-icon { width: 34px; min-width: 34px; height: 34px; display: grid; place-items: center; border-radius: 7px; background: #eff4ef; color: #547a5c; font-size: 8px; font-weight: 700; }
@@ -399,6 +406,9 @@ input::placeholder { color: #aeb7b0; }
   .calendar-day { min-height: 52px; padding: 5px 3px; font-size: 9px; }
   .calendar-block-form { grid-template-columns: 1fr 1fr; }
   .document-upload-form { grid-template-columns: minmax(0, 1fr); }
+  .settings-form { grid-template-columns: minmax(0, 1fr); }
+  .settings-actions { flex-direction: column-reverse; }
+  .settings-actions .button { width: 100%; }
   .document-row { gap: 7px; }
   .document-row .text-button { padding: 4px; font-size: 8px; white-space: nowrap; }
   .property-grid { grid-template-columns: 1fr; gap: 11px; }

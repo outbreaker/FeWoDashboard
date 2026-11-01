@@ -1,0 +1,213 @@
+<?php
+declare(strict_types=1);
+
+$directory = sys_get_temp_dir() . '/fewo-oauth-' . bin2hex(random_bytes(8));
+mkdir($directory, 0700);
+$server = null;
+$db = null;
+$checks = 0;
+try {
+    $db = new PDO('sqlite:' . $directory . '/database.sqlite', null, null, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]);
+    $db->exec('PRAGMA foreign_keys = ON');
+    foreach (glob(__DIR__ . '/../database/migrations/*.sqlite.sql') as $migration) {
+        if (basename($migration) === '010_google_login_emails.sqlite.sql') {
+            $db->exec("INSERT INTO users (id, email, password_hash, name) VALUES (1, 'migration@example.test', '', 'Migration')");
+            $db->exec("INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (1, 'google', 'existing-subject')");
+        }
+        $db->exec((string)file_get_contents($migration));
+    }
+    $equal = static function (string $label, mixed $actual, mixed $expected) use (&$checks): void {
+        if ($actual !== $expected) {
+            throw new RuntimeException($label . ': expected ' . json_encode($expected) . ', got ' . json_encode($actual));
+        }
+        $checks++;
+    };
+    $equal('Migration preserves subject links', $db->query('SELECT subject FROM oauth_accounts')->fetchColumn(), 'existing-subject');
+    $db->exec('DELETE FROM users');
+    $equal('Migration preserves cascading deletion', (int)$db->query('SELECT COUNT(*) FROM oauth_accounts')->fetchColumn(), 0);
+
+    $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
+    if ($socket === false) {
+        throw new RuntimeException($error);
+    }
+    $address = stream_socket_get_name($socket, false);
+    fclose($socket);
+    $base = 'http://' . $address . '/pr-17';
+    $server = proc_open(
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
+        [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
+        $pipes,
+        null,
+        array_merge(getenv(), [
+            'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
+            'APP_URL' => $base, 'APP_ENV' => 'local', 'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
+            'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
+            'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
+        ])
+    );
+    if (!is_resource($server)) {
+        throw new RuntimeException('Could not start OAuth API server');
+    }
+    fclose($pipes[0]);
+    $ready = false;
+    for ($attempt = 0; $attempt < 100; $attempt++) {
+        $connection = @stream_socket_client('tcp://' . $address, $errno, $error, 0.1);
+        if ($connection !== false) {
+            fclose($connection);
+            $ready = true;
+            break;
+        }
+        usleep(20000);
+    }
+    if (!$ready) {
+        throw new RuntimeException('OAuth API server did not become ready');
+    }
+    $cookies = [];
+    $csrf = '';
+    $request = static function (string $path, string $method = 'GET', ?array $body = null, bool $sendCsrf = true) use ($base, &$cookies, &$csrf): array {
+        $headers = ['Content-Type: application/json'];
+        if ($cookies) {
+            $pairs = [];
+            foreach ($cookies as $name => $value) {
+                $pairs[] = $name . '=' . $value;
+            }
+            $headers[] = 'Cookie: ' . implode('; ', $pairs);
+        }
+        if ($sendCsrf) {
+            $headers[] = 'X-CSRF-Token: ' . $csrf;
+        }
+        $context = stream_context_create(['http' => [
+            'method' => $method, 'header' => implode("\r\n", $headers),
+            'content' => $body === null ? '' : json_encode($body, JSON_THROW_ON_ERROR),
+            'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 5,
+        ]]);
+        $response = file_get_contents($base . '/api' . $path, false, $context);
+        if ($response === false) {
+            throw new RuntimeException('API request failed: ' . $path);
+        }
+        $status = 0;
+        $location = '';
+        foreach ($http_response_header as $header) {
+            if (preg_match('#^HTTP/\S+ (\d+)#', $header, $matches)) $status = (int)$matches[1];
+            if (preg_match('/^Set-Cookie: ([^=]+)=([^;]*)/i', $header, $matches)) $cookies[$matches[1]] = $matches[2];
+            if (stripos($header, 'Location: ') === 0) $location = substr($header, 10);
+        }
+        $data = $response === '' ? [] : json_decode($response, true, 512, JSON_THROW_ON_ERROR);
+        if (isset($data['csrf'])) $csrf = $data['csrf'];
+        return ['status' => $status, 'location' => $location, 'data' => $data];
+    };
+    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google') use ($request, $equal, $base): array {
+        $start = $request('/oauth/' . $provider . '/start');
+        $equal('OAuth starts with redirect', $start['status'], 302);
+        parse_str(parse_url($start['location'], PHP_URL_QUERY), $parameters);
+        $equal('PR callback URL', $parameters['redirect_uri'], $base . '/api/oauth/' . $provider . '/callback');
+        $equal('PKCE enabled', $parameters['code_challenge_method'], 'S256');
+        $code ??= base64_encode(json_encode($profile, JSON_THROW_ON_ERROR));
+        return $request('/oauth/' . $provider . '/callback?' . http_build_query(['state' => $parameters['state'], 'code' => $code]));
+    };
+    $profile = static fn(string $email, string $subject): array => ['email' => $email, 'sub' => $subject, 'email_verified' => true, 'name' => 'Google Name'];
+    $equal('Session endpoint ready', $request('/session')['status'], 200);
+    $equal('Missing OAuth state rejected', $request('/oauth/google/callback?state=wrong&code=wrong')['location'], $base . '/?oauth=failed&reason=session_invalid');
+    $equal('Google cannot bootstrap admin', $oauth($profile('admin@example.test', 'admin'))['location'], $base . '/?oauth=failed&reason=admin_setup_required');
+    $equal('Bootstrap failure creates no account', (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn(), 0);
+    $password = 'DashboardPassword123!';
+    $registration = ['name' => 'Admin', 'email' => 'admin@example.test', 'password' => $password, 'registration_code' => 'test-admin-code'];
+    $equal('Password registration requires bootstrap code', $request('/register', 'POST', array_replace($registration, ['registration_code' => 'wrong']))['status'], 403);
+    $admin = $request('/register', 'POST', $registration);
+    $equal('Password admin registration preserved', $admin['status'], 201);
+    $adminId = $admin['data']['user']['id'];
+    $request('/session');
+    $alias = ['google_login_email' => 'Extra@Googlemail.com', 'password' => $password];
+    $equal('Alias update requires CSRF', $request('/account/google-email', 'PUT', $alias, false)['status'], 403);
+    $equal('Alias update requires password', $request('/account/google-email', 'PUT', array_replace($alias, ['password' => 'wrong']))['status'], 403);
+    $equal('Invalid email rejected', $request('/account/google-email', 'PUT', array_replace($alias, ['google_login_email' => 'invalid']))['status'], 422);
+    $equal('Alias saved and normalized', $request('/account/google-email', 'PUT', $alias)['data']['google_login_email'], 'extra@googlemail.com');
+    $equal('Own alias returned', $request('/account/google-email')['data']['google_login_email'], 'extra@googlemail.com');
+    $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password])['status'], 409);
+    $request('/logout', 'POST', []);
+    $cookies = [];
+    $request('/session');
+    $equal('Additional address login succeeds', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
+    $equal('Additional address logs into original account', $request('/session')['data']['user']['id'], $adminId);
+    $equal('Primary address also logs in', $oauth($profile('admin@example.test', 'primary'))['location'], $base . '/');
+    $equal('Both Google identities linked', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 2);
+    $equal('Repeat login succeeds without duplicate link', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
+    $equal('Both addresses retain original account', $request('/session')['data']['user']['id'], $adminId);
+    $request('/session');
+    $equal('Unchanged alias save succeeds', $request('/account/google-email', 'PUT', $alias)['status'], 200);
+    $equal('Unchanged alias preserves links', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 2);
+    $equal('Microsoft primary login remains supported', $oauth($profile('admin@example.test', 'microsoft-admin'), null, 'microsoft')['location'], $base . '/');
+    $request('/session');
+    $equal('Alias replacement succeeds', $request('/account/google-email', 'PUT', ['google_login_email' => 'replacement@example.test', 'password' => $password])['status'], 200);
+    $equal('Replacing alias revokes Google links', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 0);
+    $equal('Replacing alias preserves Microsoft link', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'microsoft'")->fetchColumn(), 1);
+    $equal('Replacement address login succeeds', $oauth($profile('replacement@example.test', 'replacement'))['location'], $base . '/');
+    $equal('Replacement logs into original account', $request('/session')['data']['user']['id'], $adminId);
+    $equal('Restore original alias', $request('/account/google-email', 'PUT', $alias)['status'], 200);
+    $equal('Primary address cannot be set as alias', $request('/account/google-email', 'PUT', ['google_login_email' => 'admin@example.test', 'password' => $password])['status'], 422);
+    $equal('Alias removal succeeds', $request('/account/google-email', 'PUT', ['google_login_email' => '', 'password' => $password])['status'], 200);
+    $equal('Old Google identities revoked', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 0);
+    $equal('Removed alias no longer logs into original account', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
+    $pending = $request('/session')['data']['user'];
+    $equal('Removed address gets new account', $pending['id'] !== $adminId, true);
+    $equal('New Google account is pending', $pending['account_status'], 'pending');
+    $equal('New Google account has normal role', $pending['role'], 'user');
+    $equal('New Google account cannot create properties', $pending['can_create_properties'], false);
+    $equal('Pending account cannot access dashboard', $request('/dashboard')['status'], 403);
+    $equal('Pending account cannot edit alias', $request('/account/google-email', 'PUT', $alias)['status'], 403);
+    $equal('New Google account has no property grants', (int)$db->query('SELECT COUNT(*) FROM property_access')->fetchColumn(), 0);
+    $hash = $db->query('SELECT password_hash FROM users WHERE id = ' . (int)$pending['id'])->fetchColumn();
+    $equal('Google password is not empty', password_verify('', $hash), false);
+    $equal('Google password is not the other account password', password_verify($password, $hash), false);
+    $token = str_repeat('a', 43);
+    $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')->execute([$pending['id'], hash('sha256', $token), date('Y-m-d H:i:s', time() + 3600)]);
+    $equal('Google account can set a password via reset', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password])['status'], 200);
+    $equal('Google account password login remains pending', $request('/login', 'POST', ['email' => 'extra@googlemail.com', 'password' => $password])['data']['user']['account_status'], 'pending');
+    $request('/session');
+    $equal('Unverified email rejected', $oauth(array_replace($profile('unverified@example.test', 'unverified'), ['email_verified' => false]))['location'], $base . '/?oauth=failed&reason=profile_invalid');
+    $equal('Missing email verification rejected', $oauth(['email' => 'missing@example.test', 'sub' => 'missing'])['location'], $base . '/?oauth=failed&reason=profile_invalid');
+    $equal('Token error explained', $oauth([], 'token-failed')['location'], $base . '/?oauth=failed&reason=token_failed');
+    $equal('Microsoft still requires an existing account', $oauth($profile('microsoft-new@example.test', 'microsoft-new'), null, 'microsoft')['location'], $base . '/?oauth=failed&reason=account_missing');
+    $db->exec("UPDATE users SET account_status = 'disabled' WHERE id = " . (int)$pending['id']);
+    $equal('Disabled account rejected', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/?oauth=failed&reason=account_disabled');
+    $equal('Primary admin still logs in after alias removal', $oauth($profile('admin@example.test', 'primary'))['location'], $base . '/');
+    $request('/session');
+    $equal('Other primary address cannot be reserved', $request('/account/google-email', 'PUT', ['google_login_email' => 'extra@googlemail.com', 'password' => $password])['status'], 409);
+    $equal('Primary email unchanged', $request('/account/google-email')['data']['email'], 'admin@example.test');
+    $request('/logout', 'POST', []);
+    $cookies = [];
+    $request('/session');
+    $equal('Anonymous alias lookup rejected', $request('/account/google-email')['status'], 401);
+    $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password]);
+    $equal('Normal registration still pending', $regular['data']['user']['account_status'], 'pending');
+    $regularId = $regular['data']['user']['id'];
+    $db->exec("UPDATE users SET account_status = 'active' WHERE id = " . (int)$regularId);
+    $request('/session');
+    $equal('Non-admin can save own alias', $request('/account/google-email', 'PUT', ['google_login_email' => 'regular-google@example.test', 'password' => $password])['status'], 200);
+    $equal('Non-admin cannot access Gemini settings', $request('/settings')['status'], 403);
+    $equal('Non-admin alias does not change primary', $request('/account/google-email')['data']['email'], 'regular@example.test');
+    $request('/logout', 'POST', []);
+    $request('/session');
+    $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
+    $request('/session');
+    $equal('Another account alias cannot be reserved', $request('/account/google-email', 'PUT', ['google_login_email' => 'regular-google@example.test', 'password' => $password])['status'], 409);
+    $equal('Primary password still works', $request('/login', 'POST', ['email' => 'regular@example.test', 'password' => $password])['status'], 200);
+    echo "$checks OAuth API regression checks passed.\n";
+} catch (Throwable $error) {
+    if (is_file($directory . '/server.log')) {
+        fwrite(STDERR, (string)file_get_contents($directory . '/server.log'));
+    }
+    throw $error;
+} finally {
+    if (is_resource($server)) {
+        proc_terminate($server);
+        proc_close($server);
+    }
+    $db = null;
+    foreach (glob($directory . '/*') as $file) {
+        unlink($file);
+    }
+    rmdir($directory);
+}

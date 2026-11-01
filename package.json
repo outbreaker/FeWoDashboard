@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "php tests/run.php && php tests/finance_api.php",
+    "test": "php tests/run.php && php tests/finance_api.php && php tests/oauth_api.php",
     "test:exports": "node tests/tax_exports.mjs"
   },
   "dependencies": {

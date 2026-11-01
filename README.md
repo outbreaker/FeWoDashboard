@@ -32,6 +32,8 @@ Der Workflow unterstützt `DB_HOST`/`DB_DATABASE` (alternativ `DB_SERVER`/`DB_NA
 
 Pull Requests aus diesem Repository werden nach erfolgreicher Validierung als Artefakt gebaut und in das GitHub-Environment `DEV` deployed. Der Build-Job erhält keine Deployment-Secrets; der Deploy-Job führt die SQL-Migrationen aus dem PR-Artefakt erst nach der Environment-Freigabe mit einem Inline-PDO-Migrationsschritt aus. **Im GitHub-Environment `DEV` müssen verpflichtende Reviewer eingerichtet werden**, bevor dieses Deployment aktiviert wird: Das ausgelieferte PHP der PR läuft auf dem DEV-Webspace und erhält Zugriff auf die gemeinsame DEV-Datenbank. Dafür müssen dort dieselben Datenbank-/FTPS-Secrets wie für PROD sowie `DEV_BASE_URL` (Basis-URL der DEV-Webseite ohne abschließenden Schrägstrich) und `ADMIN_REGISTRATION_CODE` hinterlegt sein. Wenn der FTP-Account auf das Website-Document-Root beschränkt ist, kann `FTP_TARGET_DIR=/` gesetzt werden; jede Vorschau landet dann unter `/pr-<PR-Nummer>/`. Alle DEV-Vorschauen verwenden dieselbe DEV-Datenbank. Die PR-Konfiguration liegt in ihrem Vorschauordner und wird durch dessen `.htaccess` geschützt. Der Workflow deployt keine Fork-PRs.
 
+MySQL-DDL wird nicht transaktional ausgeführt. Die Google-Anmeldemigration prüft daher vorhandene Indizes vor dem Anlegen/Löschen, damit ein bereits geändertes DEV-Schema oder eine teilweise ausgeführte Migration erneut verarbeitet werden kann. CI prüft diese Zustände und Wiederholungen gegen einen isolierten MySQL-8-Service.
+
 Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich dessen `pr-<PR-Nummer>`-Ordner einschließlich der PR-Konfiguration per FTPS aus dem DEV-Webspace. Der Cleanup verwendet die FTPS-Secrets und Freigaben des Environments `DEV`, führt keinen PR-Code aus und ist mit DEV-Deployments serialisiert. Bereits geschlossene PRs werden nicht erneut hochgeladen; ohne Merge geschlossene PRs behalten ihre Vorschau. Die gemeinsame DEV-Datenbank und andere Vorschauordner bleiben unverändert.
 
 ## Enthaltene Funktionen
@@ -80,11 +82,26 @@ Fehlende Buchungen/Eigennutzungen sind nicht automatisch nachweislich Leerstand.
 
 Die vereinfachte AfA verwendet Kaufpreis, Gebäudeanteil, Inventarpreis und AfA-Satz aus den Objektdaten. Im Kaufjahr beginnt sie im Kaufmonat; die Jahres-AfA wird centgenau auf die aktiven Monate verteilt. Diese Übersicht ersetzt keine Steuerberatung: insbesondere Inventar-AfA, Kaufnebenkosten, Eigennutzung und individuelle Abziehbarkeit fachlich prüfen lassen.
 
+### Google-Anmeldung und zusätzliche Adresse
+
+Für PROD muss beim Google-OAuth-Webclient unter **Autorisierte Weiterleitungs-URIs** exakt `https://dashboard.salz-und-kiefer.de/api/oauth/google/callback` eingetragen sein. Die JavaScript-Quelle `https://dashboard.salz-und-kiefer.de` allein genügt nicht. DEV-Vorschauen benötigen ihre eigene vollständige Callback-URL mit `/pr-<PR-Nummer>/api/oauth/google/callback`.
+
+Unter **Einstellungen → Google-Anmeldung** können aktive Benutzer eine zusätzliche Google-E-Mail-Adresse hinterlegen, ändern oder durch Leeren des Feldes entfernen. Das aktuelle Dashboard-Passwort muss bestätigt werden. Die Hauptadresse für Passwort-Anmeldung, Passwort-Reset, Daten und Rechte bleibt unverändert. Eine Adresse darf keinem anderen Konto als Haupt- oder Google-Anmeldeadresse zugeordnet sein. `gmail.com` und `googlemail.com` werden nicht automatisch gleichgesetzt; trage die tatsächlich von Google übermittelte Adresse ein.
+
+Beim Ändern oder Entfernen der zusätzlichen Adresse werden bisherige Google-Verknüpfungen dieses Kontos aufgehoben. Die nächste Anmeldung verknüpft das Konto erneut anhand der Hauptadresse oder der aktuellen zusätzlichen Adresse. Beide Google-Konten können anschließend parallel verwendet werden; Microsoft-Verknüpfungen bleiben unverändert.
+
+Google-Anmeldungen mit bestätigter E-Mail-Adresse werden einem vorhandenen Konto zugeordnet. Existiert noch keines, wird ein normales Benutzerkonto mit Status `pending`, ohne Objekt-Erstellrecht und ohne Objekt-Zugriff angelegt. Die Anwendung zeigt wie bei der Passwort-Registrierung die Freigabe-Warteseite. Erst ein Administrator darf das Konto aktivieren und Rechte vergeben. Die Admin-Ersteinrichtung muss weiterhin über **Konto erstellen** mit `ADMIN_REGISTRATION_CODE` erfolgen; Google-Registrierungen können sie nicht umgehen. Deaktivierte Konten bleiben gesperrt.
+
+Neue Google-Konten erhalten ein zufälliges, nicht ausgegebenes Passwort. Für eine spätere Passwort-Anmeldung oder Änderungen der zusätzlichen Google-Adresse kann über **Passwort vergessen?** ein eigenes Passwort gesetzt werden; dafür muss der PHP-Mailversand funktionieren. Fehler beim OAuth-Callback werden mit einem nicht sensitiven Grund im PHP-Fehlerprotokoll und einer passenden Meldung auf dem Anmeldebildschirm angezeigt.
+
+Migration `010_google_login_emails` ergänzt die zusätzlichen Adressen und erlaubt mehrere Google-Identitäten pro Konto. Die bestehenden Migrationen im Deployment wenden sie automatisch an.
+
 ## Prüfungen
 
 Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplante Kreditraten (Zins und Tilgung, einschließlich Sondertilgungen) und aktive regelmäßige Ausgaben. Tages- und Wochenansichten verwenden die jeweiligen Fälligkeitstermine; bei Monatsende wird der Tag auf den letzten gültigen Monatstag begrenzt. „Gewinn gesamt“ ist der kumulierte Liquiditätsüberschuss bis heute einschließlich dieser Kosten, kein steuerlicher Gewinn. Die Monatssumme umfasst den gesamten gewählten Monat. Die Planwerte erzeugen keine bezahlten Transaktionen; dieselben Kosten sollten deshalb nicht zusätzlich manuell als Ausgabe gebucht werden.
 
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
-- `npm test` – PHP-Validierungstests und Finanz-API-Regressionstests mit isolierter SQLite-Datenbank
+- `npm test` – PHP-Validierungstests sowie Finanz- und OAuth-API-Regressionstests mit isolierten SQLite-Datenbanken; OAuth-Tests verwenden simulierte Anbieterantworten ohne externe Anmeldungen
+- `MYSQL_TEST_DSN='mysql:host=127.0.0.1;port=3306;charset=utf8mb4' MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD=... php tests/mysql_migrations.php` – MySQL-Migrationschecks; benötigt einen Testserver und Rechte zum Erstellen/Löschen einer zufällig benannten, isolierten Testdatenbank
 - `npm run test:exports` – nach `npm ci`: XLSX-/PDF-Regressionstests für vollständige Einzelposten, Monats-/Jahressummen und mehrseitige PDFs
 - `find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l` – PHP-Syntaxprüfung

@@ -4,6 +4,7 @@ import AnalyticsChart from './AnalyticsChart';
 import FeatureViews from './FeatureViews';
 import AdminPanel from './AdminPanel';
 import SettingsPanel from './SettingsPanel';
+import AccountSettings from './AccountSettings';
 import { downloadWorkbook } from './xlsx';
 import RecurringExpenses from './RecurringExpenses';
 import TravelPanel from './TravelPanel';
@@ -39,7 +40,22 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
   const [register, setRegister] = useState(false);
   const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>(resetToken ? 'reset' : 'login');
   const [error, setError] = useState('');
-  const [message, setMessage] = useState(() => new URLSearchParams(window.location.search).get('oauth') === 'failed' ? 'Die Anmeldung über den Anbieter ist fehlgeschlagen.' : '');
+  const [message, setMessage] = useState('');
+  const [oauthError] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('oauth') !== 'failed') return '';
+    const messages: Record<string, string> = {
+      session_invalid: 'Die Anmeldesitzung ist ungültig oder abgelaufen. Bitte starte die Anmeldung erneut.',
+      token_failed: 'Der Anbieter konnte die Anmeldung nicht bestätigen. Bitte erneut versuchen oder den Betreiber kontaktieren.',
+      profile_invalid: 'Der Anbieter hat keine gültige, bestätigte E-Mail-Adresse übermittelt.',
+      account_disabled: 'Dieses Konto wurde durch den Administrator deaktiviert.',
+      account_missing: 'Bitte erstelle zuerst ein Dashboard-Konto mit derselben E-Mail-Adresse.',
+      account_conflict: 'Die Anmeldeadresse ist nicht eindeutig zugeordnet. Bitte den Betreiber kontaktieren.',
+      admin_setup_required: 'Bitte richte zuerst über „Konto erstellen“ das Administratorkonto mit dem Registrierungscode ein.',
+      server_error: 'Die Anmeldung konnte auf dem Server nicht verarbeitet werden. Bitte den Betreiber kontaktieren.',
+    };
+    return messages[query.get('reason') ?? ''] ?? 'Die Anmeldung über den Anbieter ist fehlgeschlagen.';
+  });
   const [busy, setBusy] = useState(false);
   const [oauthProviders, setOauthProviders] = useState<Array<{ id: string; name: string }>>([]);
   const [authConfig, setAuthConfig] = useState<{ admin_setup_required: boolean; admin_registration_available: boolean } | null>(null);
@@ -104,9 +120,11 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           {mode !== 'reset' && <label>E-Mail-Adresse<input type="email" name="email" autoComplete="email" required /></label>}
           {mode !== 'forgot' && <label>{mode === 'reset' ? 'Neues Passwort' : 'Passwort'}<input type="password" name="password" autoComplete={isRegister || mode === 'reset' ? 'new-password' : 'current-password'} minLength={isRegister || mode === 'reset' ? 12 : 1} required />{(isRegister || mode === 'reset') && <small>Mindestens 12 Zeichen</small>}</label>}
           {error && <p className="form-error" role="alert">{error}</p>}
+          {oauthError && <p className="form-error" role="alert">{oauthError}</p>}
           {message && <p className="success-message" role="status">{message}</p>}
           <button className="button button-dark full-width" type="submit" disabled={busy}>{busy ? 'Einen Moment …' : isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort speichern' : mode === 'forgot' ? 'Link anfordern' : 'Anmelden'} <Icon name="arrow" /></button>
           {mode === 'login' && !register && oauthProviders.length > 0 && <div className="oauth-options"><span>ODER SICHER ANMELDEN MIT</span>{oauthProviders.map((provider) => <a className="button button-light" key={provider.id} href={apiUrl(`/oauth/${provider.id}/start`)}>{provider.name}</a>)}</div>}
+          {mode === 'login' && !register && oauthProviders.some((provider) => provider.id === 'google') && <p className="muted">Noch kein Konto? Die Google-Anmeldung erstellt ein Konto, das anschließend vom Administrator freigegeben werden muss.</p>}
           {mode === 'login' && !register && <p className="auth-switch"><button type="button" onClick={() => { setMode('forgot'); setMessage(''); setError(''); }}>Passwort vergessen?</button></p>}
           {mode !== 'reset' && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}
           {(mode === 'forgot' || mode === 'reset') && <p className="auth-switch"><button type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>{mode === 'reset' ? 'Zur Anmeldung' : 'Zurück zur Anmeldung'}</button></p>}
@@ -252,7 +270,7 @@ function App() {
           <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
           <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuern &amp; EÜR</button>
           {user.role === 'admin' && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}><Icon name="users" /> Nutzerverwaltung</button>}
-          {user.role === 'admin' && <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}><Icon name="settings" /> Einstellungen</button>}
+          <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}><Icon name="settings" /> Einstellungen</button>
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-icon">?</span><strong>Alles im grünen Bereich?</strong><p>Deine Zahlen helfen dir, den Überblick zu behalten.</p></div>
@@ -269,7 +287,7 @@ function App() {
         <div className="page-content">
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           <section className="page-heading">
-            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'ADMINISTRATION' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Globale Einstellungen der Anwendung.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
+            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
             {view !== 'settings' && <div className="heading-actions">
               <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
               {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
@@ -305,6 +323,7 @@ function App() {
 
           {view === 'properties' && <TravelPanel properties={properties} selectedProperty={selectedProperty} year={Number(selectedYear)} onError={reportError} onRefresh={() => { void loadData(); }} />}
           {view === 'admin' && user.role === 'admin' && <AdminPanel onError={reportError} />}
+          {view === 'settings' && <AccountSettings onError={reportError} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
           {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
