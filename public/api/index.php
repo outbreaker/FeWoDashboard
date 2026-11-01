@@ -6,6 +6,7 @@ require __DIR__ . '/invoice_ocr.php';
 require __DIR__ . '/finance_helpers.php';
 require __DIR__ . '/tax_report.php';
 require __DIR__ . '/travel_helpers.php';
+require __DIR__ . '/oauth_helpers.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -158,14 +159,15 @@ try {
         $oauthState = $_SESSION['oauth_state'][$provider] ?? null;
         unset($_SESSION['oauth_state'][$provider]);
         $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
-        $failure = static function () use ($appUrl): never {
-            header('Location: ' . ($appUrl !== '' ? $appUrl . '/?oauth=failed' : '/?oauth=failed'), true, 302);
+        $failure = static function (string $reason) use ($appUrl, $provider): never {
+            error_log('OAuth ' . $provider . ' failed: ' . $reason);
+            header('Location: ' . $appUrl . '/?oauth=failed&reason=' . rawurlencode($reason), true, 302);
             exit;
         };
         if (!is_array($oauthState) || !isset($_GET['state'], $_GET['code'])
             || !is_string($_GET['state']) || !hash_equals((string)$oauthState['state'], $_GET['state'])
             || time() - (int)$oauthState['created_at'] > 600 || $appUrl === '') {
-            $failure();
+            $failure('session_invalid');
         }
         $clientId = getenv(strtoupper($provider) . '_CLIENT_ID') ?: '';
         $clientSecret = getenv(strtoupper($provider) . '_CLIENT_SECRET') ?: '';
@@ -196,7 +198,7 @@ try {
         $tokenResponse = @file_get_contents($tokenUrl, false, $tokenContext);
         $token = is_string($tokenResponse) ? json_decode($tokenResponse, true) : null;
         if (!is_array($token) || !isset($token['access_token'])) {
-            $failure();
+            $failure('token_failed');
         }
         $profileContext = stream_context_create([
             'http' => [
@@ -212,26 +214,34 @@ try {
         if (!is_array($profile) || !isset($profile['sub'], $profile['email'])
             || (isset($profile['email_verified']) && !$profile['email_verified'])
             || !filter_var($profile['email'], FILTER_VALIDATE_EMAIL)) {
-            $failure();
+            $failure('profile_invalid');
         }
-        $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
-        $lookup->execute([$provider, (string)$profile['sub']]);
-        $oauthUser = $lookup->fetch();
-        if (!$oauthUser) {
-            $emailLookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE email = ?');
-            $emailLookup->execute([strtolower((string)$profile['email'])]);
-            $oauthUser = $emailLookup->fetch();
-            if ($oauthUser && ($profile['email_verified'] ?? false) !== true) {
-                $failure();
+        if ($provider === 'google') {
+            try {
+                $oauthUser = google_login_user($db, $profile);
+            } catch (DomainException $error) {
+                $failure($error->getMessage());
             }
+        } else {
+            $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
+            $lookup->execute([$provider, (string)$profile['sub']]);
+            $oauthUser = $lookup->fetch();
             if (!$oauthUser) {
-                $failure();
+                $emailLookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE email = ?');
+                $emailLookup->execute([strtolower((string)$profile['email'])]);
+                $oauthUser = $emailLookup->fetch();
+                if ($oauthUser && ($profile['email_verified'] ?? false) !== true) {
+                    $failure('profile_invalid');
+                }
+                if (!$oauthUser) {
+                    $failure('account_missing');
+                }
+                $link = $db->prepare('INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (?, ?, ?)');
+                $link->execute([(int)$oauthUser['id'], $provider, (string)$profile['sub']]);
             }
-            $link = $db->prepare('INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (?, ?, ?)');
-            $link->execute([(int)$oauthUser['id'], $provider, (string)$profile['sub']]);
-        }
-        if ($oauthUser['account_status'] === 'disabled') {
-            $failure();
+            if ($oauthUser['account_status'] === 'disabled') {
+                $failure('account_disabled');
+            }
         }
         session_regenerate_id(true);
         $oauthUser['id'] = (int)$oauthUser['id'];
@@ -253,6 +263,10 @@ try {
         $db->beginTransaction();
         try {
             $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            if (login_email_in_use($db, $email)) {
+                $db->rollBack();
+                respond(['error' => 'Für diese E-Mail-Adresse besteht bereits ein Konto.'], 409);
+            }
             $adminCount = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
             if ($adminCount === 0) {
                 $registrationCode = getenv('ADMIN_REGISTRATION_CODE') ?: '';
@@ -399,6 +413,24 @@ try {
     $_SESSION['user'] = $user;
     if ($user['account_status'] === 'pending' && $path !== '/logout') {
         respond(['error' => 'Dein Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
+    }
+
+    if ($path === '/account/google-email' && $method === 'GET') {
+        respond(['email' => $user['email'], 'google_login_email' => google_login_email($db, $userId)]);
+    }
+
+    if ($path === '/account/google-email' && $method === 'PUT') {
+        $input = request_data();
+        if (!isset($input['google_login_email'], $input['password'])
+            || !is_string($input['google_login_email']) || !is_string($input['password'])) {
+            respond(['error' => 'Bitte Google-Adresse und aktuelles Dashboard-Passwort eingeben.'], 422);
+        }
+        try {
+            $email = save_google_login_email($db, $userId, $input['google_login_email'], $input['password']);
+        } catch (DomainException $error) {
+            respond(['error' => $error->getMessage()], $error->getCode());
+        }
+        respond(['email' => $user['email'], 'google_login_email' => $email]);
     }
     $isAdmin = $user['role'] === 'admin';
     if ($isAdmin) {
@@ -1419,5 +1451,8 @@ try {
     respond(['error' => 'Endpunkt nicht gefunden.'], 404);
 } catch (Throwable $error) {
     error_log($error->getMessage());
+    if (isset($failure) && preg_match('#^/oauth/(google|microsoft)/callback$#', $path) === 1) {
+        $failure('server_error');
+    }
     respond(['error' => 'Die Anfrage konnte nicht verarbeitet werden.'], 500);
 }

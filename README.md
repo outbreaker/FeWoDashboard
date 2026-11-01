@@ -80,11 +80,25 @@ Fehlende Buchungen/Eigennutzungen sind nicht automatisch nachweislich Leerstand.
 
 Die vereinfachte AfA verwendet Kaufpreis, Gebäudeanteil, Inventarpreis und AfA-Satz aus den Objektdaten. Im Kaufjahr beginnt sie im Kaufmonat; die Jahres-AfA wird centgenau auf die aktiven Monate verteilt. Diese Übersicht ersetzt keine Steuerberatung: insbesondere Inventar-AfA, Kaufnebenkosten, Eigennutzung und individuelle Abziehbarkeit fachlich prüfen lassen.
 
+### Google-Anmeldung und zusätzliche Adresse
+
+Für PROD muss beim Google-OAuth-Webclient unter **Autorisierte Weiterleitungs-URIs** exakt `https://dashboard.salz-und-kiefer.de/api/oauth/google/callback` eingetragen sein. Die JavaScript-Quelle `https://dashboard.salz-und-kiefer.de` allein genügt nicht. DEV-Vorschauen benötigen ihre eigene vollständige Callback-URL mit `/pr-<PR-Nummer>/api/oauth/google/callback`.
+
+Unter **Einstellungen → Google-Anmeldung** können aktive Benutzer eine zusätzliche Google-E-Mail-Adresse hinterlegen, ändern oder durch Leeren des Feldes entfernen. Das aktuelle Dashboard-Passwort muss bestätigt werden. Die Hauptadresse für Passwort-Anmeldung, Passwort-Reset, Daten und Rechte bleibt unverändert. Eine Adresse darf keinem anderen Konto als Haupt- oder Google-Anmeldeadresse zugeordnet sein. `gmail.com` und `googlemail.com` werden nicht automatisch gleichgesetzt; trage die tatsächlich von Google übermittelte Adresse ein.
+
+Beim Ändern oder Entfernen der zusätzlichen Adresse werden bisherige Google-Verknüpfungen dieses Kontos aufgehoben. Die nächste Anmeldung verknüpft das Konto erneut anhand der Hauptadresse oder der aktuellen zusätzlichen Adresse. Beide Google-Konten können anschließend parallel verwendet werden; Microsoft-Verknüpfungen bleiben unverändert.
+
+Google-Anmeldungen mit bestätigter E-Mail-Adresse werden einem vorhandenen Konto zugeordnet. Existiert noch keines, wird ein normales Benutzerkonto mit Status `pending`, ohne Objekt-Erstellrecht und ohne Objekt-Zugriff angelegt. Die Anwendung zeigt wie bei der Passwort-Registrierung die Freigabe-Warteseite. Erst ein Administrator darf das Konto aktivieren und Rechte vergeben. Die Admin-Ersteinrichtung muss weiterhin über **Konto erstellen** mit `ADMIN_REGISTRATION_CODE` erfolgen; Google-Registrierungen können sie nicht umgehen. Deaktivierte Konten bleiben gesperrt.
+
+Neue Google-Konten erhalten ein zufälliges, nicht ausgegebenes Passwort. Für eine spätere Passwort-Anmeldung oder Änderungen der zusätzlichen Google-Adresse kann über **Passwort vergessen?** ein eigenes Passwort gesetzt werden; dafür muss der PHP-Mailversand funktionieren. Fehler beim OAuth-Callback werden mit einem nicht sensitiven Grund im PHP-Fehlerprotokoll und einer passenden Meldung auf dem Anmeldebildschirm angezeigt.
+
+Migration `010_google_login_emails` ergänzt die zusätzlichen Adressen und erlaubt mehrere Google-Identitäten pro Konto. Die bestehenden Migrationen im Deployment wenden sie automatisch an.
+
 ## Prüfungen
 
 Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplante Kreditraten (Zins und Tilgung, einschließlich Sondertilgungen) und aktive regelmäßige Ausgaben. Tages- und Wochenansichten verwenden die jeweiligen Fälligkeitstermine; bei Monatsende wird der Tag auf den letzten gültigen Monatstag begrenzt. „Gewinn gesamt“ ist der kumulierte Liquiditätsüberschuss bis heute einschließlich dieser Kosten, kein steuerlicher Gewinn. Die Monatssumme umfasst den gesamten gewählten Monat. Die Planwerte erzeugen keine bezahlten Transaktionen; dieselben Kosten sollten deshalb nicht zusätzlich manuell als Ausgabe gebucht werden.
 
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
-- `npm test` – PHP-Validierungstests und Finanz-API-Regressionstests mit isolierter SQLite-Datenbank
+- `npm test` – PHP-Validierungstests sowie Finanz- und OAuth-API-Regressionstests mit isolierten SQLite-Datenbanken; OAuth-Tests verwenden simulierte Anbieterantworten ohne externe Anmeldungen
 - `npm run test:exports` – nach `npm ci`: XLSX-/PDF-Regressionstests für vollständige Einzelposten, Monats-/Jahressummen und mehrseitige PDFs
 - `find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l` – PHP-Syntaxprüfung
