@@ -6,12 +6,13 @@ import AdminPanel from './AdminPanel';
 import SettingsPanel from './SettingsPanel';
 import { downloadWorkbook } from './xlsx';
 import RecurringExpenses from './RecurringExpenses';
+import TravelPanel from './TravelPanel';
 import logo from './logo.svg';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin' | 'settings';
 
-const incomeCategories = ['Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
-const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
+const incomeCategories = ['Mieteinnahmen', 'Reinigungspauschale', 'Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
+const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 
 function Icon({ name }: { name: string }) {
   const paths: Record<string, string> = {
@@ -271,8 +272,8 @@ function App() {
             <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'ADMINISTRATION' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Globale Einstellungen der Anwendung.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
             {view !== 'settings' && <div className="heading-actions">
               <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
-              <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>
-              <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map((year) => <option key={year}>{year}</option>)}</select>
+              {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
+              {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map((year) => <option key={year}>{year}</option>)}</select>}
               {canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
             </div>}
           </section>
@@ -302,9 +303,10 @@ function App() {
 
           {view === 'finances' && <><section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX exportieren ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section><RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} /></>}
 
+          {view === 'properties' && <TravelPanel properties={properties} selectedProperty={selectedProperty} year={Number(selectedYear)} onError={reportError} onRefresh={() => { void loadData(); }} />}
           {view === 'admin' && user.role === 'admin' && <AdminPanel onError={reportError} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
-          {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} />}
+          {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
         </div>

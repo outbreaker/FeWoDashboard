@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/../public/api/bootstrap.php';
 require __DIR__ . '/../public/api/finance_helpers.php';
+require __DIR__ . '/../public/api/travel_helpers.php';
 
 $directory = sys_get_temp_dir() . '/fewo-finance-' . bin2hex(random_bytes(8));
 mkdir($directory, 0700);
@@ -27,6 +28,7 @@ try {
     session_id('finance-regression');
     session_start();
     $_SESSION['user'] = ['id' => 1];
+    $_SESSION['csrf'] = 'fixture-csrf';
     session_write_close();
 
     $socket = stream_socket_server('tcp://127.0.0.1:0', $errno, $error);
@@ -40,7 +42,7 @@ try {
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes,
         null,
-        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'XDEBUG_MODE' => 'off'])
+        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'XDEBUG_MODE' => 'off', 'GOOGLE_MAPS_API_KEY' => ''])
     );
     if (!is_resource($server)) {
         throw new RuntimeException('Could not start API server');
@@ -59,11 +61,19 @@ try {
     if (!$ready) {
         throw new RuntimeException('API server did not become ready');
     }
-    $request = static function (string $path) use ($address): array {
-        $context = stream_context_create(['http' => ['header' => 'Cookie: PHPSESSID=finance-regression', 'timeout' => 5]]);
+    $request = static function (string $path, int $expectedStatus = 200, string $method = 'GET', ?array $body = null, string $session = 'finance-regression') use ($address): array {
+        $context = stream_context_create(['http' => [
+            'header' => "Cookie: PHPSESSID=$session\r\nContent-Type: application/json\r\nX-CSRF-Token: fixture-csrf\r\n",
+            'method' => $method, 'content' => $body === null ? '' : json_encode($body, JSON_THROW_ON_ERROR),
+            'timeout' => 5, 'ignore_errors' => true,
+        ]]);
         $response = file_get_contents('http://' . $address . '/api' . $path, false, $context);
         if ($response === false) {
             throw new RuntimeException('API request failed: ' . $path);
+        }
+        $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : $http_response_header;
+        if (!str_contains($headers[0] ?? '', " $expectedStatus ")) {
+            throw new RuntimeException('Unexpected HTTP status for ' . $path . ': ' . ($headers[0] ?? 'none') . ' ' . $response);
         }
         return json_decode($response, true, 512, JSON_THROW_ON_ERROR);
     };
@@ -101,6 +111,189 @@ try {
     $db->exec("INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (1, 1, '$month-15', 500)");
     $equal('Special payment uses its own date', array_sum(array_column(fixed_expense_rows($db, '1', "$month-15", "$month-15"), 'total')), 500);
     $equal('Month includes special payment once', fixed_costs_by_month($db, '1', $month, $month)[$month]['loans'], 1900);
+
+    $db->exec("INSERT INTO properties (id, user_id, name, purchase_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 'Tax cottage', 100000.63, 80, 2.3, '2026-04-15'), (5, 1, 'Fully depreciated', 100, 100, 100, '2000-01-01')");
+    $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES
+        (1, 4, 'income', 'Rent', 1000.11, '2026-01-01', 'First annual item'),
+        (1, 4, 'expense', 'Strom', 30.01, '2026-01-02', ''),
+        (1, 4, 'expense', 'Zinsen', 70.02, '2026-01-03', ''),
+        (1, 4, 'expense', 'Tilgung', 200.03, '2026-01-04', ''),
+        (1, 4, 'expense', 'Kreditrate', 300.04, '2026-01-05', ''),
+        (1, 4, 'expense', 'Grundsteuer', 40.05, '2026-01-06', ''),
+        (1, 4, 'income', 'Rent', 10.09, '2026-12-31', 'Last annual item'),
+        (1, 4, 'income', 'Rent', 999.99, '2025-12-31', ''),
+        (1, 4, 'income', 'Rent', 888.88, '2027-01-01', '')");
+    $db->exec("INSERT INTO property_tax_payments (user_id, property_id, payment_date, amount, description) VALUES
+        (1, 4, '2026-01-06', 40.05, 'Duplicate'), (1, 4, '2026-02-15', 60.07, 'Tax payment'),
+        (1, 4, '2025-12-31', 50, 'Prior year'), (2, 3, '2026-02-15', 9999, 'Private tax')");
+    $db->exec("INSERT INTO loans (id, user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (4, 1, 4, 'Tax bank', 10000, 12, 0, 120, 1000, '2026-01-31')");
+    $db->exec("INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (1, 4, '2026-02-15', 123.45)");
+    $report = $request('/tax/euer?property_id=4&year=2026');
+    $equal('Tax report has all twelve months', count($report['monthly']), 12);
+    $equal('Tax report property identity', $report['properties'], [['id' => 4, 'name' => 'Tax cottage']]);
+    $equal('Tax income includes full year only', $report['income'], 1010.20);
+    $equal('Tax expenses deduplicate property tax', $report['expenses'], 700.22);
+    $equal('Tax expenses exclude principal and unsplit installments', $report['deductible_expenses'], 200.15);
+    $equal('Tax interest excludes loan forecasts', $report['interest_expenses'], 70.02);
+    $equal('Tax report includes all paid items', count($report['entries']), 8);
+    $equal('Tax report contains December 31 item', $report['entries'][7]['description'], 'Last annual item');
+    $equal('Tax categories combine both tax sources', array_values(array_filter($report['categories'], static fn(array $row): bool => $row['category'] === 'Grundsteuer'))[0]['total'], 100.12);
+    $equal('AfA starts in purchase month', array_slice($report['afa'][0]['months'], 0, 3), [0, 0, 0]);
+    $equal('AfA purchase year is prorated', $report['afa_total'], 1380.01);
+    $equal('AfA monthly allocation reconciles to cents', round(array_sum($report['afa'][0]['months']), 2), $report['afa_total']);
+    $equal('January expense total', $report['monthly'][0]['expenses'], 640.15);
+    $equal('February contains paid tax only', $report['monthly'][1]['expenses'], 60.07);
+    $equal('Loan interest separated', $report['loan_monthly'][0]['interest'], 100);
+    $equal('Loan regular principal separated', $report['loan_monthly'][0]['principal'], 900);
+    $equal('Loan extra payment included in plan once', $report['loan_monthly'][1]['extra_payment'], 123.45);
+    foreach (['income', 'expenses', 'deductible_expenses', 'cash_result', 'taxable_result_after_afa'] as $key) {
+        $equal("Tax monthly $key equals year", round(array_sum(array_column($report['monthly'], $key)), 2), $report[$key]);
+    }
+    foreach ($report['categories'] as $category) {
+        $equal('Category monthly amounts equal annual amount', round(array_sum($category['months']), 2), $category['total']);
+    }
+    $equal('Tax result deducts AfA once', $report['taxable_result_after_afa'], -569.96);
+    $equal('Before purchase no AfA', $request('/tax/euer?property_id=4&year=2025')['afa_total'], 0);
+    $equal('Fully depreciated property has zero current AfA', $request('/tax/euer?property_id=5&year=2026')['afa_total'], 0);
+    $empty = $request('/tax/euer?property_id=4&year=2030');
+    $equal('Empty tax year has zero totals', $empty['income'], 0);
+    $equal('Empty tax year retains twelve months', count($empty['monthly']), 12);
+    $equal('Empty tax year has no paid items', $empty['entries'], []);
+    $equal('No loans after payoff', $empty['loan_entries'], []);
+    $equal('Tax report rejects inaccessible property', isset($request('/tax/euer?property_id=3&year=2026', 403)['error']), true);
+    foreach (['year=abc', 'year=1999', 'year=2101', 'property_id=abc', 'property_id=0', 'property_id=-1'] as $query) {
+        $equal('Tax report rejects invalid filter', isset($request('/tax/euer?' . $query, 422)['error']), true);
+    }
+    $allTax = $request('/tax/euer?year=2026');
+    $equal('Tax report excludes private transactions', in_array('Private', array_column($allTax['entries'], 'property_name'), true), false);
+    $equal('Tax report excludes private loans', in_array('Private', array_column($allTax['loan_entries'], 'property_name'), true), false);
+
+    $insert = $db->prepare("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES (1, 4, 'expense', 'Reinigung', 0.01, '2026-06-01', ?)");
+    for ($index = 0; $index < 601; $index++) {
+        $insert->execute(["Item $index"]);
+    }
+    $complete = $request('/tax/euer?property_id=4&year=2026');
+    $equal('Tax report does not apply transaction UI limit', count($complete['entries']), 609);
+    $equal('Small expense amounts reconcile in cents', $complete['expenses'], 706.23);
+
+    $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date) VALUES
+        (1, 4, 'income', 'Mieteinnahmen', 100.11, '2026-01-20'), (1, 4, 'income', 'Reinigungspauschale', 20.22, '2026-01-20'),
+        (1, 4, 'income', 'Airbnb', 50.33, '2026-02-20'), (1, 4, 'expense', 'Provisionen', 5.55, '2026-02-20'),
+        (1, 4, 'expense', 'Anschaffungen', 400, '2026-02-20'), (1, 4, 'expense', 'Custom category', 10.10, '2026-02-20')");
+    $grouped = $request('/tax/euer?property_id=4&year=2026');
+    $groups = array_column($grouped['groups'], null, 'group');
+    $equal('Rent income dimension', $groups['Mieteinnahmen']['total'], 1110.31);
+    $equal('Cleaning income dimension separate from cleaning costs', $groups['Reinigungspauschalen']['total'], 20.22);
+    $equal('Legacy platform payout is not guessed as rent', $groups['Unaufgeteilte Buchungseinnahmen']['total'], 50.33);
+    $equal('Commission group', $groups['Vertrieb/Provisionen']['total'], 5.55);
+    $equal('Acquisitions require tax review', $groups['Instandhaltung/Anschaffungen']['total'], 400);
+    $equal('Unknown expense category preserved', $groups['Sonstige Ausgaben']['total'], 10.10);
+    $equal('Acquisitions excluded from provisional immediate deduction', $grouped['deductible_expenses'], 221.81);
+    foreach (['income', 'expense'] as $kind) {
+        $matching = array_filter($grouped['groups'], static fn(array $r): bool => $r['kind'] === $kind);
+        $equal('Groups reconcile to paid totals', round(array_sum(array_column($matching, 'total')), 2), $grouped[$kind === 'income' ? 'income' : 'expenses']);
+        foreach ($matching as $row) $equal('Group month/year reconciliation', round(array_sum($row['months']), 2), $row['total']);
+    }
+
+    $db->exec("INSERT INTO properties (id, user_id, name, address) VALUES (6, 1, 'Occupancy fixture', 'Destination fixture')");
+    $db->exec("INSERT INTO bookings (user_id, property_id, booking_number, arrival, departure) VALUES
+        (1, 6, 'boundary-before', '2023-12-31', '2024-01-02'),
+        (1, 6, 'a', '2024-01-30', '2024-02-03'), (1, 6, 'overlap', '2024-02-01', '2024-02-04'),
+        (1, 6, 'leap', '2024-02-28', '2024-03-02'), (1, 6, 'boundary-after', '2024-12-31', '2025-01-02'),
+        (2, 3, 'private', '2024-01-01', '2025-01-01')");
+    $db->exec("INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, usage_type, description) VALUES
+        (1, 6, '2024-02-04', '2024-02-06', 'own_use', 'Private stay'),
+        (1, 6, '2024-02-06', '2024-02-08', 'unavailable', 'Repair'),
+        (1, 6, '2024-02-02', '2024-02-03', 'own_use', 'Conflict'),
+        (1, 6, '2024-03-30', '2024-04-02', 'own_use', 'DST boundary')");
+    $usage = $request('/tax/euer?property_id=6&year=2024')['occupancy'];
+    $equal('Leap year calendar total', $usage['annual']['calendar_days'], 366);
+    $equal('Unique rental days across overlaps and year boundaries', $usage['annual']['rented_days'], 10);
+    $equal('Explicit own use including DST boundary', $usage['annual']['own_use_days'], 5);
+    $equal('Unknown blocks do not become own use', $usage['annual']['unavailable_days'], 2);
+    $equal('Conflicts and overlapping rentals surfaced not silently added', $usage['annual']['conflict_days'], 2);
+    $equal('Vacancy excludes rentals, own use and other blocks', $usage['annual']['vacant_days'], 349);
+    $equal('February rental month boundary and leap day', $usage['monthly'][1]['rented_days'], 5);
+    $equal('February leap days total', $usage['monthly'][1]['calendar_days'], 29);
+    foreach ($usage['annual'] as $field => $value) $equal('Occupancy monthly/year reconciliation', array_sum(array_column($usage['monthly'], $field)), $value);
+    $equal('Per-property occupancy matches aggregate', $usage['properties'][0]['annual'], $usage['annual']);
+    $calendar = $request('/calendar?property_id=6&year=2024&month=2');
+    $equal('Calendar and report use same unique rental days', $calendar['occupied_nights'], 5);
+    $equal('Calendar and report occupancy dimensions agree', $calendar['usage_days'], $usage['monthly'][1]);
+    $equal('All-property report does not include private rental days', $request('/tax/euer?year=2024')['occupancy']['annual']['rented_days'], 10);
+
+    $ownBlock = $request('/calendar/blocks', 201, 'POST', ['property_id' => 6, 'start_date' => '2024-05-01', 'end_date' => '2024-05-03', 'usage_type' => 'own_use']);
+    $equal('Own-use entry contributes to report', $request('/tax/euer?property_id=6&year=2024')['occupancy']['annual']['own_use_days'], 7);
+    $request('/calendar/blocks/' . $ownBlock['id'], 200, 'PUT', ['usage_type' => 'unavailable']);
+    $equal('Reclassifying own use updates report', $request('/tax/euer?property_id=6&year=2024')['occupancy']['annual']['own_use_days'], 5);
+    $request('/calendar/blocks/' . $ownBlock['id'], 200, 'DELETE');
+    $request('/calendar/blocks', 409, 'POST', ['property_id' => 6, 'start_date' => '2024-02-01', 'end_date' => '2024-02-02', 'usage_type' => 'own_use']);
+    $request('/calendar/blocks', 422, 'POST', ['property_id' => 6, 'start_date' => '2024-05-01', 'end_date' => '2024-05-03', 'usage_type' => 'guess']);
+
+    $request('/properties/6/travel-origin', 200, 'PUT', ['origin_address' => 'Origin fixture']);
+    $equal('Personal origin saved per property', $request('/properties/6/travel-origin')['origin_address'], 'Origin fixture');
+    $request('/properties/3/travel-origin', 403, 'PUT', ['origin_address' => 'Unauthorized']);
+    $request('/properties/6/travel-origin', 422, 'PUT', ['origin_address' => '']);
+    $tripInput = ['property_id' => 6, 'trip_date' => '2024-02-29', 'purpose' => 'Property maintenance', 'distance_source' => 'manual', 'outbound_km' => 125.25, 'return_km' => 126.5, 'round_trip' => true, 'distance_note' => 'Odometer fixture'];
+    $trip = $request('/trips', 201, 'POST', $tripInput);
+    $trips = $request('/tax/euer?property_id=6&year=2024')['trips'];
+    $equal('Trip month/year count', $trips['annual']['count'], 1);
+    $equal('Trip kilometers both directions independently', $trips['annual']['km'], 251.75);
+    $equal('Trip date/purpose preserved', $trips['entries'][0]['purpose'], 'Property maintenance');
+    $equal('Trip February grouping', $trips['monthly'][1]['km'], 251.75);
+    $equal('Trip snapshots do not leak home address in reports', isset($trips['entries'][0]['origin_address']), false);
+    $request('/trips', 422, 'POST', [...$tripInput, 'distance_note' => '']);
+    $request('/trips', 422, 'POST', [...$tripInput, 'outbound_km' => -1]);
+    $request('/trips', 422, 'POST', [...$tripInput, 'trip_date' => '2024-02-30']);
+    $request('/trips', 403, 'POST', [...$tripInput, 'property_id' => 3]);
+    $request('/trips', 422, 'POST', [...$tripInput, 'distance_source' => 'route']);
+    $request('/trips/route', 502, 'POST', ['property_id' => 6]);
+    $request('/trips?property_id=3', 403);
+    $request('/trips?year=invalid', 422);
+    $equal('Trips are not paid expense transactions', $request('/tax/euer?property_id=6&year=2024')['expenses'], 0);
+    $request('/properties/6/travel-origin', 200, 'PUT', ['origin_address' => 'Changed fixture']);
+    $equal('Historic trip remains unchanged after address update', $request('/tax/euer?property_id=6&year=2024')['trips']['annual']['km'], 251.75);
+    $equal('Historic origin snapshot preserved internally', $db->query('SELECT origin_address FROM property_trips WHERE id = ' . (int)$trip['id'])->fetchColumn(), 'Origin fixture');
+
+    session_id('finance-viewer'); session_start();
+    $_SESSION['user'] = ['id' => 2]; $_SESSION['csrf'] = 'fixture-csrf';
+    session_write_close();
+    $db->exec("INSERT INTO property_access (user_id, property_id, can_view, can_edit, granted_by) VALUES (2, 6, 1, 0, 1)");
+    $equal('Shared viewers cannot see owner origin', $request('/properties/6/travel-origin', 200, 'GET', null, 'finance-viewer')['origin_address'], '');
+    $equal('Shared viewer trip list excludes origin addresses', isset($request('/trips?property_id=6&year=2024', 200, 'GET', null, 'finance-viewer')['trips'][0]['origin_address']), false);
+    $request('/trips/' . $trip['id'], 403, 'DELETE', null, 'finance-viewer');
+    $request('/properties/6/travel-origin', 403, 'PUT', ['origin_address' => 'Viewer write'], 'finance-viewer');
+    $request('/trips/' . $trip['id'], 200, 'DELETE');
+    $equal('Deleted erroneous trip removed from report', $request('/tax/euer?property_id=6&year=2024')['trips']['annual']['count'], 0);
+    $request('/trips', 422, 'POST', [...$tripInput, 'outbound_km' => 0.001]);
+    session_id('finance-regression'); session_start();
+    $_SESSION['travel_routes'][6] = ['outbound_km' => 200.25, 'return_km' => 202.5, 'origin_address' => 'Changed fixture', 'address' => 'Destination fixture', 'expires' => time() + 600];
+    session_write_close();
+    $routedTrip = $request('/trips', 201, 'POST', [...$tripInput, 'distance_source' => 'route', 'round_trip' => false, 'outbound_km' => 9999, 'return_km' => 9999]);
+    $routed = $request('/tax/euer?property_id=6&year=2024')['trips'];
+    $equal('Route distance uses server result not forged client km', $routed['annual']['km'], 200.25);
+    $equal('One-way trip excludes return km', $routed['entries'][0]['return_km'], 0);
+    $db->exec("UPDATE properties SET address = 'Changed destination' WHERE id = 6");
+    $request('/trips', 422, 'POST', [...$tripInput, 'distance_source' => 'route']);
+    $request('/trips/' . $routedTrip['id'], 200, 'DELETE');
+    $equal('Prior route entries survive destination update until deletion', $request('/trips?property_id=6&year=2024')['trips'], []);
+
+    putenv('GOOGLE_MAPS_API_KEY=test-fixture-not-a-real-key');
+    $payloads = [];
+    $route = calculate_property_route('Origin fixture', 'Destination fixture', static function (array $payload, string $key) use (&$payloads): array {
+        $payloads[] = $payload;
+        return ['routes' => [['distanceMeters' => count($payloads) === 1 ? 125255 : 127504]]];
+    });
+    $equal('Google distance converted meters to kilometers', $route, ['outbound_km' => 125.26, 'return_km' => 127.50]);
+    $equal('Google route reverses origin for independent return', $payloads[1]['origin']['address'], 'Destination fixture');
+    $equal('Google route uses driving not straight-line distance', $payloads[0]['travelMode'], 'DRIVE');
+    try {
+        calculate_property_route('a', 'b', static fn(): array => ['routes' => []]);
+        throw new LogicException('Missing route was not rejected');
+    } catch (RuntimeException $error) {
+        $equal('Google no-route is explicit error', str_contains($error->getMessage(), 'keine gültige'), true);
+    }
+    putenv('GOOGLE_MAPS_API_KEY');
     echo "$checks finance API regression checks passed.\n";
 } finally {
     if (is_resource($server)) {

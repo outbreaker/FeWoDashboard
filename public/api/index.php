@@ -4,6 +4,8 @@ declare(strict_types=1);
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/invoice_ocr.php';
 require __DIR__ . '/finance_helpers.php';
+require __DIR__ . '/tax_report.php';
+require __DIR__ . '/travel_helpers.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -523,6 +525,8 @@ try {
         respond(['ok' => true]);
     }
 
+    require __DIR__ . '/travel_routes.php';
+
     if ($path === '/properties' && $method === 'GET') {
         $statement = $db->query("SELECT p.id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN p.user_id = {$userId} OR " . ($isAdmin ? '1' : '0') . " THEN 1 ELSE COALESCE(pa.can_edit, 0) END AS can_edit FROM properties p LEFT JOIN property_access pa ON pa.property_id = p.id AND pa.user_id = {$userId} WHERE " . ($isAdmin ? '1=1' : "p.user_id = {$userId} OR pa.can_view = 1") . ' ORDER BY p.created_at');
         $properties = $statement->fetchAll();
@@ -843,22 +847,38 @@ try {
         $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? ORDER BY arrival');
         $statement->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
         $bookings = $statement->fetchAll();
-        $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
+        $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description, usage_type FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
         $blocksQuery->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
         $blocks = $blocksQuery->fetchAll();
-        $nights = 0;
-        foreach ($bookings as $booking) {
-            $start = max($first->getTimestamp(), (new DateTimeImmutable((string)$booking['arrival']))->getTimestamp());
-            $end = min($next->getTimestamp(), (new DateTimeImmutable((string)$booking['departure']))->getTimestamp());
-            $nights += max(0, (int)(($end - $start) / 86400));
-        }
+        $occupancy = tax_occupancy($db, (string)$propertyId, (int)$year)['monthly'][$month - 1];
+        $nights = $occupancy['rented_days'];
         respond([
             'bookings' => $bookings,
             'blocks' => $blocks,
             'occupied_nights' => $nights,
             'days_in_month' => (int)$first->format('t'),
             'occupancy_rate' => round($nights / (int)$first->format('t') * 100, 1),
+            'usage_days' => $occupancy,
         ]);
+    }
+
+    if (preg_match('#^/calendar/blocks/(\d+)$#', $path, $blockMatches) && in_array($method, ['PUT', 'DELETE'], true)) {
+        $lookup = $db->prepare('SELECT property_id FROM calendar_blocks WHERE id = ?');
+        $lookup->execute([$blockMatches[1]]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) respond(['error' => 'Sperrung nicht gefunden.'], 404);
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        if ($method === 'DELETE') {
+            $save = $db->prepare('DELETE FROM calendar_blocks WHERE id = ?');
+            $save->execute([$blockMatches[1]]);
+        } else {
+            $input = request_data();
+            $usageType = $input['usage_type'] ?? '';
+            if (!in_array($usageType, ['own_use', 'unavailable'], true)) respond(['error' => 'Ungültige Nutzungsart.'], 422);
+            $save = $db->prepare('UPDATE calendar_blocks SET usage_type = ? WHERE id = ?');
+            $save->execute([$usageType, $blockMatches[1]]);
+        }
+        respond(['ok' => true]);
     }
 
     if ($path === '/calendar/blocks' && $method === 'POST') {
@@ -867,9 +887,10 @@ try {
         $startDate = $input['start_date'] ?? '';
         $endDate = $input['end_date'] ?? '';
         $description = trim((string)($input['description'] ?? ''));
+        $usageType = $input['usage_type'] ?? 'unavailable';
         if (!$propertyId || !valid_date($startDate) || !valid_date($endDate) || $endDate <= $startDate
             || (new DateTimeImmutable($startDate))->diff(new DateTimeImmutable($endDate))->days > 366
-            || mb_strlen($description) > 255) {
+            || mb_strlen($description) > 255 || !in_array($usageType, ['own_use', 'unavailable'], true)) {
             respond(['error' => 'Bitte prüfen Sie Zeitraum und Beschreibung der Sperrung.'], 422);
         }
         $db->beginTransaction();
@@ -889,8 +910,8 @@ try {
                 $db->rollBack();
                 respond(['error' => 'Der Zeitraum überschneidet sich mit einer Buchung oder bestehenden Sperrung.'], 409);
             }
-            $insert = $db->prepare('INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, description) VALUES (?, ?, ?, ?, ?)');
-            $insert->execute([$userId, $propertyId, $startDate, $endDate, $description]);
+            $insert = $db->prepare('INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, description, usage_type) VALUES (?, ?, ?, ?, ?, ?)');
+            $insert->execute([$userId, $propertyId, $startDate, $endDate, $description, $usageType]);
             $id = (int)$db->lastInsertId();
             $db->commit();
         } catch (Throwable $error) {
@@ -1042,73 +1063,19 @@ try {
     }
 
     if ($path === '/tax/euer' && $method === 'GET') {
-        $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT) ?: (int)date('Y');
-        $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
-        if ($year < 2000 || $year > 2100) {
+        $year = filter_var($_GET['year'] ?? date('Y'), FILTER_VALIDATE_INT);
+        $propertyId = isset($_GET['property_id']) ? filter_var($_GET['property_id'], FILTER_VALIDATE_INT) : null;
+        if ($year === false || $year < 2000 || $year > 2100) {
             respond(['error' => 'Ungültiges Steuerjahr.'], 422);
         }
-        $start = sprintf('%04d-01-01', $year);
-        $end = sprintf('%04d-01-01', $year + 1);
+        if ($propertyId !== null && ($propertyId === false || $propertyId < 1)) {
+            respond(['error' => 'Ungültige Ferienwohnung.'], 422);
+        }
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
         $propertyFilter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
-        $statement = $db->query("SELECT t.kind, t.category, SUM(t.amount) AS total FROM transactions t WHERE t.property_id IN ({$propertyFilter}) AND t.transaction_date >= '{$start}' AND t.transaction_date < '{$end}' GROUP BY t.kind, t.category ORDER BY t.kind, t.category");
-        $categories = $statement->fetchAll();
-        $income = 0.0;
-        $expenses = 0.0;
-        $nonDeductibleLoanPrincipal = 0.0;
-        foreach ($categories as $category) {
-            if ($category['kind'] === 'income') {
-                $income += (float)$category['total'];
-            } else {
-                $expenses += (float)$category['total'];
-                if (in_array($category['category'], ['Kreditrate', 'Tilgung'], true)) {
-                    $nonDeductibleLoanPrincipal += (float)$category['total'];
-                }
-            }
-        }
-        $deductibleExpenses = max(0, $expenses - $nonDeductibleLoanPrincipal);
-        $properties = $db->query("SELECT id, name, purchase_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
-        $afa = [];
-        $afaTotal = 0.0;
-        foreach ($properties->fetchAll() as $property) {
-            if (!$property['purchase_date'] || substr((string)$property['purchase_date'], 0, 4) > (string)$year) {
-                continue;
-            }
-            $depreciation = calculate_afa($property, $year);
-            $afaTotal += $depreciation['year_afa'];
-            $afa[] = ['property_id' => (int)$property['id'], 'property_name' => $property['name'], ...$depreciation];
-        }
-        $interest = $db->query("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE property_id IN ({$propertyFilter}) AND kind = 'expense' AND category = 'Zinsen' AND transaction_date >= '{$start}' AND transaction_date < '{$end}'");
-        $taxPayments = $db->query("SELECT property_id, payment_date, amount FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= '{$start}' AND payment_date < '{$end}'");
-        $taxPaymentTotal = 0.0;
-        $duplicateTaxPayment = $db->prepare("SELECT id FROM transactions WHERE property_id = ? AND kind = 'expense' AND category = 'Grundsteuer' AND transaction_date = ? AND amount = ? LIMIT 1");
-        foreach ($taxPayments->fetchAll() as $taxPayment) {
-            $duplicateTaxPayment->execute([(int)$taxPayment['property_id'], $taxPayment['payment_date'], $taxPayment['amount']]);
-            if (!$duplicateTaxPayment->fetchColumn()) {
-                $taxPaymentTotal += (float)$taxPayment['amount'];
-            }
-        }
-        if ($taxPaymentTotal > 0) {
-            $expenses += $taxPaymentTotal;
-            $deductibleExpenses += $taxPaymentTotal;
-            $categories[] = ['kind' => 'expense', 'category' => 'Grundsteuer', 'total' => number_format($taxPaymentTotal, 2, '.', '')];
-        }
-        $taxPaymentsByProperty = $db->query("SELECT property_id, SUM(amount) AS total FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= '{$start}' AND payment_date < '{$end}' GROUP BY property_id");
-        respond([
-            'year' => $year,
-            'categories' => $categories,
-            'income' => round($income, 2),
-            'expenses' => round($expenses, 2),
-            'deductible_expenses' => round($deductibleExpenses, 2),
-            'afa' => $afa,
-            'afa_total' => round($afaTotal, 2),
-            'interest_expenses' => round((float)$interest->fetchColumn(), 2),
-            'property_tax_payments' => $taxPaymentsByProperty->fetchAll(),
-            'taxable_result_before_afa' => round($income - $deductibleExpenses, 2),
-            'taxable_result_after_afa' => round($income - $deductibleExpenses - $afaTotal, 2),
-        ]);
+        respond(build_tax_report($db, $propertyFilter, $year));
     }
 
     if ($path === '/analytics' && $method === 'GET') {

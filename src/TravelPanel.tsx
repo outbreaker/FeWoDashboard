@@ -1,0 +1,102 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { api, Property } from './api';
+import { taxMoney } from './taxReport';
+
+interface Trip {
+  id: number; property_id: number; property_name: string; trip_date: string; purpose: string;
+  outbound_km: number; return_km: number; distance_source: string; distance_note: string;
+}
+
+export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh }: {
+  properties: Property[]; selectedProperty: string; year: number; onError: (message: string) => void; onRefresh: () => void;
+}) {
+  const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  const [origin, setOrigin] = useState('');
+  const [savedOrigin, setSavedOrigin] = useState('');
+  const [trips, setTrips] = useState<Trip[]>([]);
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [source, setSource] = useState<'route' | 'manual'>('route');
+  const [route, setRoute] = useState<{ propertyId: string; address: string; outbound_km: number; return_km: number } | null>(null);
+  const [roundTrip, setRoundTrip] = useState(true);
+  const [page, setPage] = useState(0);
+  const [originReady, setOriginReady] = useState(false);
+  const property = properties.find((item) => String(item.id) === propertyId);
+  useEffect(() => { setPropertyId(selectedProperty === 'all' ? '' : selectedProperty); }, [selectedProperty]);
+  useEffect(() => {
+    let active = true;
+    setOrigin(''); setSavedOrigin(''); setRoute(null); setOriginReady(false); setPage(0); setTrips([]);
+    const query = new URLSearchParams({ year: String(year) });
+    if (propertyId) query.set('property_id', propertyId);
+    api<{ trips: Trip[] }>(`/trips?${query}`).then((result) => { if (active) setTrips(result.trips); }).catch((error: unknown) => { if (active) onError(message(error)); });
+    if (propertyId) {
+      api<{ origin_address: string }>(`/properties/${propertyId}/travel-origin`)
+        .then((result) => { if (active) { setOrigin(result.origin_address); setSavedOrigin(result.origin_address); setOriginReady(true); } })
+        .catch((error: unknown) => { if (active) onError(message(error)); });
+    }
+    return () => { active = false; };
+  }, [onError, propertyId, property?.address, revision, year]);
+  const saveOrigin = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); setBusy(true); setRoute(null);
+    try {
+      await api(`/properties/${propertyId}/travel-origin`, 'PUT', { origin_address: origin });
+      setSavedOrigin(origin.trim());
+    } catch (error) { onError(message(error)); }
+    finally { setBusy(false); }
+  };
+  const calculate = async () => {
+    setBusy(true); setRoute(null);
+    try {
+      const calculated = await api<{ outbound_km: number; return_km: number }>('/trips/route', 'POST', { property_id: Number(propertyId) });
+      setRoute({ ...calculated, propertyId, address: property?.address ?? '' });
+    }
+    catch (error) { onError(message(error)); }
+    finally { setBusy(false); }
+  };
+  const saveTrip = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget); const element = event.currentTarget;
+    setBusy(true);
+    try {
+      await api('/trips', 'POST', {
+        property_id: Number(propertyId), trip_date: form.get('trip_date'), purpose: form.get('purpose'),
+        distance_source: source, round_trip: roundTrip, outbound_km: Number(form.get('outbound_km')),
+        return_km: Number(form.get('return_km')), distance_note: form.get('distance_note') ?? '',
+      });
+      element.reset(); setRevision((value) => value + 1); onRefresh();
+    } catch (error) { onError(message(error)); }
+    finally { setBusy(false); }
+  };
+  const removeTrip = async (trip: Trip) => {
+    setBusy(true);
+    try { await api(`/trips/${trip.id}`, 'DELETE'); setRevision((value) => value + 1); onRefresh(); }
+    catch (error) { onError(message(error)); }
+    finally { setBusy(false); }
+  };
+  const ready = originReady && origin.trim() === savedOrigin && savedOrigin !== '' && property?.address;
+  const validRoute = route && route.propertyId === propertyId && route.address === property?.address ? route : null;
+  return <article className="panel feature-card">
+    <div className="panel-heading"><div><span className="eyebrow">WOHNUNGSEINSTELLUNGEN &amp; FAHRTEN</span><h2>Fahrten zum Objekt · {year}</h2></div></div>
+    <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle Fahrten / Wohnung wählen</option>{properties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+    {property && <p className="feature-note">Ziel: {property.address || 'Bitte Wohnungsadresse unter Ferienwohnungen → Bearbeiten ergänzen.'}</p>}
+    {property?.can_edit && <>
+      <form className="modal-form" onSubmit={saveOrigin}>
+        <label>Meine Startadresse für diese Wohnung<input name="origin_address" required maxLength={255} value={origin} disabled={busy || !originReady} onChange={(event) => { setOrigin(event.target.value); setRoute(null); }} placeholder="Straße, Hausnummer, PLZ, Ort" /></label>
+        <button className="button button-light" disabled={busy || !originReady}>Startadresse speichern</button>
+      </form>
+      <p className="feature-note">Die Startadresse wird je Benutzer und Wohnung gespeichert. Andere Nutzer sehen sie nicht. Mit „Straßenstrecke berechnen“ werden Start- und Zieladresse an Google Maps übermittelt. Der API-Schlüssel bleibt auf dem Server. Google-Maps-Routen sind Vorschläge; abweichende tatsächliche Kilometer bitte manuell belegen.</p>
+      <form key={`${propertyId}-${year}`} className="modal-form" onSubmit={saveTrip}>
+        <div className="form-row"><label>Datum<input name="trip_date" type="date" min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label><label>Zweck<input name="purpose" required maxLength={500} placeholder="z. B. Reparatur, Übergabe, Kontrolle" /></label></div>
+        <label>Strecke<select value={source} disabled={busy} onChange={(event) => setSource(event.target.value as 'route' | 'manual')}><option value="route">Google Maps: Straßenroute berechnen</option><option value="manual">Tatsächliche Kilometer manuell mit Quelle</option></select></label>
+        <label>Fahrtart<select value={roundTrip ? 'return' : 'oneway'} disabled={busy} onChange={(event) => setRoundTrip(event.target.value === 'return')}><option value="return">Hin- und Rückfahrt</option><option value="oneway">Nur Hinfahrt</option></select></label>
+        {source === 'route' ? <><button type="button" className="button button-light" disabled={busy || !ready} onClick={() => void calculate()}>Straßenstrecke berechnen</button>{validRoute && <p className="success-message">Hin: {taxMoney(validRoute.outbound_km)} km · Zurück: {taxMoney(roundTrip ? validRoute.return_km : 0)} km · Gesamt: {taxMoney(validRoute.outbound_km + (roundTrip ? validRoute.return_km : 0))} km</p>}</> : <><div className="form-row"><label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" required /></label>{roundTrip && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" required /></label>}</div><label>Quelle / Begründung<input name="distance_note" required maxLength={500} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label></>}
+        {!ready && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
+        <button className="button button-dark" disabled={busy || !ready || (source === 'route' && !validRoute)}>Fahrt speichern</button>
+      </form>
+    </>}
+    <p className="feature-note">Fahrten dienen als Nachweis, nicht als automatisch gebuchte Ausgabe. Der Steuerberater entscheidet über die Abziehbarkeit. Im Jahresreport stehen alle Fahrten und die Monats-/Jahressummen.</p>
+    <div className="table-scroll"><table><thead><tr><th>Datum</th><th>Wohnung</th><th>Zweck</th><th>Hin (km)</th><th>Zurück (km)</th><th>Gesamt (km)</th><th>Quelle</th><th /></tr></thead><tbody>{trips.slice(page * 50, page * 50 + 50).map((trip) => <tr key={trip.id}><td>{trip.trip_date}</td><td>{trip.property_name}</td><td>{trip.purpose}</td><td>{taxMoney(Number(trip.outbound_km))}</td><td>{taxMoney(Number(trip.return_km))}</td><td>{taxMoney(Number(trip.outbound_km) + Number(trip.return_km))}</td><td>{trip.distance_source === 'route' ? 'Google Maps' : trip.distance_note}</td><td>{properties.some((item) => item.id === Number(trip.property_id) && item.can_edit) && <button disabled={busy} className="text-button" onClick={() => void removeTrip(trip)}>Löschen</button>}</td></tr>)}{trips.length === 0 && <tr><td colSpan={8}>Keine Fahrten in diesem Jahr erfasst.</td></tr>}</tbody></table></div>
+    {trips.length > 50 && <div className="feature-actions"><button disabled={!page} onClick={() => setPage((value) => value - 1)}>Zurück</button><span>Seite {page + 1} / {Math.ceil(trips.length / 50)}</span><button disabled={(page + 1) * 50 >= trips.length} onClick={() => setPage((value) => value + 1)}>Weiter</button></div>}
+  </article>;
+}
+
+function message(error: unknown): string { return error instanceof Error ? error.message : 'Fahrt konnte nicht verarbeitet werden.'; }

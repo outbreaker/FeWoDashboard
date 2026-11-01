@@ -46,7 +46,7 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 - Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX)
 - AfA-, Grundsteuer- und EÜR-Übersicht
 - Flexible Diagramme für Tages-/Wochen-/Monats-/Quartals-/Jahresgruppen, Balken/Linie sowie historische und saisonale Prognosen mit Jahresübersicht für das laufende und bis zu vier Folgejahre
-- CSV- und XLSX-Finanzexport sowie XLSX-/Druck-/PDF-Steuerübersicht
+- CSV- und XLSX-Finanzexport sowie Jahres-Steuerübersicht mit direktem Excel- und PDF-Download
 - Passwort-zurücksetzen per Einmal-Link (Mailzustellung benötigt PHP-Mail-Konfiguration)
 - MySQL-Migrationen und strikte Parameterbindung über PDO
 
@@ -54,7 +54,31 @@ Rechnungserkennung: In der Dokumentenliste liest „Betrag erkennen“ den Rechn
 
 OAuth benötigt die optionalen GitHub-Environment-Secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` und `MICROSOFT_CLIENT_SECRET`; die jeweilige Callback-URL muss beim Anbieter eingetragen werden. Die gewünschte Designreferenz `https://test.outbreaker.org/` war aus dieser Laufumgebung nicht erreichbar (DNS-Auflösung fehlgeschlagen), daher konnte das Design nicht verlässlich an deren konkrete Optik angepasst werden.
 
-Die Prognose ist im Dashboard unter „Überblick“ → „Einnahmen & Ausgaben“ im Auswahlfeld „Prognose“ zu finden. Sie verwendet Durchschnittswerte gespeicherter Monatsdaten; die saisonbereinigte Variante vergleicht denselben Kalendermonat der Historie. Die Jahresübersicht kombiniert im laufenden Jahr bisherige Buchungen mit der Prognose der verbleibenden Monate. Regelmäßige Ausgaben aus „Finanzen“ werden in zukünftigen Prognosemonaten berücksichtigt, aber nicht automatisch als bezahlte Transaktionen gebucht. Steuerübersichten sind eine vereinfachte Auswertung und ersetzen keine Steuerberatung. Der EÜR-CSV-Export enthält Belege/Transaktionen; XLSX-Steuerexport hat getrennte EÜR-, AfA- und Grundsteuer-Blätter. Eine vollständige externe Steuerberater-Schnittstelle oder echte Kalender-/Booking-Provider-Integration ist nicht enthalten.
+Die Prognose ist im Dashboard unter „Überblick“ → „Einnahmen & Ausgaben“ im Auswahlfeld „Prognose“ zu finden. Sie verwendet Durchschnittswerte gespeicherter Monatsdaten; die saisonbereinigte Variante vergleicht denselben Kalendermonat der Historie. Die Jahresübersicht kombiniert im laufenden Jahr bisherige Buchungen mit der Prognose der verbleibenden Monate. Regelmäßige Ausgaben aus „Finanzen“ werden in zukünftigen Prognosemonaten berücksichtigt, aber nicht automatisch als bezahlte Transaktionen gebucht. Eine vollständige externe Steuerberater-Schnittstelle oder echte Kalender-/Booking-Provider-Integration ist nicht enthalten.
+
+### Jahresübersicht für die Steuererklärung
+
+Unter **Steuern & EÜR** oben die Ferienwohnung (oder alle zugänglichen Wohnungen) und im Feld **Steuerjahr** das Jahr zwischen 2000 und 2100 wählen. Der Bericht umfasst unabhängig vom Dashboard-Monatsfilter immer Januar bis Dezember. **Ansicht** wechselt zwischen **Monatsdetails** und **Jahressummen**. Er zeigt Einnahmen und Ausgaben je Kategorie, Steuergruppen, Grundsteuer, Abschreibung, Fahrten (Anzahl und Kilometer) und Belegung. Einnahmen werden nach **Mieteinnahmen**, **Reinigungspauschalen**, unaufgeteilten Buchungseinnahmen und sonstigen Einnahmen ausgewiesen. Ausgaben sind nach **Betriebskosten**, **Finanzierungskosten (Zinsen)**, **Instandhaltung/Anschaffungen**, **Vertrieb/Provisionen**, Tilgung/unaufgeteilten Kreditraten und sonstigen Ausgaben gruppiert. Unbekannte Kategorien werden nicht weggelassen. Gruppen sind Zwischensummen, keine zusätzlichen Buchungen.
+
+**Excel exportieren** lädt eine `.xlsx`-Datei mit elf Blättern: Monats-/Jahresübersicht, vollständige Zahlungs-Einzelposten, AfA, Kreditplan und Kreditplan-Einzelposten, Einnahmen-/Ausgabengruppen, Fahrten-Monatswerte und Fahrten-Einzelposten, Belegung, explizite Jahressummen und Hinweise. **PDF exportieren** enthält dieselben Daten als mehrseitigen Bericht im A3-Querformat. **CSV exportieren** im Steuerreport enthält alle Dimensionen als rechteckiges Langformat mit Steuerjahr, Bereich, Wohnung, Zeitraum/Datum, Posten, Wert, Einheit, Hin-/Rückkilometern und Beschreibung/Quelle (UTF-8, Semikolon, Formel-Escaping). Exporte enthalten unabhängig von Ansicht und Tabellenseite immer beide Ansichten und alle Jahres-Einzelposten. Bei mehr als 100.000 Einzelposten pro Blatt bricht Excel mit einem Hinweis ab statt Daten zu kürzen. Die älteren Finanz-/EÜR-CSV-API-Routen bleiben reine Beleglisten.
+
+Die Steuerberechnung verwendet nur erfasste Zahlungen; regelmäßige Kosten, Grundsteuer-Fälligkeiten und berechnete Kreditraten sind keine Zahlungsbelege. Kreditplanwerte einschließlich Sondertilgungen erscheinen separat und erhöhen die Steuersummen nicht. Tatsächliche Zinszahlungen bitte als **Zinsen**, Tilgungen als **Tilgung** erfassen; unaufgeteilte **Kreditrate**, **Tilgung** und **Anschaffungen** werden nicht sofort abgezogen. Die Entscheidung über Aktivierung/Sofortabzug (auch Reparaturen/Renovierungen) trifft der Steuerberater. Ergebnisse sind ausdrücklich **vorläufig und vor Eigennutzungsaufteilung**. Separat erfasste Grundsteuerzahlungen werden berücksichtigt, außer es gibt bereits eine Grundsteuer-Ausgabe mit derselben Wohnung, demselben Datum und Betrag (bestehende Dublettenregel).
+
+Für die neue Erfassung stehen **Mieteinnahmen** und **Reinigungspauschale** sowie **Provisionen/Plattformgebühren** zur Verfügung. Alte Airbnb-/Booking.com-/Direktbuchungszahlungen bleiben ausdrücklich unaufgeteilt: ein Reinigungsanteil oder Bruttoerlös lässt sich nicht aus Nettoauszahlungen erraten. Buchungsimporte werden nur für die Belegung ausgewertet und erzeugen keine bezahlte Transaktion. Bruttomiete, Reinigung und Provisionen korrekt erfassen; alte Nettozahlungen dabei nicht zusätzlich zählen.
+
+#### Fahrten und Google Maps
+
+Unter **Ferienwohnungen** sowie im Steuerreport gibt es **Wohnungseinstellungen & Fahrten**. Wohnung auswählen, **Meine Startadresse für diese Wohnung** speichern und die Zieladresse über **Ferienwohnungen → Bearbeiten** hinterlegen. Startadressen sind je Benutzer/Wohnung privat; im gemeinsamen Report stehen nur Datum, Zweck, Kilometer und Streckenquelle, nicht die private Adresse. Eine Fahrt kann als Hinfahrt oder Hin-/Rückfahrt erfasst werden. Google Maps berechnet beide Richtungen unabhängig; Werte werden serverseitig aus dem berechneten Ergebnis übernommen. Bei Adressänderungen oder nach 30 Minuten muss neu berechnet werden. Gespeicherte Fahrten behalten Adress- und Kilometer-Snapshots, sodass frühere Jahresreports unverändert bleiben. Fehlerhafte Fahrten können gelöscht und neu erfasst werden.
+
+Der Betreiber muss **GOOGLE_MAPS_API_KEY** in den GitHub-Environments **DEV** und **PROD** (oder direkt als PHP-Prozessumgebung) setzen, in Google Cloud **Routes API** aktivieren und Abrechnung/Quoten einrichten. Der Key bleibt ausschließlich in der geschützten PHP-Konfiguration, niemals im Frontend; API-Einschränkung auf Routes API und geeignete serverseitige IP-Einschränkung empfohlen. Der Berechnungsknopf übermittelt Start- und Zieladresse an Google Maps. Es fallen zwei `computeRoutes`-Anfragen je Berechnung an. Ohne Key, bei Fehler oder fehlender Route wird ausdrücklich abgebrochen, nicht per Luftlinie geschätzt. Abweichende tatsächliche Kilometer können mit Pflichtangabe einer Quelle/Begründung manuell erfasst werden. Fahrten sind Nachweise, keine automatische Kilometerpauschale oder bezahlte Ausgabe.
+
+#### Belegung und Eigennutzung
+
+Der Kalender erfasst explizit **Eigennutzung** und **sonstige Sperrung / ungeklärt**. Bestehende Sperrungen bleiben ungeklärt; sie lassen sich im Kalender zuordnen oder löschen. Der Report zählt vermietete Tage, freie Leerstandstage, Eigennutzung, sonstige Sperrungen und Konflikttage monatlich/jährlich sowie je Wohnung. Anreise inklusive, Abreise exklusiv; überschneidende Buchungen zählen pro Wohnung/Tag einmal, Schaltjahre und Zeitumstellungen korrekt. Vermietung hat bei widersprüchlichen Altbeständen Vorrang; Konflikte werden separat gewarnt. Vermietung + Leerstand + Eigennutzung + sonstige Sperrungen ergeben die Kalendertage. Bei mehreren Wohnungen sind aggregierte Werte **Wohnungstage**, nicht unterschiedliche Tage.
+
+Fehlende Buchungen/Eigennutzungen sind nicht automatisch nachweislich Leerstand. Der Kalender betrachtet das ganze Jahr; Erwerb, Verkauf, Vermietungsbereitschaft und Belegungs-Vollständigkeit sind zu prüfen. Eine steuerliche Kostenaufteilung wird bewusst nicht automatisch aus dieser Statistik berechnet.
+
+Die vereinfachte AfA verwendet Kaufpreis, Gebäudeanteil, Inventarpreis und AfA-Satz aus den Objektdaten. Im Kaufjahr beginnt sie im Kaufmonat; die Jahres-AfA wird centgenau auf die aktiven Monate verteilt. Diese Übersicht ersetzt keine Steuerberatung: insbesondere Inventar-AfA, Kaufnebenkosten, Eigennutzung und individuelle Abziehbarkeit fachlich prüfen lassen.
 
 ## Prüfungen
 
@@ -62,4 +86,5 @@ Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplan
 
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
 - `npm test` – PHP-Validierungstests und Finanz-API-Regressionstests mit isolierter SQLite-Datenbank
+- `npm run test:exports` – nach `npm ci`: XLSX-/PDF-Regressionstests für vollständige Einzelposten, Monats-/Jahressummen und mehrseitige PDFs
 - `find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l` – PHP-Syntaxprüfung

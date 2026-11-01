@@ -31,6 +31,8 @@ jobs:
         run: npm audit --audit-level=moderate
       - name: Build frontend
         run: npm run build
+      - name: Validate tax exports
+        run: npm run test:exports
 
       - name: Test Docker image and demo account
         run: ./test.sh
@@ -58,6 +60,7 @@ jobs:
       MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
       MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
     steps:
       - uses: actions/checkout@v4.2.2
@@ -99,6 +102,7 @@ jobs:
               'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
               'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
               'GEMINI_API_KEY' => base64_decode('$(encode_secret "$GEMINI_API_KEY")'),
+              'GOOGLE_MAPS_API_KEY' => base64_decode('$(encode_secret "$GOOGLE_MAPS_API_KEY")'),
           ];
           EOF
           chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"
@@ -169,6 +173,7 @@ jobs:
       MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
       MICROSOFT_CLIENT_SECRET: ${{ secrets.MICROSOFT_CLIENT_SECRET }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
     steps:
       - uses: actions/checkout@v4.2.2
         with:
@@ -212,6 +217,7 @@ jobs:
              'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
              'MICROSOFT_CLIENT_SECRET' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_SECRET")'),
              'GEMINI_API_KEY' => base64_decode('$(encode_secret "$GEMINI_API_KEY")'),
+             'GOOGLE_MAPS_API_KEY' => base64_decode('$(encode_secret "$GOOGLE_MAPS_API_KEY")'),
           ];
           EOF
           chmod 600 "$RUNNER_TEMP/fewodashboard-config.php"

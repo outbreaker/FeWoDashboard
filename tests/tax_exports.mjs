@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'vite';
+import { strFromU8, unzipSync } from 'fflate';
+
+const directory = await mkdtemp(resolve('.tax-export-test-'));
+try {
+  await build({
+    configFile: false,
+    publicDir: false,
+    logLevel: 'silent',
+    build: {
+      ssr: resolve('src/taxReport.ts'),
+      outDir: directory,
+      emptyOutDir: false,
+      rollupOptions: { output: { entryFileNames: 'report.mjs' } },
+    },
+  });
+  const { taxReportSheets, taxSummaryRows, createTaxReportPdf, exportTaxReport, taxReportCsv } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
+  const monthly = Array.from({ length: 12 }, (_, index) => ({
+    month: `2026-${String(index + 1).padStart(2, '0')}`,
+    income: index === 0 ? 1000.11 : 0, expenses: index === 0 ? 30.01 : 0,
+    deductible_expenses: index === 0 ? 30.01 : 0, afa: 1.01,
+    cash_result: index === 0 ? 970.10 : 0,
+    taxable_result_after_afa: index === 0 ? 969.09 : -1.01,
+  }));
+  const data = {
+    year: 2026, properties: [{ id: 4, name: 'Dünenblick & Meer' }],
+    categories: [{ kind: 'income', category: 'Rent', months: [1000.11, ...Array(11).fill(0)], total: 1000.11 }],
+    entries: Array.from({ length: 609 }, (_, index) => ({
+      property_id: 4, property_name: 'Dünenblick & Meer', date: '2026-01-01', kind: 'expense',
+      category: 'Reinigung', amount: 0.01, deductible: true,
+      description: index === 608 ? 'LAST-ANNUAL-ITEM <&> =1+1' : `Item ${index}`,
+    })),
+    monthly, income: 1000.11, expenses: 30.01, deductible_expenses: 30.01, cash_result: 970.10,
+    afa_total: 12.12, interest_expenses: 0, taxable_result_before_afa: 970.10, taxable_result_after_afa: 957.98,
+    afa: [{ property_id: 4, property_name: 'Dünenblick & Meer', months: Array(12).fill(1.01), annual_afa: 12.12, year_afa: 12.12, cumulative_afa: 12.12, remaining_depreciable: 100 }],
+    loan_monthly: monthly.map(({ month }) => ({ month, payment: 100, interest: 10, principal: 90, extra_payment: 0 })),
+    loan_entries: [{ loan_id: 4, property_name: 'Dünenblick & Meer', bank: 'Fixture bank', date: '2026-01-31', payment: 100, interest: 10, principal: 90, extra_payment: 0, balance: 1000 }],
+    groups: [{ kind: 'income', group: 'Mieteinnahmen', months: [1000.11, ...Array(11).fill(0)], total: 1000.11 }, { kind: 'income', group: 'Reinigungspauschalen', months: Array(12).fill(0), total: 0 }],
+    trips: { monthly: monthly.map(({ month }, index) => ({ month, count: index === 0 ? 1 : 0, km: index === 0 ? 235.75 : 0 })), annual: { count: 1, km: 235.75 }, entries: [{ id: 1, property_id: 4, property_name: 'Dünenblick & Meer', date: '2026-01-30', purpose: 'TRIP-PURPOSE', outbound_km: 120.25, return_km: 115.5, km: 235.75, distance_source: 'route', distance_note: '' }] },
+    occupancy: {
+      monthly: monthly.map(({ month }, index) => ({ month, rented_days: index === 0 ? 4 : 0, vacant_days: 20, own_use_days: 2, unavailable_days: 5, conflict_days: 0, calendar_days: index === 0 ? 31 : 27 })),
+      annual: { rented_days: 4, vacant_days: 240, own_use_days: 24, unavailable_days: 60, conflict_days: 0, calendar_days: 328 },
+      properties: [],
+    },
+  };
+  const sheets = taxReportSheets(data);
+  assert.equal(sheets.length, 11);
+  assert.equal(sheets[0].rows[0].length, 14);
+  assert.equal(sheets[1].rows.length, 610);
+  assert.equal(sheets[1].rows.at(-1).at(-1), data.entries.at(-1).description);
+  const summaries = taxSummaryRows(data);
+  for (const row of summaries) {
+    assert.equal(Math.round(row.slice(1, 13).reduce((sum, value) => sum + Math.round(value * 100), 0)) / 100, row[13]);
+  }
+  assert.equal(summaries.find((row) => row[0] === 'Summe bezahlte Ausgaben (inkl. Kreditbuchungen)')[13], 30.01);
+  assert.equal(sheets[3].rows[1][13], 1200);
+  assert.equal(sheets[10].rows[1][1], 'Dünenblick & Meer');
+  assert.equal(sheets[5].rows[1][13], 1000.11);
+  assert.equal(sheets[6].rows[2][13], 235.75);
+  assert.equal(sheets[8].rows[1][13], 4);
+
+  const pdf = await createTaxReportPdf(data);
+  assert.ok(pdf.getNumberOfPages() > 6, 'Long item list must paginate');
+  assert.equal(pdf.internal.pageSize.getWidth().toFixed(0), '420');
+  const content = Buffer.from(pdf.output('arraybuffer')).toString('latin1');
+  assert.ok(content.startsWith('%PDF-'));
+  assert.ok(content.includes('LAST-ANNUAL-ITEM'));
+  assert.ok(content.includes('Kreditplan'));
+  assert.ok(content.includes('TRIP-PURPOSE'));
+  assert.ok(content.includes('Belegung'));
+  assert.ok(content.includes('Reinigungspauschalen'));
+  assert.ok(content.includes('Jahressummen'));
+  const csv = taxReportCsv(data);
+  assert.ok(csv.startsWith('\uFEFF'));
+  assert.ok(csv.includes('"Steuerjahr";"Bereich";"Wohnung";"Zeitraum/Datum"'));
+  assert.ok(csv.includes('"2026";"Fahrten Einzelposten";"Dünenblick & Meer";"2026-01-30";"TRIP-PURPOSE";"235,75";"km";"120,25";"115,5"'));
+  for (const expected of ['TRIP-PURPOSE', 'Belegung', 'Mieteinnahmen', 'Reinigungspauschalen', '235,75', 'LAST-ANNUAL-ITEM']) assert.ok(csv.includes(expected));
+  assert.ok(taxReportCsv({ ...data, trips: { ...data.trips, entries: [{ ...data.trips.entries[0], purpose: '=DANGEROUS()' }] } }).includes("'=DANGEROUS()"));
+  assert.ok(content.includes('1.000,11'));
+  assert.ok(content.includes(`Seite ${pdf.getNumberOfPages()} / ${pdf.getNumberOfPages()}`));
+  assert.ok((content.match(/Datum/g) ?? []).length > 1, 'Item headers must repeat across pages');
+
+  let downloaded;
+  let name;
+  let clicked = false;
+  const originalCreateUrl = URL.createObjectURL;
+  const originalRevokeUrl = URL.revokeObjectURL;
+  URL.createObjectURL = (blob) => { downloaded = blob; return 'blob:fixture'; };
+  URL.revokeObjectURL = () => {};
+  globalThis.document = {
+    createElement: () => ({ set download(value) { name = value; }, click: () => { clicked = true; } }),
+  };
+  globalThis.window = { setTimeout: (callback) => callback() };
+  try {
+    await exportTaxReport(data, 'xlsx');
+    assert.ok(clicked);
+    assert.equal(name, 'steueruebersicht-2026-wohnung-4.xlsx');
+    assert.equal(downloaded.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const archive = unzipSync(new Uint8Array(await downloaded.arrayBuffer()));
+    const xml = strFromU8(archive['xl/worksheets/sheet2.xml']);
+    assert.equal((xml.match(/<row /g) ?? []).length, 610);
+    assert.ok(xml.includes('LAST-ANNUAL-ITEM &lt;&amp;&gt; =1+1'));
+    assert.ok(xml.includes('<v>0.01</v>'));
+    assert.ok(xml.includes('s="2"><v>0.01</v>'), 'Tax money cells must use two decimal places');
+    assert.ok(xml.includes('<cols>'), 'Excel columns should fit report data');
+    assert.ok(strFromU8(archive['xl/styles.xml']).includes('numFmtId="4"'), 'Use locale-aware monetary number formatting');
+    assert.ok(!xml.includes('<f>'), 'Descriptions must be strings, not Excel formulas');
+    assert.ok(strFromU8(archive['xl/workbook.xml']).includes('Kreditplan (nicht gebucht)'));
+    assert.equal(Object.keys(archive).filter((path) => path.startsWith('xl/worksheets/')).length, 11);
+    assert.ok(strFromU8(archive['xl/worksheets/sheet8.xml']).includes('TRIP-PURPOSE'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet10.xml']).includes('Wohnungstage'));
+    await exportTaxReport(data, 'csv');
+    assert.equal(name, 'steueruebersicht-2026-wohnung-4.csv');
+    assert.equal(downloaded.type, 'text/csv;charset=utf-8');
+    assert.ok((await downloaded.text()).includes('TRIP-PURPOSE'));
+    await assert.rejects(exportTaxReport({ ...data, entries: Array(100001).fill(data.entries[0]) }, 'xlsx'), /100.000/);
+  } finally {
+    URL.createObjectURL = originalCreateUrl;
+    URL.revokeObjectURL = originalRevokeUrl;
+    delete globalThis.window;
+    delete globalThis.document;
+  }
+  console.log('Tax export checks passed: numeric XLSX cells, complete items, monthly/year sums, multi-page PDF, separated loan forecasts.');
+} finally {
+  await rm(directory, { recursive: true, force: true });
+}
