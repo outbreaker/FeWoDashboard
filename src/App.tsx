@@ -9,6 +9,7 @@ import { downloadWorkbook } from './xlsx';
 import RecurringExpenses from './RecurringExpenses';
 import TravelPanel from './TravelPanel';
 import logo from './logo.svg';
+import DeploymentTimestamp from './DeploymentTimestamp';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin' | 'settings';
 
@@ -106,7 +107,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           <h1>Deine Ferienwohnungen.<br /><em>Alles im Blick.</em></h1>
           <p>Finanzen, Auslastung und Entwicklung an einem Ort – damit aus guten Gastgebern gute Gastgeber mit Überblick werden.</p>
         </div>
-        <div className="auth-landscape"><span>OSTSEE · SEIT 2024</span></div>
+        <div className="auth-landscape"><span>OSTSEE · SEIT 2026</span></div>
       </div>
       <section className="auth-form-wrap">
         <form className="auth-form" onSubmit={submit}>
@@ -128,7 +129,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           {mode !== 'reset' && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}
           {(mode === 'forgot' || mode === 'reset') && <p className="auth-switch"><button type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>{mode === 'reset' ? 'Zur Anmeldung' : 'Zurück zur Anmeldung'}</button></p>}
         </form>
-        <footer>Mit Ruhe verwalten. Mit Klarheit entscheiden.</footer>
+        <footer>Mit Ruhe verwalten. Mit Klarheit entscheiden.<DeploymentTimestamp /></footer>
       </section>
     </main>
   );
@@ -240,7 +241,7 @@ function App() {
 
   if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
   if (!user) return <AuthScreen onLogin={setUser} resetToken={resetToken} />;
-  if (user.account_status !== 'active') return <main className="account-pending"><img className="brand-logo" src={logo} alt="" /><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
+  if (user.account_status !== 'active') return <main className="account-pending"><img className="brand-logo" src={logo} alt="" /><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button><footer><DeploymentTimestamp /></footer></main>;
 
   const totals = dashboard?.totals ?? {};
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
@@ -327,6 +328,7 @@ function App() {
           {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
+          <footer><DeploymentTimestamp /></footer>
         </div>
       </main>
 

@@ -51,6 +51,8 @@ jobs:
         run: npm run build
       - name: Validate tax exports
         run: npm run test:exports
+      - name: Validate deployment timestamp
+        run: npm run test:deployment
 
       - name: Test Docker image and demo account
         run: ./test.sh
@@ -134,6 +136,8 @@ jobs:
           sudo apt-get install --yes lftp
           FTP_CONFIG_DIR="$(dirname "$FTP_TARGET_DIR")"
           if [[ "$FTP_CONFIG_DIR" == "$FTP_TARGET_DIR" ]]; then FTP_CONFIG_DIR=.; fi
+          DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          sed -i "s/name=\"deployment-time\" content=\"\"/name=\"deployment-time\" content=\"$DEPLOYED_AT\"/" public/index.html
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
             "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"
 
@@ -288,5 +292,7 @@ jobs:
           fi
           sudo apt-get install --yes lftp
           PR_TARGET_DIR="${FTP_TARGET_DIR%/}/pr-${PR_NUMBER}"
+          DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          sed -i "s/name=\"deployment-time\" content=\"\"/name=\"deployment-time\" content=\"$DEPLOYED_AT\"/" "$RUNNER_TEMP/pr-package/public/index.html"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
            "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mirror --reverse --verbose \"$RUNNER_TEMP/pr-package/public\" \"$PR_TARGET_DIR\"; put \"$RUNNER_TEMP/pr-package/public/.htaccess\" -o \"$PR_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\"; mv \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\" \"$PR_TARGET_DIR/fewodashboard-config.php\"; bye"
