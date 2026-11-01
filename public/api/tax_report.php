@@ -1,6 +1,77 @@
 <?php
 declare(strict_types=1);
 
+function tax_entry_group(string $kind, string $category): string
+{
+    if ($kind === 'income') {
+        return match ($category) {
+            'Mieteinnahmen', 'Miete', 'Rent' => 'Mieteinnahmen',
+            'Reinigungspauschale', 'Reinigungspauschalen', 'Endreinigung', 'Reinigung' => 'Reinigungspauschalen',
+            'Airbnb', 'Booking.com', 'Direktbuchung' => 'Unaufgeteilte Buchungseinnahmen',
+            default => 'Sonstige Einnahmen',
+        };
+    }
+    return match ($category) {
+        'Strom', 'Wasser', 'Internet', 'Telefon', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reinigung', 'Heizung', 'Müll', 'Betriebskosten' => 'Betriebskosten',
+        'Zinsen', 'Kreditzinsen' => 'Finanzierungskosten (Zinsen)',
+        'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Instandhaltung' => 'Instandhaltung/Anschaffungen',
+        'Marketing', 'Provisionen', 'Provision', 'Vertrieb', 'Plattformgebühren' => 'Vertrieb/Provisionen',
+        'Kreditrate', 'Tilgung' => 'Tilgung/unaufgeteilte Kreditraten',
+        default => 'Sonstige Ausgaben',
+    };
+}
+
+function tax_occupancy(PDO $db, string $filter, int $year): array
+{
+    $start = sprintf('%04d-01-01', $year);
+    $end = sprintf('%04d-01-01', $year + 1);
+    $properties = $db->query("SELECT id, name FROM properties WHERE id IN ($filter) ORDER BY name")->fetchAll();
+    $bookings = $db->prepare("SELECT property_id, arrival AS start_date, departure AS end_date FROM bookings WHERE property_id IN ($filter) AND arrival < ? AND departure > ?");
+    $bookings->execute([$end, $start]);
+    $blocks = $db->prepare("SELECT property_id, start_date, end_date, usage_type FROM calendar_blocks WHERE property_id IN ($filter) AND start_date < ? AND end_date > ?");
+    $blocks->execute([$end, $start]);
+    $days = [];
+    foreach ([...array_map(static fn(array $r): array => [...$r, 'usage_type' => 'rented'], $bookings->fetchAll()), ...$blocks->fetchAll()] as $period) {
+        $first = new DateTimeImmutable(max($start, $period['start_date']));
+        $last = min($end, $period['end_date']);
+        for ($day = $first; $day->format('Y-m-d') < $last; $day = $day->modify('+1 day')) {
+            $key = $day->format('Y-m-d');
+            $type = $period['usage_type'] === 'own_use' ? 'own_use' : ($period['usage_type'] === 'rented' ? 'rented' : 'unavailable');
+            $days[$period['property_id']][$key][$type] = ($days[$period['property_id']][$key][$type] ?? 0) + 1;
+        }
+    }
+    $fields = ['rented_days', 'vacant_days', 'own_use_days', 'unavailable_days', 'conflict_days', 'calendar_days'];
+    $monthly = [];
+    $perProperty = [];
+    foreach ($properties as $property) {
+        $rows = [];
+        for ($month = 1; $month <= 12; $month++) {
+            $period = sprintf('%04d-%02d', $year, $month);
+            $row = ['month' => $period, ...array_fill_keys($fields, 0)];
+            $first = new DateTimeImmutable($period . '-01');
+            for ($day = $first; $day < $first->modify('+1 month'); $day = $day->modify('+1 day')) {
+                $types = $days[$property['id']][$day->format('Y-m-d')] ?? [];
+                $row['calendar_days']++;
+                $row['conflict_days'] += array_sum($types) > 1 ? 1 : 0;
+                $key = isset($types['rented']) ? 'rented_days' : (isset($types['own_use']) ? 'own_use_days' : (isset($types['unavailable']) ? 'unavailable_days' : 'vacant_days'));
+                $row[$key]++;
+            }
+            $rows[] = $row;
+            if (!isset($monthly[$month - 1])) $monthly[$month - 1] = ['month' => $period, ...array_fill_keys($fields, 0)];
+            foreach ($fields as $field) $monthly[$month - 1][$field] += $row[$field];
+        }
+        $totals = [];
+        foreach ($fields as $field) $totals[$field] = array_sum(array_column($rows, $field));
+        $perProperty[] = ['property_id' => (int)$property['id'], 'property_name' => $property['name'], 'monthly' => $rows, 'annual' => $totals];
+    }
+    if (!$properties) {
+        for ($month = 1; $month <= 12; $month++) $monthly[] = ['month' => sprintf('%04d-%02d', $year, $month), ...array_fill_keys($fields, 0)];
+    }
+    $annual = [];
+    foreach ($fields as $field) $annual[$field] = array_sum(array_column($monthly, $field));
+    return ['monthly' => array_values($monthly), 'annual' => $annual, 'properties' => $perProperty];
+}
+
 /** The property filter must contain only IDs authorized by the API route. */
 function build_tax_report(PDO $db, string $propertyFilter, int $year): array
 {
@@ -24,7 +95,8 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     foreach ($entries as &$entry) {
         $entry['amount'] = round((float)$entry['amount'], 2);
         $entry['property_id'] = (int)$entry['property_id'];
-        $entry['deductible'] = $entry['kind'] === 'expense' && !in_array($entry['category'], ['Kreditrate', 'Tilgung'], true);
+        $entry['group'] = tax_entry_group($entry['kind'], $entry['category']);
+        $entry['deductible'] = $entry['kind'] === 'expense' && !in_array($entry['category'], ['Kreditrate', 'Tilgung', 'Anschaffungen'], true);
         $cents = (int)round($entry['amount'] * 100);
         $month = (int)substr($entry['date'], 5, 2) - 1;
         $months[$month][$entry['kind'] === 'income' ? 'income' : 'expenses'] += $cents;
@@ -43,6 +115,21 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     $categories = [];
     foreach ($categoryMonths as $row) {
         $categories[] = [...$row, 'months' => array_map(static fn(int $value): float => $value / 100, $row['months']), 'total' => array_sum($row['months']) / 100];
+    }
+    $groups = [];
+    foreach ([
+        'income' => ['Mieteinnahmen', 'Reinigungspauschalen', 'Unaufgeteilte Buchungseinnahmen', 'Sonstige Einnahmen'],
+        'expense' => ['Betriebskosten', 'Finanzierungskosten (Zinsen)', 'Instandhaltung/Anschaffungen', 'Vertrieb/Provisionen', 'Tilgung/unaufgeteilte Kreditraten', 'Sonstige Ausgaben'],
+    ] as $kind => $names) {
+        foreach ($names as $name) {
+            $values = array_fill(0, 12, 0);
+            foreach ($categories as $category) {
+                if ($category['kind'] === $kind && tax_entry_group($kind, $category['category']) === $name) {
+                    foreach ($category['months'] as $index => $value) $values[$index] += (int)round($value * 100);
+                }
+            }
+            $groups[] = ['kind' => $kind, 'group' => $name, 'months' => array_map(static fn(int $v): float => $v / 100, $values), 'total' => array_sum($values) / 100];
+        }
     }
     $properties = $db->query("SELECT id, name, purchase_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
     $afa = [];
@@ -100,13 +187,33 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     }
     $taxTotals = $db->prepare("SELECT property_id, SUM(amount) AS total FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= ? AND payment_date < ? GROUP BY property_id");
     $taxTotals->execute([$start, $end]);
+    $tripsQuery = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date AS date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note FROM property_trips t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ($propertyFilter) AND t.trip_date >= ? AND t.trip_date < ? ORDER BY t.trip_date, t.id");
+    $tripsQuery->execute([$start, $end]);
+    $trips = $tripsQuery->fetchAll();
+    $tripMonthly = [];
+    for ($month = 1; $month <= 12; $month++) $tripMonthly[] = ['month' => sprintf('%04d-%02d', $year, $month), 'count' => 0, 'km' => 0];
+    foreach ($trips as &$trip) {
+        $trip['id'] = (int)$trip['id'];
+        $trip['property_id'] = (int)$trip['property_id'];
+        $trip['outbound_km'] = (float)$trip['outbound_km'];
+        $trip['return_km'] = (float)$trip['return_km'];
+        $trip['km'] = round($trip['outbound_km'] + $trip['return_km'], 2);
+        $index = (int)substr($trip['date'], 5, 2) - 1;
+        $tripMonthly[$index]['count']++;
+        $tripMonthly[$index]['km'] += (int)round($trip['km'] * 100);
+    }
+    unset($trip);
+    foreach ($tripMonthly as &$month) $month['km'] /= 100;
+    unset($month);
     return [
         'year' => $year, 'properties' => array_map(static fn(array $p): array => ['id' => (int)$p['id'], 'name' => $p['name']], $properties),
         'categories' => $categories, 'entries' => $entries, 'monthly' => $monthly, ...$totals,
         'afa' => $afa, 'afa_total' => $totals['afa'],
-        'interest_expenses' => round(array_sum(array_column(array_filter($categories, static fn(array $r): bool => $r['kind'] === 'expense' && $r['category'] === 'Zinsen'), 'total')), 2),
+        'interest_expenses' => round(array_sum(array_column(array_filter($groups, static fn(array $r): bool => $r['group'] === 'Finanzierungskosten (Zinsen)'), 'total')), 2),
         'taxable_result_before_afa' => round($totals['income'] - $totals['deductible_expenses'], 2),
         'property_tax_payments' => $taxTotals->fetchAll(),
         'loan_entries' => $loanEntries, 'loan_monthly' => $loanMonthly,
+        'groups' => $groups, 'occupancy' => tax_occupancy($db, $propertyFilter, $year),
+        'trips' => ['entries' => $trips, 'monthly' => $tripMonthly, 'annual' => ['count' => count($trips), 'km' => round(array_sum(array_column($tripMonthly, 'km')), 2)]],
     ];
 }

@@ -5,6 +5,7 @@ require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/invoice_ocr.php';
 require __DIR__ . '/finance_helpers.php';
 require __DIR__ . '/tax_report.php';
+require __DIR__ . '/travel_helpers.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -524,6 +525,8 @@ try {
         respond(['ok' => true]);
     }
 
+    require __DIR__ . '/travel_routes.php';
+
     if ($path === '/properties' && $method === 'GET') {
         $statement = $db->query("SELECT p.id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN p.user_id = {$userId} OR " . ($isAdmin ? '1' : '0') . " THEN 1 ELSE COALESCE(pa.can_edit, 0) END AS can_edit FROM properties p LEFT JOIN property_access pa ON pa.property_id = p.id AND pa.user_id = {$userId} WHERE " . ($isAdmin ? '1=1' : "p.user_id = {$userId} OR pa.can_view = 1") . ' ORDER BY p.created_at');
         $properties = $statement->fetchAll();
@@ -844,22 +847,38 @@ try {
         $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? ORDER BY arrival');
         $statement->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
         $bookings = $statement->fetchAll();
-        $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
+        $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description, usage_type FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
         $blocksQuery->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
         $blocks = $blocksQuery->fetchAll();
-        $nights = 0;
-        foreach ($bookings as $booking) {
-            $start = max($first->getTimestamp(), (new DateTimeImmutable((string)$booking['arrival']))->getTimestamp());
-            $end = min($next->getTimestamp(), (new DateTimeImmutable((string)$booking['departure']))->getTimestamp());
-            $nights += max(0, (int)(($end - $start) / 86400));
-        }
+        $occupancy = tax_occupancy($db, (string)$propertyId, (int)$year)['monthly'][$month - 1];
+        $nights = $occupancy['rented_days'];
         respond([
             'bookings' => $bookings,
             'blocks' => $blocks,
             'occupied_nights' => $nights,
             'days_in_month' => (int)$first->format('t'),
             'occupancy_rate' => round($nights / (int)$first->format('t') * 100, 1),
+            'usage_days' => $occupancy,
         ]);
+    }
+
+    if (preg_match('#^/calendar/blocks/(\d+)$#', $path, $blockMatches) && in_array($method, ['PUT', 'DELETE'], true)) {
+        $lookup = $db->prepare('SELECT property_id FROM calendar_blocks WHERE id = ?');
+        $lookup->execute([$blockMatches[1]]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) respond(['error' => 'Sperrung nicht gefunden.'], 404);
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        if ($method === 'DELETE') {
+            $save = $db->prepare('DELETE FROM calendar_blocks WHERE id = ?');
+            $save->execute([$blockMatches[1]]);
+        } else {
+            $input = request_data();
+            $usageType = $input['usage_type'] ?? '';
+            if (!in_array($usageType, ['own_use', 'unavailable'], true)) respond(['error' => 'Ungültige Nutzungsart.'], 422);
+            $save = $db->prepare('UPDATE calendar_blocks SET usage_type = ? WHERE id = ?');
+            $save->execute([$usageType, $blockMatches[1]]);
+        }
+        respond(['ok' => true]);
     }
 
     if ($path === '/calendar/blocks' && $method === 'POST') {
@@ -868,9 +887,10 @@ try {
         $startDate = $input['start_date'] ?? '';
         $endDate = $input['end_date'] ?? '';
         $description = trim((string)($input['description'] ?? ''));
+        $usageType = $input['usage_type'] ?? 'unavailable';
         if (!$propertyId || !valid_date($startDate) || !valid_date($endDate) || $endDate <= $startDate
             || (new DateTimeImmutable($startDate))->diff(new DateTimeImmutable($endDate))->days > 366
-            || mb_strlen($description) > 255) {
+            || mb_strlen($description) > 255 || !in_array($usageType, ['own_use', 'unavailable'], true)) {
             respond(['error' => 'Bitte prüfen Sie Zeitraum und Beschreibung der Sperrung.'], 422);
         }
         $db->beginTransaction();
@@ -890,8 +910,8 @@ try {
                 $db->rollBack();
                 respond(['error' => 'Der Zeitraum überschneidet sich mit einer Buchung oder bestehenden Sperrung.'], 409);
             }
-            $insert = $db->prepare('INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, description) VALUES (?, ?, ?, ?, ?)');
-            $insert->execute([$userId, $propertyId, $startDate, $endDate, $description]);
+            $insert = $db->prepare('INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, description, usage_type) VALUES (?, ?, ?, ?, ?, ?)');
+            $insert->execute([$userId, $propertyId, $startDate, $endDate, $description, $usageType]);
             $id = (int)$db->lastInsertId();
             $db->commit();
         } catch (Throwable $error) {

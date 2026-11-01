@@ -279,7 +279,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .document-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
 .document-copy strong { overflow: hidden; color: var(--ink); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .document-copy small { overflow: hidden; color: #929e96; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.tax-toolbar { display: flex; justify-content: flex-end; }
+.tax-toolbar { display: flex; justify-content: flex-end; gap: 12px; }
+.tax-toolbar select { height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .tax-toolbar input { width: 100px; height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
 .tax-metrics { margin: 0; }
 .tax-report-table td:not(:first-child), .tax-report-table th:not(:first-child) { font-variant-numeric: tabular-nums; }
