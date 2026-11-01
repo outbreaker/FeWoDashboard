@@ -45,14 +45,18 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 - Benutzerbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
 - Kreditverwaltung mit Tilgungsplan und Sondertilgungen; regelmäßige Ausgaben mit monatlichem, vierteljährlichem, halbjährlichem oder jährlichem Intervall
 - Buchungsimport aus CSV/XLSX mit Dublettenerkennung und Belegungskalender
-- Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX)
+- Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX), Dublettenerkennung pro Ferienwohnung und Löschen mit Bearbeitungsrechten
 - AfA-, Grundsteuer- und EÜR-Übersicht
 - Flexible Diagramme für Tages-/Wochen-/Monats-/Quartals-/Jahresgruppen, Balken/Linie sowie historische und saisonale Prognosen mit Jahresübersicht für das laufende und bis zu vier Folgejahre
 - CSV- und XLSX-Finanzexport sowie Jahres-Steuerübersicht mit direktem Excel- und PDF-Download
 - Passwort-zurücksetzen per Einmal-Link (Mailzustellung benötigt PHP-Mail-Konfiguration)
 - MySQL-Migrationen und strikte Parameterbindung über PDO
 
-Rechnungserkennung: In der Dokumentenliste liest „Betrag erkennen“ den Rechnungsbetrag aus PDF/JPG/PNG; erst nach Bestätigung wird eine Ausgabe angelegt. Mit dem optionalen Secret `GEMINI_API_KEY` (kostenloser Google-AI-Studio-Key, Modellwahl unter „Einstellungen“ (nur Admins), Standard `gemini-3.8-flash`) wird die Datei zur Auswertung an die Gemini-API gesendet; ohne Key nutzt die App – falls auf dem Server installiert – `pdftotext`/`tesseract`.
+Rechnungserkennung: In der Dokumentenliste liest „Betrag erkennen“ den Rechnungsbetrag aus PDF/JPG/PNG; erst nach Bestätigung wird eine Einnahme oder Ausgabe angelegt. Mit dem optionalen Secret `GEMINI_API_KEY` (kostenloser Google-AI-Studio-Key, Modellwahl unter „Einstellungen“ (nur Admins), Standard `gemini-3.8-flash`) wird die Datei zur Auswertung an die Gemini-API gesendet; ohne Key nutzt die App – falls auf dem Server installiert – `pdftotext`/`tesseract`.
+
+Nach einer bestätigten Buchung zeigt das Dokument ein **✓ €**-Icon mit „Einnahme erzeugt“ bzw. „Ausgabe erzeugt“. Wiederholte Bestätigungen erzeugen keine zweite Buchung. „Löschen“ entfernt nach Rückfrage den Archiveintrag und die Datei, nicht die erzeugte Buchung. Frühere Buchungen hatten keine Dokumentverknüpfung und können daher nicht nachträglich zuverlässig markiert werden. Die Dublettenerkennung vergleicht Dateiinhalte je Ferienwohnung, auch bei umbenannten Dateien und älteren Dokumenten; vorhandene Duplikate bleiben zum manuellen Löschen erhalten.
+
+Uploads sind auf 10 MB begrenzt. `public/.user.ini` setzt für PHP-FPM/CGI `upload_max_filesize=10M` und `post_max_size=12M`; der Docker-Container verwendet dieselben Werte. Bei anderen PHP-Betriebsarten oder strengeren Hosting-/Proxy-Limits muss der Betreiber diese Grenzen entsprechend konfigurieren. XLSX/DOCX werden auch akzeptiert, wenn die MIME-Erkennung sie als ZIP-Container meldet.
 
 OAuth benötigt die optionalen GitHub-Environment-Secrets `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MICROSOFT_CLIENT_ID` und `MICROSOFT_CLIENT_SECRET`; die jeweilige Callback-URL muss beim Anbieter eingetragen werden. Die gewünschte Designreferenz `https://test.outbreaker.org/` war aus dieser Laufumgebung nicht erreichbar (DNS-Auflösung fehlgeschlagen), daher konnte das Design nicht verlässlich an deren konkrete Optik angepasst werden.
 
@@ -101,7 +105,7 @@ Migration `010_google_login_emails` ergänzt die zusätzlichen Adressen und erla
 Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplante Kreditraten (Zins und Tilgung, einschließlich Sondertilgungen) und aktive regelmäßige Ausgaben. Tages- und Wochenansichten verwenden die jeweiligen Fälligkeitstermine; bei Monatsende wird der Tag auf den letzten gültigen Monatstag begrenzt. „Gewinn gesamt“ ist der kumulierte Liquiditätsüberschuss bis heute einschließlich dieser Kosten, kein steuerlicher Gewinn. Die Monatssumme umfasst den gesamten gewählten Monat. Die Planwerte erzeugen keine bezahlten Transaktionen; dieselben Kosten sollten deshalb nicht zusätzlich manuell als Ausgabe gebucht werden.
 
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
-- `npm test` – PHP-Validierungstests sowie Finanz- und OAuth-API-Regressionstests mit isolierten SQLite-Datenbanken; OAuth-Tests verwenden simulierte Anbieterantworten ohne externe Anmeldungen
+- `npm test` – PHP-Validierungstests sowie Finanz-, Dokument- und OAuth-API-Regressionstests mit isolierten SQLite-Datenbanken; OAuth-Tests verwenden simulierte Anbieterantworten ohne externe Anmeldungen
 - `MYSQL_TEST_DSN='mysql:host=127.0.0.1;port=3306;charset=utf8mb4' MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD=... php tests/mysql_migrations.php` – MySQL-Migrationschecks; benötigt einen Testserver und Rechte zum Erstellen/Löschen einer zufällig benannten, isolierten Testdatenbank
 - `npm run test:exports` – nach `npm ci`: XLSX-/PDF-Regressionstests für vollständige Einzelposten, Monats-/Jahressummen und mehrseitige PDFs
 - `find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l` – PHP-Syntaxprüfung

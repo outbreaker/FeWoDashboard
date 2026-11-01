@@ -6,6 +6,7 @@ COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
 COPY public/api ./public/api
 COPY public/.htaccess ./public/.htaccess
+COPY public/.user.ini ./public/.user.ini
 RUN npm run build
 
 FROM php:8.3-apache-bookworm
@@ -13,6 +14,7 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends libsqlite3-0 libsqlite3-dev \
     && docker-php-ext-install pdo_sqlite \
     && a2enmod rewrite headers \
+    && printf 'upload_max_filesize=10M\npost_max_size=12M\n' > /usr/local/etc/php/conf.d/uploads.ini \
     && sed -i 's/AllowOverride None/AllowOverride All/' /etc/apache2/apache2.conf \
     && apt-get purge --yes --auto-remove libsqlite3-dev \
     && rm -rf /var/lib/apt/lists/*
