@@ -32,6 +32,8 @@ Der Workflow unterstützt `DB_HOST`/`DB_DATABASE` (alternativ `DB_SERVER`/`DB_NA
 
 Pull Requests aus diesem Repository werden nach erfolgreicher Validierung als Artefakt gebaut und in das GitHub-Environment `DEV` deployed. Der Build-Job erhält keine Deployment-Secrets; der Deploy-Job führt die SQL-Migrationen aus dem PR-Artefakt erst nach der Environment-Freigabe mit einem Inline-PDO-Migrationsschritt aus. **Im GitHub-Environment `DEV` müssen verpflichtende Reviewer eingerichtet werden**, bevor dieses Deployment aktiviert wird: Das ausgelieferte PHP der PR läuft auf dem DEV-Webspace und erhält Zugriff auf die gemeinsame DEV-Datenbank. Dafür müssen dort dieselben Datenbank-/FTPS-Secrets wie für PROD sowie `DEV_BASE_URL` (Basis-URL der DEV-Webseite ohne abschließenden Schrägstrich) und `ADMIN_REGISTRATION_CODE` hinterlegt sein. Wenn der FTP-Account auf das Website-Document-Root beschränkt ist, kann `FTP_TARGET_DIR=/` gesetzt werden; jede Vorschau landet dann unter `/pr-<PR-Nummer>/`. Alle DEV-Vorschauen verwenden dieselbe DEV-Datenbank. Die PR-Konfiguration liegt in ihrem Vorschauordner und wird durch dessen `.htaccess` geschützt. Der Workflow deployt keine Fork-PRs.
 
+MySQL-DDL wird nicht transaktional ausgeführt. Die Google-Anmeldemigration prüft daher vorhandene Indizes vor dem Anlegen/Löschen, damit ein bereits geändertes DEV-Schema oder eine teilweise ausgeführte Migration erneut verarbeitet werden kann. CI prüft diese Zustände und Wiederholungen gegen einen isolierten MySQL-8-Service.
+
 Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich dessen `pr-<PR-Nummer>`-Ordner einschließlich der PR-Konfiguration per FTPS aus dem DEV-Webspace. Der Cleanup verwendet die FTPS-Secrets und Freigaben des Environments `DEV`, führt keinen PR-Code aus und ist mit DEV-Deployments serialisiert. Bereits geschlossene PRs werden nicht erneut hochgeladen; ohne Merge geschlossene PRs behalten ihre Vorschau. Die gemeinsame DEV-Datenbank und andere Vorschauordner bleiben unverändert.
 
 ## Enthaltene Funktionen
@@ -100,5 +102,6 @@ Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplan
 
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
 - `npm test` – PHP-Validierungstests sowie Finanz- und OAuth-API-Regressionstests mit isolierten SQLite-Datenbanken; OAuth-Tests verwenden simulierte Anbieterantworten ohne externe Anmeldungen
+- `MYSQL_TEST_DSN='mysql:host=127.0.0.1;port=3306;charset=utf8mb4' MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD=... php tests/mysql_migrations.php` – MySQL-Migrationschecks; benötigt einen Testserver und Rechte zum Erstellen/Löschen einer zufällig benannten, isolierten Testdatenbank
 - `npm run test:exports` – nach `npm ci`: XLSX-/PDF-Regressionstests für vollständige Einzelposten, Monats-/Jahressummen und mehrseitige PDFs
 - `find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l` – PHP-Syntaxprüfung

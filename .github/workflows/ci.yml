@@ -12,6 +12,18 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: local-migration-test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: actions/setup-node@v4.4.0
@@ -25,6 +37,12 @@ jobs:
           php -m | grep -q pdo_sqlite
           npm test
           find public database tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Validate MySQL migration retries
+        env:
+          MYSQL_TEST_DSN: mysql:host=127.0.0.1;port=3306;charset=utf8mb4
+          MYSQL_TEST_USER: root
+          MYSQL_TEST_PASSWORD: local-migration-test
+        run: php tests/mysql_migrations.php
       - name: Install frontend dependencies
         run: npm ci
       - name: Check dependency advisories
