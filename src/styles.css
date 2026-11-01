@@ -334,6 +334,10 @@ input::placeholder { color: #aeb7b0; }
 .oauth-options { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding-top: 3px; }
 .oauth-options > span { width: 100%; color: #9aa49c; font-size: 8px; letter-spacing: 1px; text-align: center; }
 .oauth-options .button { min-width: 120px; }
+.oauth-options .button-google { width: 100%; min-height: 48px; gap: 11px; border: 1px solid #dadce0; border-radius: 8px; background: #fff; color: #3c4043; font-size: 12px; font-weight: 600; box-shadow: 0 1px 2px #3c404326; transition: background .15s, border-color .15s, box-shadow .15s; }
+.oauth-options .button-google:hover { border-color: #c6c6c6; background: #f8faff; box-shadow: 0 1px 3px #3c404340; }
+.oauth-options .button-google svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.dark .oauth-options .button-google { border-color: #dadce0; background: #fff; color: #3c4043; }
 .auth-form-wrap footer { color: #a0aaa2; font-size: 9px; text-align: center; }
 .loading-screen { min-height: 100vh; display: grid; place-items: center; background: var(--page); }
 
