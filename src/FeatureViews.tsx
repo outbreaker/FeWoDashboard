@@ -1,5 +1,5 @@
-import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
-import { api, apiUrl, euro, Property } from './api';
+import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { api, apiUrl, euro, incomeCategories, Property } from './api';
 import { parseFirstWorksheet, WorkbookValue } from './xlsx';
 import { exportTaxReport, TaxData, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
 import TravelPanel from './TravelPanel';
@@ -35,6 +35,7 @@ interface Booking {
 interface DocumentRecord {
   id: number; property_id: number; document_type: string; description: string;
   document_date: string | null; original_name: string; created_at: string;
+  transaction_kind: 'income' | 'expense' | null;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -253,46 +254,102 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState<number | null>(null);
+  const actionInFlight = useRef(false);
+  const [transactionKind, setTransactionKind] = useState<'income' | 'expense'>('expense');
   const [pending, setPending] = useState<{ document: DocumentRecord; suggestion: InvoiceSuggestion } | null>(null);
   const [saved, setSaved] = useState('');
-  useEffect(() => { api<{ documents: DocumentRecord[] }>(`/documents${propertyParam(selectedProperty)}`).then((result) => setDocuments(result.documents)).catch((error: unknown) => onError(errorText(error))); }, [onError, refresh, selectedProperty]);
+  useEffect(() => {
+    let active = true;
+    api<{ documents: DocumentRecord[] }>(`/documents${propertyParam(selectedProperty)}`)
+      .then((result) => { if (active) setDocuments(result.documents); })
+      .catch((error: unknown) => { if (active) onError(errorText(error)); });
+    return () => { active = false; };
+  }, [onError, refresh, selectedProperty]);
   const upload = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    if (actionInFlight.current) return;
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    const file = form.get('file');
+    if (file instanceof File && file.size > 10 * 1024 * 1024) {
+      onError('Die Datei ist zu groß. Erlaubt sind maximal 10 MB.');
+      return;
+    }
+    actionInFlight.current = true;
     setBusy(true);
     try {
-      await api('/documents', 'POST', form);
-      event.currentTarget.reset(); setRefresh((value) => value + 1);
+      const result = await api<{ duplicate: boolean }>('/documents', 'POST', form);
+      element.reset(); setRefresh((value) => value + 1);
+      setSaved(result.duplicate ? 'Diese Datei ist für die Ferienwohnung bereits vorhanden. Es wurde kein Duplikat angelegt.' : 'Dokument wurde hochgeladen.');
     } catch (error) { onError(errorText(error)); }
-    finally { setBusy(false); }
+    finally { actionInFlight.current = false; setBusy(false); }
   };
   const readInvoice = async (document: DocumentRecord) => {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
     setReading(document.id); setSaved('');
     try {
       const result = await api<{ suggestion: InvoiceSuggestion }>(`/documents/${document.id}/extract`, 'POST');
+      setTransactionKind('expense');
       setPending({ document, suggestion: result.suggestion });
     } catch (error) { onError(errorText(error)); }
-    finally { setReading(null); }
+    finally { actionInFlight.current = false; setReading(null); }
   };
   const confirmExpense = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!pending) return;
+    if (!pending || actionInFlight.current) return;
     const form = new FormData(event.currentTarget);
+    actionInFlight.current = true;
     setBusy(true);
     try {
-      await api('/transactions', 'POST', {
-        property_id: pending.document.property_id, kind: 'expense', category: form.get('category'),
+      const result = await api<{ duplicate?: boolean }>('/transactions', 'POST', {
+        property_id: pending.document.property_id, document_id: pending.document.id, kind: transactionKind, category: form.get('category'),
         amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
       });
-      setSaved(`Ausgabe über ${euro(Number(form.get('amount')))} wurde übernommen.`); setPending(null); onRefresh();
+      setSaved(result.duplicate ? 'Für dieses Dokument wurde bereits eine Buchung erzeugt. Es wurde keine weitere angelegt.' : `${transactionKind === 'income' ? 'Einnahme' : 'Ausgabe'} über ${euro(Number(form.get('amount')))} wurde übernommen.`);
+      setPending(null); setRefresh((value) => value + 1); onRefresh();
     } catch (error) { onError(errorText(error)); }
-    finally { setBusy(false); }
+    finally { actionInFlight.current = false; setBusy(false); }
   };
-  const canRead = (document: DocumentRecord) => /\.(pdf|jpe?g|png)$/i.test(document.original_name) && properties.some((property) => property.id === document.property_id && property.can_edit);
+  const deleteDocument = async (document: DocumentRecord) => {
+    if (actionInFlight.current || !window.confirm(`„${document.original_name}“ endgültig löschen? Bereits erzeugte Einnahmen und Ausgaben bleiben erhalten.`)) return;
+    actionInFlight.current = true;
+    setBusy(true);
+    try {
+      await api(`/documents/${document.id}`, 'DELETE');
+      if (pending?.document.id === document.id) setPending(null);
+      setDocuments((current) => current.filter((item) => item.id !== document.id));
+      setSaved('Dokument wurde gelöscht. Bereits erzeugte Buchungen bleiben erhalten.');
+    } catch (error) { onError(errorText(error)); setRefresh((value) => value + 1); }
+    finally { actionInFlight.current = false; setBusy(false); }
+  };
+  const canEdit = (document: DocumentRecord) => properties.some((property) => property.id === document.property_id && property.can_edit);
+  const canRead = (document: DocumentRecord) => !document.transaction_kind && /\.(pdf|jpe?g|png)$/i.test(document.original_name) && canEdit(document);
   return <section className="feature-stack">
     <FeatureHeading eyebrow="ARCHIV" title="Dokumente" description="Belege und Unterlagen privat je Ferienwohnung ablegen." />
     <article className="panel feature-card">{editableProperties.length > 0 ? <form className="document-upload-form" onSubmit={upload}><label>Ferienwohnung<select name="property_id" required value={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Dokumenttyp<select name="document_type"><option>Rechnung</option><option>Kreditvertrag</option><option>Versicherung</option><option>Nebenkosten</option><option>Kaufvertrag</option><option>Steuerunterlage</option><option>Sonstiges</option></select></label><label>Datum<input name="document_date" type="date" /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label><label>Datei (PDF, JPG, PNG, XLSX, DOCX)<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" required /></label><button className="button button-dark" disabled={busy}>{busy ? 'Lädt hoch …' : 'Dokument hochladen'}</button></form> : <p className="feature-note">Zum Hochladen benötigst du Bearbeitungsrechte für eine Ferienwohnung.</p>}<p className="feature-note">Maximale Dateigröße: 10 MB. Dateien werden außerhalb des Web-Roots abgelegt und können nur nach Anmeldung geladen werden.</p></article>
-    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documents.length} Dokumente</h2></div></div>{documents.length === 0 ? <EmptyFeature text="Noch keine Dokumente hochgeladen." /> : <div className="document-list">{documents.map((document) => <div className="document-row" key={document.id}><span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span><div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small></div>{canRead(document) && <button className="text-button" disabled={reading !== null} onClick={() => void readInvoice(document)}>{reading === document.id ? 'Liest …' : 'Betrag erkennen'}</button>}<a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a></div>)}</div>}{saved && <p className="success-message" role="status">{saved}</p>}{pending && <form className="document-upload-form" onSubmit={confirmExpense}><strong>Erkannten Betrag prüfen: {pending.document.original_name}</strong><label>Kategorie<select name="category" defaultValue="Sonstige Kosten">{invoiceCategories.map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<input name="amount" type="number" min="0.01" step="0.01" defaultValue={pending.suggestion.amount} required /></label><label>Datum<input name="transaction_date" type="date" defaultValue={pending.suggestion.date ?? pending.document.document_date ?? today()} required /></label><label>Beschreibung<input name="description" maxLength={500} defaultValue={pending.suggestion.description ?? pending.document.description} /></label><div className="feature-actions"><button className="button button-dark" disabled={busy}>Bestätigen &amp; als Ausgabe speichern</button><button type="button" className="button button-light" onClick={() => setPending(null)}>Verwerfen</button></div><p className="feature-note">Automatisch erkannt ({pending.suggestion.source === 'gemini' ? 'KI' : 'Texterkennung'}) – bitte Werte prüfen. Es wird erst nach Bestätigung eine Ausgabe angelegt.</p></form>}</article>
+    <article className="panel feature-card">
+      <div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documents.length} Dokumente</h2></div></div>
+      {documents.length === 0 ? <EmptyFeature text="Noch keine Dokumente hochgeladen." /> : <div className="document-list">{documents.map((document) => <div className="document-row" key={document.id}>
+        <span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span>
+        <div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small></div>
+        {document.transaction_kind && <span className="document-booked" role="img" title={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'} aria-label={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'}>✓ €</span>}
+        {canRead(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void readInvoice(document)}>{reading === document.id ? 'Liest …' : 'Betrag erkennen'}</button>}
+        <a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a>
+        {canEdit(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void deleteDocument(document)}>Löschen</button>}
+      </div>)}</div>}
+      {saved && <p className="success-message" role="status">{saved}</p>}
+      {pending && <form key={pending.document.id} className="document-upload-form" onSubmit={confirmExpense}>
+        <strong>Erkannten Betrag prüfen: {pending.document.original_name}</strong>
+        <label>Buchungsart<select value={transactionKind} onChange={(event) => setTransactionKind(event.target.value === 'income' ? 'income' : 'expense')}><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label>
+        <label>Kategorie<select key={transactionKind} name="category" defaultValue={transactionKind === 'income' ? 'Sonstige Einnahmen' : 'Sonstige Kosten'}>{(transactionKind === 'income' ? incomeCategories : invoiceCategories).map((category) => <option key={category}>{category}</option>)}</select></label>
+        <label>Betrag in €<input name="amount" type="number" min="0.01" step="0.01" defaultValue={pending.suggestion.amount} required /></label>
+        <label>Datum<input name="transaction_date" type="date" defaultValue={pending.suggestion.date ?? pending.document.document_date ?? today()} required /></label>
+        <label>Beschreibung<input name="description" maxLength={500} defaultValue={pending.suggestion.description ?? pending.document.description} /></label>
+        <div className="feature-actions"><button className="button button-dark" disabled={busy || reading !== null}>Bestätigen &amp; als {transactionKind === 'income' ? 'Einnahme' : 'Ausgabe'} speichern</button><button type="button" className="button button-light" disabled={busy} onClick={() => setPending(null)}>Verwerfen</button></div>
+        <p className="feature-note">Automatisch erkannt ({pending.suggestion.source === 'gemini' ? 'KI' : 'Texterkennung'}) – bitte Werte prüfen. Es wird erst nach Bestätigung eine Buchung angelegt.</p>
+      </form>}
+    </article>
   </section>;
 }
 

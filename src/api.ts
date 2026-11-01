@@ -1,3 +1,5 @@
+export const incomeCategories = ['Mieteinnahmen', 'Reinigungspauschale', 'Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
+
 export interface User {
   id: number;
   name: string;
@@ -61,7 +63,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     },
     body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
   }).catch(() => { throw new Error('Server nicht erreichbar oder Zeitüberschreitung. Bitte erneut versuchen.'); });
-  const data = (await response.json().catch(() => ({ error: `Unerwartete Serverantwort (HTTP ${response.status}).` }))) as T & { error?: string };
+  const data = (await response.json().catch(() => { throw new Error(`Unerwartete Serverantwort (HTTP ${response.status}).`); })) as T & { error?: string };
   if (!response.ok) {
     throw new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.');
   }

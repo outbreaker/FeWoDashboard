@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, apiUrl, DashboardData, euro, initializeSession, Property, Transaction, User } from './api';
+import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews from './FeatureViews';
 import AdminPanel from './AdminPanel';
@@ -12,7 +12,6 @@ import logo from './logo.svg';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin' | 'settings';
 
-const incomeCategories = ['Mieteinnahmen', 'Reinigungspauschale', 'Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 
 function Icon({ name }: { name: string }) {

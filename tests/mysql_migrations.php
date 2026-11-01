@@ -76,6 +76,37 @@ try {
         $equal('Google address foreign key retained', (int)$db->query('SELECT COUNT(*) FROM google_login_emails')->fetchColumn(), 0);
         $db->exec('DROP TABLE google_login_emails, oauth_accounts, documents, bookings, loans, transactions, properties, users');
     }
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sql'));
+    $tracking = (string)file_get_contents(__DIR__ . '/../database/migrations/011_document_tracking.sql');
+    $apply($tracking);
+    $apply($tracking);
+    $db->exec("INSERT INTO users (id, email, password_hash, name) VALUES (1, 'documents@example.test', '', 'Documents')");
+    $db->exec("INSERT INTO properties (id, user_id, name) VALUES (1, 1, 'First'), (2, 1, 'Second')");
+    $db->exec("INSERT INTO documents (id, user_id, property_id, document_type, storage_key, original_name, mime_type) VALUES
+        (1, 1, 1, 'Rechnung', 'first.pdf', 'first.pdf', 'application/pdf'),
+        (2, 1, 1, 'Rechnung', 'second.pdf', 'second.pdf', 'application/pdf'),
+        (3, 1, 2, 'Rechnung', 'third.pdf', 'third.pdf', 'application/pdf')");
+    $hash = hash('sha256', 'fixture');
+    $db->exec("INSERT INTO document_file_hashes VALUES (1, 1, '$hash'), (3, 2, '$hash')");
+    try {
+        $db->exec("INSERT INTO document_file_hashes VALUES (2, 1, '$hash')");
+        throw new RuntimeException('Duplicate content hash accepted.');
+    } catch (PDOException $error) {
+        $equal('Document content uniqueness per property', (int)$error->errorInfo[1], 1062);
+    }
+    $db->exec("INSERT INTO transactions (id, user_id, property_id, kind, category, amount, transaction_date) VALUES
+        (1, 1, 1, 'expense', 'Strom', 42.5, '2026-11-01'), (2, 1, 1, 'income', 'Mieteinnahmen', 100, '2026-11-01')");
+    $db->exec('INSERT INTO document_transactions VALUES (1, 1)');
+    try {
+        $db->exec('INSERT INTO document_transactions VALUES (1, 2)');
+        throw new RuntimeException('Duplicate document booking accepted.');
+    } catch (PDOException $error) {
+        $equal('One confirmed booking per document', (int)$error->errorInfo[1], 1062);
+    }
+    $db->exec('DELETE FROM documents WHERE id = 1');
+    $equal('Document deletion preserves MySQL transactions', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), 2);
+    $equal('Document deletion cascades hash', (int)$db->query('SELECT COUNT(*) FROM document_file_hashes WHERE document_id = 1')->fetchColumn(), 0);
+    $equal('Document deletion cascades link', (int)$db->query('SELECT COUNT(*) FROM document_transactions')->fetchColumn(), 0);
 } finally {
     $db->exec("DROP DATABASE `$schema`");
 }
