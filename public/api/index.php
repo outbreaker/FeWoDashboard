@@ -7,6 +7,7 @@ require __DIR__ . '/finance_helpers.php';
 require __DIR__ . '/tax_report.php';
 require __DIR__ . '/travel_helpers.php';
 require __DIR__ . '/oauth_helpers.php';
+require __DIR__ . '/tenant_helpers.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -63,22 +64,18 @@ function require_admin(array $user): void
 
 function require_property_access(PDO $db, array $user, int $propertyId, string $permission = 'view'): void
 {
-    $property = $db->prepare('SELECT user_id FROM properties WHERE id = ?');
+    $property = $db->prepare('SELECT tenant_id FROM properties WHERE id = ?');
     $property->execute([$propertyId]);
-    $ownerId = $property->fetchColumn();
-    if ($ownerId === false) {
+    $tenantId = $property->fetchColumn();
+    if ($tenantId === false) {
         respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
     }
-    if (($user['role'] ?? '') === 'admin' || (int)$ownerId === (int)$user['id']) {
-        return;
+    $selected = requested_tenant_id();
+    if ($selected !== null && $selected !== (int)$tenantId) {
+        respond(['error' => 'Die Ferienwohnung gehört nicht zum gewählten Mandanten.'], 403);
     }
-    $grant = $db->prepare('SELECT can_view, can_edit FROM property_access WHERE user_id = ? AND property_id = ?');
-    $grant->execute([(int)$user['id'], $propertyId]);
-    $access = $grant->fetch();
-    if (!$access || !(bool)$access['can_view']) {
-        respond(['error' => 'Für diese Ferienwohnung wurde kein Zugriff erteilt.'], 403);
-    }
-    if ($permission === 'edit' && !(bool)$access['can_edit']) {
+    $tenant = tenant_access($db, $user, (int)$tenantId);
+    if ($permission === 'edit' && $user['role'] !== 'admin' && $tenant['membership_role'] === 'viewer') {
         respond(['error' => 'Für diese Ferienwohnung wurde nur Lesezugriff erteilt.'], 403);
     }
 }
@@ -280,11 +277,19 @@ try {
                 $canCreate = 1;
             } else {
                 $role = 'user';
-                $status = 'pending';
+                $status = 'active';
                 $canCreate = 0;
             }
             $statement = $db->prepare('INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, ?, ?, ?)');
             $statement->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role, $status, $canCreate]);
+            $registeredId = (int)$db->lastInsertId();
+            $tenantName = trim((string)($input['tenant_name'] ?? ''));
+            $invitationCode = trim((string)($input['invitation_code'] ?? ''));
+            if ($tenantName !== '' && $invitationCode !== '') {
+                throw new DomainException('Bitte entweder einen Mandanten erstellen oder einen Einladungscode verwenden.', 422);
+            }
+            if ($tenantName !== '') create_tenant($db, $registeredId, $tenantName);
+            if ($invitationCode !== '') consume_tenant_invitation($db, $registeredId, $invitationCode);
             $db->commit();
         } catch (PDOException $error) {
             if ($db->inTransaction()) {
@@ -302,7 +307,7 @@ try {
         }
         session_regenerate_id(true);
         $_SESSION['user'] = [
-            'id' => (int)$db->lastInsertId(), 'name' => $name, 'email' => $email, 'role' => $role,
+            'id' => $registeredId, 'name' => $name, 'email' => $email, 'role' => $role,
             'account_status' => $status, 'can_create_properties' => (bool)$canCreate,
         ];
         respond(['user' => $_SESSION['user']], 201);
@@ -433,12 +438,11 @@ try {
         respond(['email' => $user['email'], 'google_login_email' => $email]);
     }
     $isAdmin = $user['role'] === 'admin';
-    if ($isAdmin) {
-        $visibleQuery = $db->query('SELECT id FROM properties');
-    } else {
-        $visibleQuery = $db->prepare('SELECT id FROM properties WHERE user_id = ? UNION SELECT property_id AS id FROM property_access WHERE user_id = ? AND can_view = 1');
-        $visibleQuery->execute([$userId, $userId]);
-    }
+    require __DIR__ . '/tenant_routes.php';
+    $selectedTenantId = requested_tenant_id();
+    if ($selectedTenantId !== null) tenant_access($db, $user, $selectedTenantId);
+    $visibleQuery = $db->prepare("SELECT p.id FROM properties p JOIN tenants t ON t.id = p.tenant_id LEFT JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = ? WHERE t.status = 'active' AND (m.user_id IS NOT NULL OR ? = 'admin')" . ($selectedTenantId === null ? '' : ' AND t.id = ?'));
+    $visibleQuery->execute($selectedTenantId === null ? [$userId, $user['role']] : [$userId, $user['role'], $selectedTenantId]);
     $visiblePropertyIds = array_map('intval', $visibleQuery->fetchAll(PDO::FETCH_COLUMN));
     $visiblePropertySql = $visiblePropertyIds ? implode(',', $visiblePropertyIds) : '0';
 
@@ -480,27 +484,12 @@ try {
 
     if ($path === '/admin/users' && $method === 'GET') {
         require_admin($user);
-        $users = $db->query('SELECT id, name, email, role, account_status, can_create_properties, created_at FROM users ORDER BY created_at');
-        $access = $db->query('SELECT user_id, property_id, can_view, can_edit FROM property_access ORDER BY user_id, property_id');
-        $properties = $db->query('SELECT id, name, user_id FROM properties ORDER BY name');
+        $users = $db->query('SELECT id, name, email, role, account_status, created_at FROM users ORDER BY created_at');
         $userRows = $users->fetchAll();
-        $accessRows = $access->fetchAll();
-        $propertyRows = $properties->fetchAll();
         foreach ($userRows as &$row) {
             $row['id'] = (int)$row['id'];
-            $row['can_create_properties'] = (bool)$row['can_create_properties'];
         }
-        foreach ($accessRows as &$row) {
-            $row['user_id'] = (int)$row['user_id'];
-            $row['property_id'] = (int)$row['property_id'];
-            $row['can_view'] = (bool)$row['can_view'];
-            $row['can_edit'] = (bool)$row['can_edit'];
-        }
-        foreach ($propertyRows as &$row) {
-            $row['id'] = (int)$row['id'];
-            $row['user_id'] = (int)$row['user_id'];
-        }
-        respond(['users' => $userRows, 'access' => $accessRows, 'properties' => $propertyRows]);
+        respond(['users' => $userRows]);
     }
 
     if (preg_match('#^/admin/users/(\d+)$#', $path, $matches) === 1 && $method === 'PUT') {
@@ -508,51 +497,32 @@ try {
         $targetId = (int)$matches[1];
         $input = request_data();
         $status = $input['account_status'] ?? '';
-        $canCreate = filter_var($input['can_create_properties'] ?? null, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        if ($targetId === $userId || !in_array($status, ['active', 'pending', 'disabled'], true) || $canCreate === null) {
-            respond(['error' => 'Bitte prüfen Sie Kontostatus und Erstellungsberechtigung.'], 422);
+        $role = $input['role'] ?? '';
+        if ($targetId === $userId || !in_array($status, ['active', 'pending', 'disabled'], true) || !in_array($role, ['admin', 'user'], true)) {
+            respond(['error' => 'Bitte Kontostatus und Plattformrolle prüfen. Das eigene Konto kann hier nicht geändert werden.'], 422);
         }
-        $target = $db->prepare("SELECT id FROM users WHERE id = ? AND role <> 'admin'");
-        $target->execute([$targetId]);
-        if (!$target->fetchColumn()) {
-            respond(['error' => 'Benutzer nicht gefunden oder nicht änderbar.'], 404);
-        }
-        $update = $db->prepare('UPDATE users SET account_status = ?, can_create_properties = ? WHERE id = ?');
-        $update->execute([$status, (int)$canCreate, $targetId]);
-        respond(['ok' => true]);
-    }
-
-    if ($path === '/admin/property-access' && $method === 'PUT') {
-        require_admin($user);
-        $input = request_data();
-        $targetId = filter_var($input['user_id'] ?? null, FILTER_VALIDATE_INT);
-        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
-        $canView = filter_var($input['can_view'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        $canEdit = filter_var($input['can_edit'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
-        if (!$targetId || !$propertyId || $canView === null || $canEdit === null) {
-            respond(['error' => 'Ungültige Benutzer- oder Wohnungsberechtigung.'], 422);
-        }
-        $target = $db->prepare("SELECT id FROM users WHERE id = ? AND role <> 'admin'");
-        $target->execute([$targetId]);
-        $property = $db->prepare('SELECT id FROM properties WHERE id = ?');
-        $property->execute([$propertyId]);
-        if (!$target->fetchColumn() || !$property->fetchColumn()) {
-            respond(['error' => 'Benutzer oder Ferienwohnung nicht gefunden.'], 404);
-        }
-        if (!$canView && !$canEdit) {
-            $delete = $db->prepare('DELETE FROM property_access WHERE user_id = ? AND property_id = ?');
-            $delete->execute([$targetId, $propertyId]);
-        } else {
-            $canView = $canView || $canEdit;
-            $exists = $db->prepare('SELECT id FROM property_access WHERE user_id = ? AND property_id = ?');
-            $exists->execute([$targetId, $propertyId]);
-            if ($exists->fetchColumn()) {
-                $save = $db->prepare('UPDATE property_access SET can_view = ?, can_edit = ?, granted_by = ? WHERE user_id = ? AND property_id = ?');
-                $save->execute([(int)$canView, (int)$canEdit, $userId, $targetId, $propertyId]);
-            } else {
-                $save = $db->prepare('INSERT INTO property_access (user_id, property_id, can_view, can_edit, granted_by) VALUES (?, ?, ?, ?, ?)');
-                $save->execute([$targetId, $propertyId, (int)$canView, (int)$canEdit, $userId]);
+        $db->beginTransaction();
+        try {
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            $actor = $db->prepare("SELECT role FROM users WHERE id = ? AND account_status = 'active'");
+            $actor->execute([$userId]);
+            if ($actor->fetchColumn() !== 'admin') throw new DomainException('Die Administratorberechtigung ist nicht mehr verfügbar.', 403);
+            $target = $db->prepare('SELECT id FROM users WHERE id = ?');
+            $target->execute([$targetId]);
+            if (!$target->fetchColumn()) throw new DomainException('Benutzer nicht gefunden.', 404);
+            if ($status !== 'active') {
+                $owners = $db->prepare("SELECT m.tenant_id FROM tenant_memberships m WHERE m.user_id = ? AND m.role = 'owner' AND NOT EXISTS (SELECT 1 FROM tenant_memberships other JOIN users u ON u.id = other.user_id WHERE other.tenant_id = m.tenant_id AND other.user_id <> m.user_id AND other.role = 'owner' AND u.account_status = 'active')");
+                $owners->execute([$targetId]);
+                if ($owners->fetchColumn()) throw new DomainException('Bitte zuerst einen weiteren aktiven Owner für die Mandanten dieses Nutzers benennen.', 409);
             }
+            $db->prepare('UPDATE users SET account_status = ?, role = ? WHERE id = ?')->execute([$status, $role, $targetId]);
+            if ((int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin' AND account_status = 'active'")->fetchColumn() === 0) {
+                throw new DomainException('Mindestens ein aktiver Plattformadministrator muss erhalten bleiben.', 409);
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
         }
         respond(['ok' => true]);
     }
@@ -560,7 +530,7 @@ try {
     require __DIR__ . '/travel_routes.php';
 
     if ($path === '/properties' && $method === 'GET') {
-        $statement = $db->query("SELECT p.id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN p.user_id = {$userId} OR " . ($isAdmin ? '1' : '0') . " THEN 1 ELSE COALESCE(pa.can_edit, 0) END AS can_edit FROM properties p LEFT JOIN property_access pa ON pa.property_id = p.id AND pa.user_id = {$userId} WHERE " . ($isAdmin ? '1=1' : "p.user_id = {$userId} OR pa.can_view = 1") . ' ORDER BY p.created_at');
+        $statement = $db->query("SELECT p.id, p.tenant_id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN " . ($isAdmin ? '1' : '0') . " = 1 OR m.role IN ('owner', 'user') THEN 1 ELSE 0 END AS can_edit FROM properties p LEFT JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = {$userId} WHERE p.id IN ({$visiblePropertySql}) ORDER BY p.created_at");
         $properties = $statement->fetchAll();
         foreach ($properties as &$property) {
             $property['can_edit'] = (bool)$property['can_edit'];
@@ -575,8 +545,9 @@ try {
         $propertyId = $updating ? (int)$propertyMatches[1] : 0;
         if ($updating) {
             require_property_access($db, $user, $propertyId, 'edit');
-        } elseif (!$isAdmin && !$user['can_create_properties']) {
-            respond(['error' => 'Der Administrator muss zuerst das Anlegen von Ferienwohnungen freigeben.'], 403);
+        } else {
+            if ($selectedTenantId === null) respond(['error' => 'Bitte zuerst einen Mandanten wählen.'], 422);
+            tenant_access($db, $user, $selectedTenantId, true);
         }
         $input = request_data();
         $name = trim((string)($input['name'] ?? ''));
@@ -600,8 +571,8 @@ try {
             $statement->execute([$name, $address, $price, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate, $propertyId]);
             respond(['id' => $propertyId]);
         }
-        $statement = $db->prepare('INSERT INTO properties (user_id, name, address, purchase_price, purchase_date, living_area, inventory_price, building_share, land_share, depreciation_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $statement->execute([$userId, $name, $address, $price, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate]);
+        $statement = $db->prepare('INSERT INTO properties (user_id, tenant_id, name, address, purchase_price, purchase_date, living_area, inventory_price, building_share, land_share, depreciation_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $statement->execute([$userId, $selectedTenantId, $name, $address, $price, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate]);
         respond(['id' => (int)$db->lastInsertId()], 201);
     }
 
@@ -1577,6 +1548,9 @@ try {
     }
 
     respond(['error' => 'Endpunkt nicht gefunden.'], 404);
+} catch (DomainException $error) {
+    if ($db->inTransaction()) $db->rollBack();
+    respond(['error' => $error->getMessage()], in_array($error->getCode(), [403, 404, 405, 409, 422], true) ? $error->getCode() : 422);
 } catch (Throwable $error) {
     error_log($error->getMessage());
     if (isset($failure) && preg_match('#^/oauth/(google|microsoft)/callback$#', $path) === 1) {

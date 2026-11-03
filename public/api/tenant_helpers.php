@@ -1,0 +1,57 @@
+<?php
+declare(strict_types=1);
+
+function requested_tenant_id(): ?int
+{
+    $value = $_SERVER['HTTP_X_TENANT_ID'] ?? ($_GET['tenant_id'] ?? null);
+    if ($value === null || $value === '') return null;
+    $id = filter_var($value, FILTER_VALIDATE_INT);
+    if (!$id || $id < 1) respond(['error' => 'Ungültiger Mandant.'], 422);
+    return $id;
+}
+
+function tenant_access(PDO $db, array $user, int $tenantId, bool $owner = false, bool $allowSuspended = false): array
+{
+    $query = $db->prepare('SELECT t.*, m.role AS membership_role FROM tenants t LEFT JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = ? WHERE t.id = ?');
+    $query->execute([(int)$user['id'], $tenantId]);
+    $tenant = $query->fetch();
+    if (!$tenant || ($user['role'] !== 'admin' && (!$tenant['membership_role'] || ($owner && $tenant['membership_role'] !== 'owner')))) {
+        respond(['error' => 'Keine Berechtigung für diesen Mandanten.'], 403);
+    }
+    if (!$allowSuspended && $tenant['status'] !== 'active') {
+        respond(['error' => 'Dieser Mandant ist gesperrt.'], 403);
+    }
+    return $tenant;
+}
+
+function create_tenant(PDO $db, int $userId, string $name): int
+{
+    $name = trim($name);
+    if ($name === '' || mb_strlen($name) > 160) {
+        throw new DomainException('Bitte einen Mandantennamen mit maximal 160 Zeichen eingeben.', 422);
+    }
+    $db->prepare('INSERT INTO tenants (name, created_by) VALUES (?, ?)')->execute([$name, $userId]);
+    $id = (int)$db->lastInsertId();
+    $db->prepare("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (?, ?, 'owner')")->execute([$id, $userId]);
+    return $id;
+}
+
+function consume_tenant_invitation(PDO $db, int $userId, string $code): void
+{
+    $code = trim($code);
+    if (strlen($code) !== 64 || !ctype_xdigit($code)) {
+        throw new DomainException('Der Einladungscode ist ungültig oder bereits verbraucht.', 422);
+    }
+    // The caller holds admin_bootstrap_lock throughout registration/join and membership changes.
+    $query = $db->prepare("SELECT i.* FROM tenant_invitations i JOIN tenants t ON t.id = i.tenant_id WHERE i.token_hash = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND t.status = 'active'");
+    $query->execute([hash('sha256', $code)]);
+    $invitation = $query->fetch();
+    if (!$invitation) throw new DomainException('Der Einladungscode ist ungültig oder bereits verbraucht.', 422);
+    $member = $db->prepare('SELECT 1 FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?');
+    $member->execute([$invitation['tenant_id'], $userId]);
+    if ($member->fetchColumn()) throw new DomainException('Du bist bereits Mitglied dieses Mandanten.', 409);
+    $consume = $db->prepare('UPDATE tenant_invitations SET used_at = CURRENT_TIMESTAMP, used_by = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL');
+    $consume->execute([$userId, $invitation['id']]);
+    if ($consume->rowCount() !== 1) throw new DomainException('Der Einladungscode wurde bereits verbraucht.', 422);
+    $db->prepare('INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (?, ?, ?)')->execute([$invitation['tenant_id'], $userId, $invitation['role']]);
+}

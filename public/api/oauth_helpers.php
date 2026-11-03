@@ -86,11 +86,11 @@ function google_login_user(PDO $db, array $profile): array
                 $name = isset($profile['name']) && is_string($profile['name']) ? trim($profile['name']) : '';
                 $name = $name === '' ? $email : $name;
                 $name = mb_substr($name, 0, 120);
-                $insert = $db->prepare("INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, 'user', 'pending', 0)");
+                $insert = $db->prepare("INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, 'user', 'active', 0)");
                 $insert->execute([$name, $email, password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT)]);
                 $user = [
                     'id' => (int)$db->lastInsertId(), 'name' => $name, 'email' => $email,
-                    'role' => 'user', 'account_status' => 'pending', 'can_create_properties' => false,
+                    'role' => 'user', 'account_status' => 'active', 'can_create_properties' => false,
                 ];
             }
             if ($user['account_status'] === 'disabled') {

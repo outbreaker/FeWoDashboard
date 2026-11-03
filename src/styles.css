@@ -58,6 +58,12 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .breadcrumb span { margin: 0 9px; color: #c3cac5; }
 .breadcrumb strong { color: #506058; font-weight: 600; }
 .topbar-actions { display: flex; align-items: center; gap: 18px; }
+.tenant-selector { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; }
+.tenant-selector select { max-width: min(45vw, 360px); padding: 5px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
+.tenant-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 24px; margin-top: 24px; }
+.tenant-actions { margin: 20px 0; flex-wrap: wrap; }
+.invitation-code { display: grid; gap: 8px; margin: 16px 0; font-size: 12px; }
+.invitation-code input { width: 100%; padding: 10px; font-family: monospace; }
 .icon-button { display: grid; width: 32px; height: 32px; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: #67766c; }
 .icon-button svg { width: 16px; }
 .topbar-date { color: #78857d; font-size: 11px; }
@@ -305,7 +311,7 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .modal > .muted { margin: 0 0 22px; }
 .modal-form, .auth-form { display: grid; gap: 14px; }
 label { display: grid; gap: 6px; color: #59685f; font-size: 10px; font-weight: 600; }
-input, .modal-form select { width: 100%; height: 39px; padding: 0 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
+input, .modal-form select, .auth-form select { width: 100%; height: 39px; padding: 0 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
 input::placeholder { color: #aeb7b0; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .segmented-control { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 7px; background: #f0f3ef; }

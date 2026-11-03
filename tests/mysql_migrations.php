@@ -107,6 +107,50 @@ try {
     $equal('Document deletion preserves MySQL transactions', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), 2);
     $equal('Document deletion cascades hash', (int)$db->query('SELECT COUNT(*) FROM document_file_hashes WHERE document_id = 1')->fetchColumn(), 0);
     $equal('Document deletion cascades link', (int)$db->query('SELECT COUNT(*) FROM document_transactions')->fetchColumn(), 0);
+
+    foreach (glob(__DIR__ . '/../database/migrations/*.sql') as $path) {
+        if (str_ends_with($path, '.sqlite.sql')) continue;
+        $number = (int)basename($path);
+        if ($number >= 2 && $number <= 10) $apply((string)file_get_contents($path));
+    }
+    $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES
+        (2, 'second-owner@example.test', '', 'Second owner', 'active'),
+        (3, 'editor@example.test', '', 'Editor', 'active'),
+        (4, 'viewer@example.test', '', 'Viewer', 'active'),
+        (5, 'denied@example.test', '', 'Denied', 'active')");
+    $db->exec("INSERT INTO properties (id, user_id, name) VALUES (3, 2, 'Other tenant')");
+    $db->exec("INSERT INTO property_access (user_id, property_id, can_view, can_edit, granted_by) VALUES
+        (1, 1, 1, 0, 1), (3, 1, 1, 0, 1), (3, 2, 1, 1, 1),
+        (4, 1, 1, 0, 1), (4, 3, 1, 1, 2), (5, 1, 0, 1, 1)");
+    $propertiesBefore = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/012_tenants.sql'));
+    $propertiesAfter = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
+    foreach ($propertiesAfter as &$property) unset($property['tenant_id']);
+    unset($property);
+    $equal('Tenant upgrade preserves complete MySQL property rows', $propertiesAfter, $propertiesBefore);
+    $equal('Tenant upgrade groups properties by legacy owner', array_map('intval', $db->query('SELECT tenant_id FROM properties ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), [1, 1, 2]);
+    $equal('Tenant upgrade creates tenants only for property owners', (int)$db->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 2);
+    $equal('Tenant upgrade preserves owner despite self viewer grant', $db->query('SELECT role FROM tenant_memberships WHERE tenant_id = 1 AND user_id = 1')->fetchColumn(), 'owner');
+    $equal('Tenant upgrade takes highest legacy grant', $db->query('SELECT role FROM tenant_memberships WHERE tenant_id = 1 AND user_id = 3')->fetchColumn(), 'user');
+    $equal('Tenant upgrade preserves viewer', $db->query('SELECT role FROM tenant_memberships WHERE tenant_id = 1 AND user_id = 4')->fetchColumn(), 'viewer');
+    $equal('Tenant upgrade preserves separate tenant role', $db->query('SELECT role FROM tenant_memberships WHERE tenant_id = 2 AND user_id = 4')->fetchColumn(), 'user');
+    $equal('Tenant upgrade ignores grants without visibility', (int)$db->query('SELECT COUNT(*) FROM tenant_memberships WHERE user_id = 5')->fetchColumn(), 0);
+    foreach (["INSERT INTO properties (user_id, name) VALUES (1, 'No tenant')", 'UPDATE properties SET tenant_id = NULL WHERE id = 1'] as $sql) {
+        try {
+            $db->exec($sql);
+            throw new RuntimeException('Nullable MySQL tenant_id accepted.');
+        } catch (PDOException $error) {
+            $equal('MySQL tenant_id is mandatory', in_array((int)$error->errorInfo[1], [1048, 1364], true), true);
+        }
+    }
+    $codeHash = hash('sha256', 'one-time-code');
+    $db->exec("INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (1, '$codeHash', 'viewer', 1)");
+    $db->exec('DELETE FROM tenants WHERE id = 1');
+    foreach (['properties' => 'tenant_id = 1', 'tenant_memberships' => 'tenant_id = 1', 'tenant_invitations' => 'tenant_id = 1', 'documents' => 'property_id IN (1, 2)', 'transactions' => 'property_id IN (1, 2)', 'document_file_hashes' => 'property_id IN (1, 2)'] as $table => $where) {
+        $equal("MySQL tenant deletion cascades $table", (int)$db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn(), 0);
+    }
+    $equal('MySQL tenant deletion preserves foreign property', (int)$db->query('SELECT COUNT(*) FROM properties WHERE id = 3')->fetchColumn(), 1);
+    $equal('MySQL tenant deletion preserves users', (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn(), 5);
 } finally {
     $db->exec("DROP DATABASE `$schema`");
 }
