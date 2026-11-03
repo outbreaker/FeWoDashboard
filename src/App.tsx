@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, Transaction, User } from './api';
+import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews from './FeatureViews';
 import AdminPanel from './AdminPanel';
@@ -327,7 +327,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           <label className="tenant-selector">Mandant<select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
             selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
-          }}><option value="" disabled>Bitte Mandanten wählen</option>{tenants.filter((tenant) => tenant.status === 'active').map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ?? 'Admin'})</option>)}</select></label>
+          }}><option value="" disabled>Bitte Mandanten wählen</option>{tenants.filter((tenant) => tenant.status === 'active').map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : 'Admin'})</option>)}</select></label>
           <div className="topbar-actions"><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span></div>
         </header>
 

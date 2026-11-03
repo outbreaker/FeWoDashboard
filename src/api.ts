@@ -46,6 +46,7 @@ let tenantId: number | null = null;
 const apiBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api`;
 
 export type TenantRole = 'owner' | 'user' | 'viewer';
+export const tenantRoleLabels: Record<TenantRole, string> = { viewer: 'Viewer', user: 'Editor', owner: 'Owner' };
 export interface Tenant {
   id: number;
   name: string;

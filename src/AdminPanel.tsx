@@ -29,7 +29,7 @@ export default function AdminPanel({ userId, onError }: { userId: number; onErro
   };
   return <section className="panel admin-section">
     <div className="panel-heading"><div><span className="eyebrow">PLATTFORMVERWALTUNG</span><h2>Benutzer &amp; Admins</h2></div><button className="button button-light" onClick={() => void refresh()}>Aktualisieren</button></div>
-    <p className="muted">Admin ist eine zusätzliche Plattformrolle. Owner-, User- und Viewer-Rechte werden je Mandant vergeben. Das eigene Plattformkonto kann hier nicht geändert werden.</p>
+    <p className="muted">Admin ist eine zusätzliche Plattformrolle. Owner-, Editor- und Viewer-Rechte werden je Mandant vergeben. Das eigene Plattformkonto kann hier nicht geändert werden.</p>
     {!users ? <p>Lädt …</p> : <div className="table-scroll"><table><thead><tr><th>Benutzer</th><th>Status</th><th>Plattformrolle</th><th /></tr></thead><tbody>{users.map((user) => <tr key={user.id}>
       <td><strong>{user.name}</strong><br /><small>{user.email}</small></td>
       <td><select disabled={user.id === userId || saving !== null} aria-label={`Kontostatus ${user.name}`} value={user.account_status} onChange={(event) => update(user.id, { account_status: event.target.value as User['account_status'] })}><option value="active">Aktiv</option><option value="pending">Wartet auf Freigabe</option><option value="disabled">Deaktiviert</option></select></td>

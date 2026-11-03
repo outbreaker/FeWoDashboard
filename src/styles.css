@@ -462,6 +462,8 @@ input::placeholder { color: #aeb7b0; }
 .account-pending p { max-width: 430px; margin: 0 0 22px; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .admin-panel { display: grid; gap: 15px; }
 .admin-section { min-width: 0; padding: 19px; }
+.admin-section td:first-child { display: table-cell; }
+.admin-section td { vertical-align: middle; }
 .admin-section .panel-heading { margin-bottom: 15px; }
 .admin-section td select { max-width: 180px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
 .admin-section input[type='checkbox'] { accent-color: var(--green); }

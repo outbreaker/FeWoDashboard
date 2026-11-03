@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { api, Tenant, TenantRole, User } from './api';
+import { api, Tenant, TenantRole, tenantRoleLabels, User } from './api';
 
 interface Member { id: number; name: string; email: string; role: TenantRole }
 interface Invitation { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null }
-const roleOptions = <><option value="user">User</option><option value="viewer">Viewer</option><option value="owner">Owner</option></>;
+const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
 export default function TenantPanel({ tenants, user, onChange, onError }: {
   tenants: Tenant[]; user: User; onChange: () => Promise<void>; onError: (message: string) => void;
@@ -48,8 +48,8 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   return <div className="admin-panel">
     <section className="panel admin-section">
       <div className="panel-heading"><div><span className="eyebrow">DEINE ARBEITSBEREICHE</span><h2>Mandanten</h2></div><button className="button button-light" disabled={busy} onClick={() => void perform(async () => {})}>Aktualisieren</button></div>
-      <p className="muted">Owner verwalten Mitglieder und legen Ferienwohnungen an. User bearbeiten bestehende Wohnungen, Dokumente und Berichte. Viewer haben ausschließlich Lesezugriff.</p>
-      <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ?? 'Admin (Plattform)'}</td><td>{(tenant.role === 'owner' || isAdmin) && <button className="button button-light" onClick={() => setManagingId(tenant.id)}>Verwalten</button>}</td></tr>)}</tbody></table></div>
+      <p className="muted">Owner verwalten Mitglieder und legen Ferienwohnungen an. Editor bearbeiten bestehende Wohnungen, Dokumente und Berichte. Viewer haben ausschließlich Lesezugriff.</p>
+      <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td>{(tenant.role === 'owner' || isAdmin) && <button className="button button-light" onClick={() => setManagingId(tenant.id)}>Verwalten</button>}</td></tr>)}</tbody></table></div>
       {tenants.length === 0 && <p>Noch kein Mandant zugeordnet. Erstelle einen Mandanten oder verwende einen Einladungscode.</p>}
       <div className="tenant-forms">
         <form className="modal-form" onSubmit={(event) => createOrJoin(event, false)}><h3>Neuen Mandanten erstellen</h3><label>Mandantenname<input name="name" required maxLength={160} /></label><button className="button button-dark" disabled={busy}>Erstellen &amp; Owner werden</button></form>
@@ -90,9 +90,9 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
           event.preventDefault();
           const role = new FormData(event.currentTarget).get('role');
           void perform(async () => { setCode((await api<{ code: string }>(`/tenants/${managing.id}/invitations`, 'POST', { role })).code); });
-        }}><label>Rolle für neue Mitglieder<select name="role">{roleOptions}</select></label><button className="button button-dark" disabled={busy}>Einmalcode erzeugen</button></form>
+        }}><label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label><button className="button button-dark" disabled={busy}>Einmalcode erzeugen</button></form>
         {code && <label className="invitation-code">Einmalcode – jetzt kopieren, er wird nur einmal angezeigt<input readOnly value={code} onFocus={(event) => event.target.select()} /></label>}
-        <div className="table-scroll"><table><thead><tr><th>Erstellt</th><th>Rolle</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td>{invitation.created_at}</td><td>{invitation.role}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : 'Offen'}</td><td>{!invitation.used_at && !invitation.revoked_at && <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>}</td></tr>)}</tbody></table></div>
+        <div className="table-scroll"><table><thead><tr><th>Erstellt</th><th>Rolle</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td>{invitation.created_at}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : 'Offen'}</td><td>{!invitation.used_at && !invitation.revoked_at && <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>}</td></tr>)}</tbody></table></div>
       </>}
     </section>}
   </div>;

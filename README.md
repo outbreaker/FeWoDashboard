@@ -42,7 +42,7 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 
 - Registrierung und Anmeldung mit PHP-Sessions, `password_hash`, SameSite-/HttpOnly-Cookies und CSRF-Prüfung
 - Erstes Administratorkonto nur mit `ADMIN_REGISTRATION_CODE`; weitere Registrierungen sind direkt aktiv und erhalten nur Zugriff auf ihre Mandanten
-- Mandantenverwaltung mit Owner-/User-/Viewer-Rollen, einmalig verwendbaren Einladungen und zusätzlicher Plattform-Adminrolle
+- Mandantenverwaltung mit Owner-/Editor-/Viewer-Rollen, einmalig verwendbaren Einladungen und zusätzlicher Plattform-Adminrolle
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
 - Mandantenbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
 - Kreditverwaltung mit Tilgungsplan und Sondertilgungen; regelmäßige Ausgaben mit monatlichem, vierteljährlichem, halbjährlichem oder jährlichem Intervall
@@ -61,8 +61,8 @@ Bei **Konto erstellen** optional einen neuen Mandanten anlegen (automatisch **Ow
 | Rolle | Berechtigungen |
 |---|---|
 | Admin (zusätzliche Plattformrolle) | Alle Mandanten verwalten, umbenennen, sperren/entsperren und mit sämtlichen Daten und Dokumenten endgültig löschen; Konten aktivieren/deaktivieren und weitere Admins benennen. |
-| Owner (je Mandant) | Neue Ferienwohnungen anlegen, bestehende Daten bearbeiten, Mitglieder entfernen und deren Rolle ändern; Einmalcodes für User, Viewer oder weitere Owner erzeugen und widerrufen. |
-| User (je Mandant) | Bestehende Ferienwohnungen und deren Daten bearbeiten, Dokumente hochladen, Reports erstellen; keine neuen Ferienwohnungen und keine Mitgliederverwaltung. |
+| Owner (je Mandant) | Neue Ferienwohnungen anlegen, bestehende Daten bearbeiten, Mitglieder entfernen und deren Rolle ändern; Einmalcodes für Editor, Viewer oder weitere Owner erzeugen und widerrufen. |
+| Editor (je Mandant) | Bestehende Ferienwohnungen und deren Daten bearbeiten, Dokumente hochladen, Reports erstellen; keine neuen Ferienwohnungen und keine Mitgliederverwaltung. |
 | Viewer (je Mandant) | Alle Wohnungsdaten, Dokumente und Reports einschließlich Downloads/Exporten lesen; nichts verändern. |
 
 Ein Konto kann in beliebig vielen Mandanten unterschiedliche Rollen besitzen. Admins können zusätzlich selbst Owner sein. **Nutzerverwaltung** regelt ausschließlich den Kontostatus und die zusätzliche Adminrolle; die Mandantenrollen werden unter **Mandanten & Mitglieder → Verwalten** vergeben. Das eigene Plattformkonto kann dort nicht geändert werden; mindestens ein aktiver Admin und je Mandant ein aktiver Owner bleiben erhalten. Vor dem Deaktivieren eines alleinigen Owners muss ein weiterer aktiver Owner benannt werden.
@@ -71,7 +71,9 @@ Einladungscodes sind zufällige 256-Bit-Werte, werden nur direkt nach dem Erzeug
 
 Gesperrte Mandanten sind für alle Rollen vom Wohnungsdatenzugriff ausgeschlossen; Admins können sie weiterhin verwalten, entsperren oder löschen. Das Entfernen eines Mitglieds und Rollenänderungen wirken serverseitig auch auf bestehende Sitzungen. Das Löschen eines Mandanten erhält die Benutzerkonten und andere Mandanten.
 
-Migration **012_tenants** ordnet bestehende Wohnungen je bisherigem Eigentümer einem Mandanten zu und macht diesen zum Owner. Bisherige Objektfreigaben werden zu Mitgliedschaften: höchstes Bearbeitungsrecht innerhalb des Mandanten ergibt **User**, reines Leserecht **Viewer**. **Dadurch gilt die bisherige Objektfreigabe künftig für alle Wohnungen desselben Mandanten**; diese Mitgliedschaften nach dem Upgrade prüfen. Für getrennte Personenkreise separate Mandanten verwenden. Der vorhandene Admin bleibt Plattformadmin. Alte `property_access`-Einträge und `can_create_properties` bleiben aus Kompatibilitätsgründen gespeichert, vergeben aber keine Rechte mehr; `/admin/property-access` wird nicht mehr unterstützt.
+Migration **012_tenants** ordnet bestehende Wohnungen je bisherigem Eigentümer einem Mandanten zu und macht diesen zum Owner. Bisherige Objektfreigaben werden zu Mitgliedschaften: höchstes Bearbeitungsrecht innerhalb des Mandanten ergibt **Editor**, reines Leserecht **Viewer**. **Dadurch gilt die bisherige Objektfreigabe künftig für alle Wohnungen desselben Mandanten**; diese Mitgliedschaften nach dem Upgrade prüfen. Für getrennte Personenkreise separate Mandanten verwenden. Der vorhandene Admin bleibt Plattformadmin. Alte `property_access`-Einträge und `can_create_properties` bleiben aus Kompatibilitätsgründen gespeichert, vergeben aber keine Rechte mehr; `/admin/property-access` wird nicht mehr unterstützt.
+
+Die Oberfläche nennt die bearbeitende Mandantenrolle **Editor**. Ihr bestehender API-/Datenbankwert `user` bleibt zur Kompatibilität mit Mitgliedschaften und offenen Einladungen unverändert; die Plattformrolle `user` ist davon unabhängig.
 
 Die API akzeptiert `X-Tenant-ID` oder `tenant_id` als Queryparameter zur Mandantenauswahl (auch bei Downloads). Ohne Auswahl liefern Lese-Endpunkte alle zugänglichen aktiven Mandanten; zum Anlegen einer Ferienwohnung ist die Auswahl verpflichtend. Mitgliedschaft und Schreibrechte werden unabhängig von der Oberfläche serverseitig geprüft.
 
