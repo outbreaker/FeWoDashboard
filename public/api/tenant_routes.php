@@ -33,7 +33,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
     $resource = $matches[2] ?? '';
     $targetId = isset($matches[3]) ? (int)$matches[3] : null;
     if ($method === 'GET' && $resource === 'members' && $targetId === null) {
-        tenant_access($db, $user, $tenantId, true, $user['role'] === 'admin');
+        tenant_access($db, $user, $tenantId, 'manage', $user['role'] === 'admin');
         $query = $db->prepare('SELECT u.id, u.name, u.email, m.role FROM tenant_memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? ORDER BY u.name');
         $query->execute([$tenantId]);
         $members = $query->fetchAll();
@@ -41,7 +41,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
         respond(['members' => $members]);
     }
     if ($method === 'GET' && $resource === 'invitations' && $targetId === null) {
-        tenant_access($db, $user, $tenantId, true);
+        tenant_access($db, $user, $tenantId, 'manage');
         $query = $db->prepare('SELECT id, role, created_at, used_at, revoked_at FROM tenant_invitations WHERE tenant_id = ? ORDER BY id DESC');
         $query->execute([$tenantId]);
         respond(['invitations' => $query->fetchAll()]);
@@ -53,7 +53,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
         try {
             // Serialize lifecycle, invitation consumption and last-owner changes.
             $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
-            tenant_access($db, $user, $tenantId, true, $user['role'] === 'admin');
+            tenant_access($db, $user, $tenantId, 'manage', $user['role'] === 'admin');
             if ($resource === '' && in_array($method, ['PUT', 'DELETE'], true)) {
                 if ($method === 'DELETE') {
                     require_admin($user);
@@ -72,7 +72,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
                     $db->prepare('UPDATE tenants SET name = ?, status = ? WHERE id = ?')->execute([$name, $status, $tenantId]);
                 }
             } elseif ($resource === 'invitations' && $method === 'POST' && $targetId === null) {
-                tenant_access($db, $user, $tenantId, true);
+                tenant_access($db, $user, $tenantId, 'manage');
                 $role = $input['role'] ?? 'user';
                 if (!in_array($role, ['owner', 'user', 'viewer'], true)) throw new DomainException('Ungültige Mandantenrolle.', 422);
                 $code = bin2hex(random_bytes(32));

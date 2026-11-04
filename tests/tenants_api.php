@@ -231,6 +231,61 @@ try {
     $db->prepare('INSERT INTO document_file_hashes (document_id, property_id, content_hash) VALUES (?, ?, ?)')->execute([$documentA, $propertyA, hash('sha256', 'alpha.pdf')]);
     $db->prepare('INSERT INTO document_transactions (document_id, transaction_id) VALUES (?, ?)')->execute([$documentA, $transactionA]);
 
+    $adminTenants = $request('/tenants', actor: 'admin')['tenants'];
+    $equal('Platform admin can manage all tenants without membership', array_column($adminTenants, 'role'), [null, null]);
+    $request("/tenants/$alpha/members", actor: 'admin');
+    $request('/admin/users', actor: 'admin', tenant: $beta);
+    $request("/tenants/$alpha", 200, 'PUT', ['name' => 'Alpha'], 'admin');
+    $request("/tenants/$alpha/members/{$editor['id']}", 200, 'PUT', ['role' => 'user'], 'admin');
+    $adminInvite = $invite($alpha, 'viewer', 'admin');
+    $equal('Administrative actions never create owner membership', (int)$db->query('SELECT COUNT(*) FROM tenant_memberships WHERE user_id = ' . (int)$admin['id'])->fetchColumn(), 0);
+    foreach (['/properties' => 'properties', '/transactions' => 'transactions', '/loans' => 'loans', '/bookings' => 'bookings', '/documents' => 'documents', '/recurring-expenses' => 'recurring_expenses', '/trips' => 'trips'] as $path => $key) {
+        $equal("Admin without membership cannot list $key", $request($path, actor: 'admin')[$key], []);
+        $request($path, 403, actor: 'admin', tenant: $alpha);
+    }
+    foreach (['/dashboard', '/tax/euer?year=2026', '/analytics?from=2026-01-01&to=2026-12-31', '/forecast', '/property-tax', '/export.csv', '/export.euer.csv?year=2026'] as $path) {
+        $request($path, 403, actor: 'admin', tenant: $alpha);
+        $equal("Admin aggregate $path does not expose property data", str_contains(json_encode($request($path, actor: 'admin', json: !str_starts_with($path, '/export'))), 'ALPHA-'), false);
+    }
+    $request("/calendar?property_id=$propertyA&year=2026&month=5", 403, actor: 'admin');
+    $request("/properties/$propertyA/travel-origin", 403, actor: 'admin');
+    $request("/documents/$documentA/download", 404, actor: 'admin', json: false);
+    $request("/documents/$documentA", 404, 'DELETE', actor: 'admin');
+    $request("/documents/$documentA/extract", 404, 'POST', [], 'admin');
+    $request('/transactions', 403, 'POST', $transaction, 'admin');
+    $request('/loans', 403, 'POST', $loanInput, 'admin');
+    $request('/calendar/blocks', 403, 'POST', $blockInput, 'admin');
+    $request('/trips', 403, 'POST', $tripInput, 'admin');
+    $request('/recurring-expenses', 403, 'POST', $recurring, 'admin');
+    $request('/properties', 403, 'POST', ['name' => 'Admin must not create'], 'admin', $alpha);
+    $request("/properties/$propertyA", 403, 'PUT', ['name' => 'Admin must not edit'], 'admin');
+
+    $request('/tenants/join', 201, 'POST', ['invitation_code' => $adminInvite], 'admin');
+    $equal('Platform admin can additionally be Viewer', $request('/tenants', actor: 'admin')['tenants'][0]['role'], 'viewer');
+    $equal('Admin Viewer is read-only', $request('/properties', actor: 'admin', tenant: $alpha)['properties'][0]['can_edit'], false);
+    $equal('Admin Viewer can download documents', str_contains($request("/documents/$documentA/download", actor: 'admin', json: false), 'alpha.pdf'), true);
+    $request('/transactions', 403, 'POST', $transaction, 'admin');
+    $request('/loans', 403, 'POST', $loanInput, 'admin');
+    $request('/properties', 403, 'POST', ['name' => 'Admin Viewer must not create'], 'admin', $alpha);
+    $request("/documents/$documentA", 403, 'DELETE', actor: 'admin');
+    $request("/tenants/$alpha/members/{$admin['id']}", 200, 'PUT', ['role' => 'user']);
+    $equal('Admin Editor can edit existing properties', $request('/properties', actor: 'admin', tenant: $alpha)['properties'][0]['can_edit'], true);
+    $adminTransaction = $request('/transactions', 201, 'POST', $transaction, 'admin')['id'];
+    $db->prepare('DELETE FROM transactions WHERE id = ?')->execute([$adminTransaction]);
+    $request('/properties', 403, 'POST', ['name' => 'Admin Editor must not create'], 'admin', $alpha);
+    $request("/tenants/$alpha/members/{$admin['id']}", 200, 'PUT', ['role' => 'owner']);
+    $adminProperty = $request('/properties', 201, 'POST', ['name' => 'Explicit admin Owner'], 'admin', $alpha)['id'];
+    $db->prepare('DELETE FROM properties WHERE id = ?')->execute([$adminProperty]);
+    $request('/properties', 403, actor: 'admin', tenant: $beta);
+    $request('/tenants/join', 201, 'POST', ['invitation_code' => $invite($beta, 'viewer', 'foreign')], 'admin');
+    $equal('Platform admin has independent data roles per tenant', array_column($request('/tenants', actor: 'admin')['tenants'], 'role'), ['owner', 'viewer']);
+    $request('/transactions', 403, 'POST', [...$transaction, 'property_id' => $propertyB], 'admin');
+    $request("/tenants/$alpha/members/{$admin['id']}", 200, 'DELETE');
+    $request("/tenants/$beta/members/{$admin['id']}", 200, 'DELETE', actor: 'foreign');
+    $equal('Removing data membership preserves platform administration', count($request('/tenants', actor: 'admin')['tenants']), 2);
+    $equal('Removed admin membership immediately loses data', $request('/properties', actor: 'admin')['properties'], []);
+    $request("/tenants/$alpha/members", actor: 'admin');
+
     $request('/transactions', 403, 'POST', $transaction, 'viewer');
     $request("/transactions/$transactionA", 404, 'DELETE', actor: 'viewer');
     $request("/properties/$propertyA", 403, 'PUT', ['name' => 'Viewer edit'], 'viewer');
@@ -317,6 +372,8 @@ try {
     $request("/admin/users/{$bare['id']}", 200, 'PUT', ['account_status' => 'active', 'role' => 'admin'], 'admin');
     $equal('Admin promotion is effective in current session', $request('/session', actor: 'bare')['user']['role'], 'admin');
     $request('/admin/users', actor: 'bare');
+    $equal('Admin promotion preserves Viewer data permissions', $request('/properties', actor: 'bare', tenant: $beta)['properties'][0]['can_edit'], false);
+    $request('/transactions', 403, 'POST', [...$transaction, 'property_id' => $propertyB], 'bare');
     $request("/admin/users/{$admin['id']}", 200, 'PUT', ['account_status' => 'active', 'role' => 'user'], 'bare');
     $request('/admin/users', 403, actor: 'admin');
     $request("/admin/users/{$bare['id']}", 403, 'PUT', ['account_status' => 'active', 'role' => 'user'], 'admin');
@@ -343,6 +400,10 @@ try {
     $equal('Tenant deletion preserves other property', (int)$db->query("SELECT COUNT(*) FROM properties WHERE id = $propertyB")->fetchColumn(), 1);
     $equal('Tenant deletion preserves user accounts', (int)$db->query('SELECT COUNT(*) FROM users WHERE id = ' . (int)$owner['id'])->fetchColumn(), 1);
     $equal('Deleted tenant disappears from membership list', $request('/tenants')['tenants'], []);
+    $adminTenant = $request('/tenants', 201, 'POST', ['name' => 'Admin-created tenant'], 'admin')['id'];
+    $equal('Admin becomes Owner only when explicitly creating their own tenant', $request('/tenants', actor: 'admin')['tenants'][0]['role'], 'owner');
+    $request('/properties', 201, 'POST', ['name' => 'Admin-owned property'], 'admin', $adminTenant);
+    $request("/tenants/$adminTenant", 200, 'DELETE', actor: 'admin');
     if ($statusFailures) throw new RuntimeException(implode("\n", $statusFailures));
     echo "$checks tenant API and populated migration regression checks passed.\n";
 } catch (Throwable $error) {

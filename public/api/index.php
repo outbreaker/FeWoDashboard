@@ -75,7 +75,7 @@ function require_property_access(PDO $db, array $user, int $propertyId, string $
         respond(['error' => 'Die Ferienwohnung gehört nicht zum gewählten Mandanten.'], 403);
     }
     $tenant = tenant_access($db, $user, (int)$tenantId);
-    if ($permission === 'edit' && $user['role'] !== 'admin' && $tenant['membership_role'] === 'viewer') {
+    if ($permission === 'edit' && $tenant['membership_role'] === 'viewer') {
         respond(['error' => 'Für diese Ferienwohnung wurde nur Lesezugriff erteilt.'], 403);
     }
 }
@@ -437,12 +437,12 @@ try {
         }
         respond(['email' => $user['email'], 'google_login_email' => $email]);
     }
-    $isAdmin = $user['role'] === 'admin';
     require __DIR__ . '/tenant_routes.php';
     $selectedTenantId = requested_tenant_id();
-    if ($selectedTenantId !== null) tenant_access($db, $user, $selectedTenantId);
-    $visibleQuery = $db->prepare("SELECT p.id FROM properties p JOIN tenants t ON t.id = p.tenant_id LEFT JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = ? WHERE t.status = 'active' AND (m.user_id IS NOT NULL OR ? = 'admin')" . ($selectedTenantId === null ? '' : ' AND t.id = ?'));
-    $visibleQuery->execute($selectedTenantId === null ? [$userId, $user['role']] : [$userId, $user['role'], $selectedTenantId]);
+    $platformRoute = str_starts_with($path, '/admin/') || $path === '/settings' || $path === '/settings/test-gemini';
+    if ($selectedTenantId !== null && !$platformRoute) tenant_access($db, $user, $selectedTenantId);
+    $visibleQuery = $db->prepare("SELECT p.id FROM properties p JOIN tenants t ON t.id = p.tenant_id JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = ? WHERE t.status = 'active'" . ($selectedTenantId === null ? '' : ' AND t.id = ?'));
+    $visibleQuery->execute($selectedTenantId === null ? [$userId] : [$userId, $selectedTenantId]);
     $visiblePropertyIds = array_map('intval', $visibleQuery->fetchAll(PDO::FETCH_COLUMN));
     $visiblePropertySql = $visiblePropertyIds ? implode(',', $visiblePropertyIds) : '0';
 
@@ -530,7 +530,7 @@ try {
     require __DIR__ . '/travel_routes.php';
 
     if ($path === '/properties' && $method === 'GET') {
-        $statement = $db->query("SELECT p.id, p.tenant_id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN " . ($isAdmin ? '1' : '0') . " = 1 OR m.role IN ('owner', 'user') THEN 1 ELSE 0 END AS can_edit FROM properties p LEFT JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = {$userId} WHERE p.id IN ({$visiblePropertySql}) ORDER BY p.created_at");
+        $statement = $db->query("SELECT p.id, p.tenant_id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN m.role IN ('owner', 'user') THEN 1 ELSE 0 END AS can_edit FROM properties p JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = {$userId} WHERE p.id IN ({$visiblePropertySql}) ORDER BY p.created_at");
         $properties = $statement->fetchAll();
         foreach ($properties as &$property) {
             $property['can_edit'] = (bool)$property['can_edit'];
@@ -547,7 +547,7 @@ try {
             require_property_access($db, $user, $propertyId, 'edit');
         } else {
             if ($selectedTenantId === null) respond(['error' => 'Bitte zuerst einen Mandanten wählen.'], 422);
-            tenant_access($db, $user, $selectedTenantId, true);
+            tenant_access($db, $user, $selectedTenantId, 'owner');
         }
         $input = request_data();
         $name = trim((string)($input['name'] ?? ''));

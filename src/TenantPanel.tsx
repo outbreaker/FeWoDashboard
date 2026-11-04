@@ -49,6 +49,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
     <section className="panel admin-section">
       <div className="panel-heading"><div><span className="eyebrow">DEINE ARBEITSBEREICHE</span><h2>Mandanten</h2></div><button className="button button-light" disabled={busy} onClick={() => void perform(async () => {})}>Aktualisieren</button></div>
       <p className="muted">Owner verwalten Mitglieder und legen Ferienwohnungen an. Editor bearbeiten bestehende Wohnungen, Dokumente und Berichte. Viewer haben ausschließlich Lesezugriff.</p>
+      {isAdmin && <p className="muted">Als Plattform-Admin kannst du alle Mandanten und Mitglieder verwalten. Zugriff auf Wohnungen, Buchungen, Kredite, Dokumente und Finanzen erhältst du nur durch eine zusätzliche Owner-, Editor- oder Viewer-Mitgliedschaft.</p>}
       <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td>{(tenant.role === 'owner' || isAdmin) && <button className="button button-light" onClick={() => setManagingId(tenant.id)}>Verwalten</button>}</td></tr>)}</tbody></table></div>
       {tenants.length === 0 && <p>Noch kein Mandant zugeordnet. Erstelle einen Mandanten oder verwende einen Einladungscode.</p>}
       <div className="tenant-forms">

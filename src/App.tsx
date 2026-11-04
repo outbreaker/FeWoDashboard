@@ -163,7 +163,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantReady, setTenantReady] = useState(false);
   const [selectedTenant, setSelectedTenant] = useState<number | null>(null);
-  const [view, setView] = useState<View>('overview');
+  const [requestedView, setView] = useState<View>('overview');
+  const currentTenant = tenants.find((tenant) => tenant.id === selectedTenant);
+  const canAccessTenantData = !!currentTenant?.role && currentTenant.status === 'active';
+  const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
@@ -195,12 +198,12 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   };
   const refreshTenants = async () => {
     const data = await api<{ tenants: Tenant[] }>('/tenants');
-    const next = data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active')
-      ?? data.tenants.find((tenant) => tenant.status === 'active');
+    const next = data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active' && tenant.role)
+      ?? data.tenants.find((tenant) => tenant.status === 'active' && tenant.role);
     const id = next?.id ?? null;
     selectTenant(id);
     tenantScope.current = id;
-    if (id !== selectedTenant) resetWorkspace();
+    resetWorkspace();
     setSelectedTenant(id);
     setTenants(data.tenants);
     setTenantReady(true);
@@ -208,7 +211,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   useEffect(() => { void refreshTenants().catch((issue) => reportError(issue instanceof Error ? issue.message : 'Mandanten konnten nicht geladen werden.')); }, []);
 
   const loadData = useCallback(async () => {
-    if (!tenantReady || selectedTenant === null || selectedTenant !== tenantScope.current) return;
+    if (!tenantReady || !canAccessTenantData || selectedTenant === null || selectedTenant !== tenantScope.current) return;
     const revision = ++loadRevision.current;
     setLoading(true);
     setError('');
@@ -231,7 +234,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
     } finally {
       if (revision === loadRevision.current) setLoading(false);
     }
-  }, [selectedMonth, selectedProperty, selectedYear, selectedTenant, tenantReady, tenants]);
+  }, [selectedMonth, selectedProperty, selectedYear, selectedTenant, tenantReady, tenants, canAccessTenantData]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 
@@ -290,8 +293,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
   const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung', settings: 'Einstellungen', tenants: 'Mandanten & Mitglieder' };
-  const currentTenant = tenants.find((tenant) => tenant.id === selectedTenant);
-  const canCreateProperties = !!currentTenant && (user.role === 'admin' || currentTenant.role === 'owner');
+  const canCreateProperties = canAccessTenantData && currentTenant?.role === 'owner';
   const managementView = ['settings', 'admin', 'tenants'].includes(view);
   const editableProperties = properties.filter((property) => property.can_edit);
   const canWriteSelectedProperty = selectedProperty === 'all'
@@ -304,6 +306,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>GRAAL-MÜRITZ · OSTSEE</small></span></a>
         <div className="workspace-label">DEIN ARBEITSBEREICH</div>
         <nav className="main-nav" aria-label="Hauptnavigation">
+          {canAccessTenantData && <>
           <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>
           <button className={view === 'properties' ? 'active' : ''} onClick={() => setView('properties')}><Icon name="home" /> Ferienwohnungen <span className="nav-count">{propertyCount}</span></button>
           <button className={view === 'finances' ? 'active' : ''} onClick={() => setView('finances')}><Icon name="receipt" /> Einnahmen &amp; Ausgaben</button>
@@ -312,6 +315,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           <button className={view === 'calendar' ? 'active' : ''} onClick={() => setView('calendar')}><Icon name="calendar" /> Kalender</button>
           <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
           <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuern &amp; EÜR</button>
+          </>}
           <button className={view === 'tenants' ? 'active' : ''} onClick={() => setView('tenants')}><Icon name="users" /> Mandanten &amp; Mitglieder</button>
           {user.role === 'admin' && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}><Icon name="users" /> Nutzerverwaltung</button>}
           <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}><Icon name="settings" /> Einstellungen</button>
@@ -327,7 +331,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           <label className="tenant-selector">Mandant<select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
             selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
-          }}><option value="" disabled>Bitte Mandanten wählen</option>{tenants.filter((tenant) => tenant.status === 'active').map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : 'Admin'})</option>)}</select></label>
+          }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
           <div className="topbar-actions"><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span></div>
         </header>
 

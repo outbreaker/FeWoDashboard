@@ -10,12 +10,13 @@ function requested_tenant_id(): ?int
     return $id;
 }
 
-function tenant_access(PDO $db, array $user, int $tenantId, bool $owner = false, bool $allowSuspended = false): array
+function tenant_access(PDO $db, array $user, int $tenantId, string $permission = 'view', bool $allowSuspended = false): array
 {
     $query = $db->prepare('SELECT t.*, m.role AS membership_role FROM tenants t LEFT JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = ? WHERE t.id = ?');
     $query->execute([(int)$user['id'], $tenantId]);
     $tenant = $query->fetch();
-    if (!$tenant || ($user['role'] !== 'admin' && (!$tenant['membership_role'] || ($owner && $tenant['membership_role'] !== 'owner')))) {
+    $canManage = $permission === 'manage' && $user['role'] === 'admin';
+    if (!$tenant || (!$canManage && (!$tenant['membership_role'] || ($permission !== 'view' && $tenant['membership_role'] !== 'owner')))) {
         respond(['error' => 'Keine Berechtigung für diesen Mandanten.'], 403);
     }
     if (!$allowSuspended && $tenant['status'] !== 'active') {
