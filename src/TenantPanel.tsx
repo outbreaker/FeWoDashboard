@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react';
+import { api, Tenant, TenantRole, tenantRoleLabels, User } from './api';
+
+interface Member { id: number; name: string; email: string; role: TenantRole }
+interface Invitation { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null }
+const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
+
+export default function TenantPanel({ tenants, user, onChange, onError }: {
+  tenants: Tenant[]; user: User; onChange: () => Promise<void>; onError: (message: string) => void;
+}) {
+  const [managingId, setManagingId] = useState<number | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const isAdmin = user.role === 'admin';
+  const managing = tenants.find((tenant) => tenant.id === managingId && (isAdmin || tenant.role === 'owner'));
+  const fail = (issue: unknown) => onError(issue instanceof Error ? issue.message : 'Mandantenverwaltung fehlgeschlagen.');
+
+  useEffect(() => {
+    setMembers([]);
+    setInvitations([]);
+    if (!managing) return;
+    let active = true;
+    Promise.all([
+      api<{ members: Member[] }>(`/tenants/${managing.id}/members`),
+      managing.status === 'active' ? api<{ invitations: Invitation[] }>(`/tenants/${managing.id}/invitations`) : Promise.resolve({ invitations: [] }),
+    ]).then(([memberData, invitationData]) => {
+      if (active) { setMembers(memberData.members); setInvitations(invitationData.invitations); }
+    }).catch((issue) => { if (active) fail(issue); });
+    return () => { active = false; };
+  }, [managing]);
+  useEffect(() => { setCode(''); }, [managingId]);
+
+  const perform = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try { await action(); await onChange(); } catch (issue) { fail(issue); } finally { setBusy(false); }
+  };
+  const createOrJoin = (event: React.FormEvent<HTMLFormElement>, join: boolean) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    void perform(async () => {
+      await api(join ? '/tenants/join' : '/tenants', 'POST', join ? { invitation_code: data.get('invitation_code') } : { name: data.get('name') });
+      form.reset();
+    });
+  };
+  return <div className="admin-panel">
+    <section className="panel admin-section">
+      <div className="panel-heading"><div><span className="eyebrow">DEINE ARBEITSBEREICHE</span><h2>Mandanten</h2></div><button className="button button-light" disabled={busy} onClick={() => void perform(async () => {})}>Aktualisieren</button></div>
+      <p className="muted">Owner verwalten Mitglieder und legen Ferienwohnungen an. Editor bearbeiten bestehende Wohnungen, Dokumente und Berichte. Viewer haben ausschließlich Lesezugriff.</p>
+      {isAdmin && <p className="muted">Als Plattform-Admin kannst du alle Mandanten und Mitglieder verwalten. Zugriff auf Wohnungen, Buchungen, Kredite, Dokumente und Finanzen erhältst du nur durch eine zusätzliche Owner-, Editor- oder Viewer-Mitgliedschaft.</p>}
+      <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td>{(tenant.role === 'owner' || isAdmin) && <button className="button button-light" onClick={() => setManagingId(tenant.id)}>Verwalten</button>}</td></tr>)}</tbody></table></div>
+      {tenants.length === 0 && <p>Noch kein Mandant zugeordnet. Erstelle einen Mandanten oder verwende einen Einladungscode.</p>}
+      <div className="tenant-forms">
+        <form className="modal-form" onSubmit={(event) => createOrJoin(event, false)}><h3>Neuen Mandanten erstellen</h3><label>Mandantenname<input name="name" required maxLength={160} /></label><button className="button button-dark" disabled={busy}>Erstellen &amp; Owner werden</button></form>
+        <form className="modal-form" onSubmit={(event) => createOrJoin(event, true)}><h3>Einladung annehmen</h3><label>Einmalcode<input name="invitation_code" required minLength={64} maxLength={64} autoComplete="off" /></label><button className="button button-dark" disabled={busy}>Mandant beitreten</button></form>
+      </div>
+    </section>
+    {managing && <section className="panel admin-section" key={managing.id}>
+      <div className="panel-heading"><h2>{managing.name} verwalten</h2><button className="text-button" onClick={() => setManagingId(null)}>Schließen</button></div>
+      <form className="modal-form" onSubmit={(event) => {
+        event.preventDefault();
+        const name = new FormData(event.currentTarget).get('name');
+        void perform(async () => { await api(`/tenants/${managing.id}`, 'PUT', { name }); });
+      }}><label>Mandantenname<input key={managing.name} name="name" defaultValue={managing.name} maxLength={160} required /></label><button className="button button-light" disabled={busy}>Namen speichern</button></form>
+      {isAdmin && <div className="feature-actions tenant-actions">
+        <button className="button button-light" disabled={busy} onClick={() => void perform(async () => {
+          await api(`/tenants/${managing.id}`, 'PUT', { name: managing.name, status: managing.status === 'active' ? 'suspended' : 'active' });
+        })}>{managing.status === 'active' ? 'Mandant sperren' : 'Mandant entsperren'}</button>
+        <button className="button button-light" disabled={busy} onClick={() => {
+          if (window.confirm(`Mandant „${managing.name}“ mit allen Ferienwohnungen, Daten und Dokumenten endgültig löschen? Benutzerkonten bleiben erhalten.`)) {
+            void perform(async () => { await api(`/tenants/${managing.id}`, 'DELETE'); setManagingId(null); });
+          }
+        }}>Mandant endgültig löschen</button>
+      </div>}
+      <h3>Mitglieder</h3>
+      <div className="table-scroll"><table><thead><tr><th>Benutzer</th><th>Mandantenrolle</th><th /></tr></thead><tbody>{members.map((member) => <tr key={member.id}>
+        <td><strong>{member.name}</strong><br /><small>{member.email}</small></td>
+        <td><select aria-label={`Mandantenrolle ${member.name}`} value={member.role} disabled={busy} onChange={(event) => {
+          const role = event.target.value;
+          void perform(async () => { await api(`/tenants/${managing.id}/members/${member.id}`, 'PUT', { role }); });
+        }}>{roleOptions}</select></td>
+        <td><button className="text-button" disabled={busy} onClick={() => {
+          if (window.confirm(`${member.name} aus diesem Mandanten entfernen?`)) void perform(async () => { await api(`/tenants/${managing.id}/members/${member.id}`, 'DELETE'); });
+        }}>Entfernen</button></td>
+      </tr>)}</tbody></table></div>
+      {managing.status === 'active' && <>
+        <h3>Einladungen</h3>
+        <form className="modal-form" onSubmit={(event) => {
+          event.preventDefault();
+          const role = new FormData(event.currentTarget).get('role');
+          void perform(async () => { setCode((await api<{ code: string }>(`/tenants/${managing.id}/invitations`, 'POST', { role })).code); });
+        }}><label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label><button className="button button-dark" disabled={busy}>Einmalcode erzeugen</button></form>
+        {code && <label className="invitation-code">Einmalcode – jetzt kopieren, er wird nur einmal angezeigt<input readOnly value={code} onFocus={(event) => event.target.select()} /></label>}
+        <div className="table-scroll"><table><thead><tr><th>Erstellt</th><th>Rolle</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td>{invitation.created_at}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : 'Offen'}</td><td>{!invitation.used_at && !invitation.revoked_at && <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>}</td></tr>)}</tbody></table></div>
+      </>}
+    </section>}
+  </div>;
+}

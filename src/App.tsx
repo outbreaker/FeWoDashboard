@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, Transaction, User } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews from './FeatureViews';
 import AdminPanel from './AdminPanel';
@@ -10,8 +10,9 @@ import RecurringExpenses from './RecurringExpenses';
 import TravelPanel from './TravelPanel';
 import logo from './logo.svg';
 import DeploymentTimestamp from './DeploymentTimestamp';
+import TenantPanel from './TenantPanel';
 
-type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin' | 'settings';
+type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin' | 'settings' | 'tenants';
 
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 
@@ -38,6 +39,7 @@ function Icon({ name }: { name: string }) {
 
 function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; resetToken: string }) {
   const [register, setRegister] = useState(false);
+  const [tenantAction, setTenantAction] = useState('none');
   const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>(resetToken ? 'reset' : 'login');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -84,7 +86,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
         window.history.replaceState({}, '', window.location.pathname);
       } else {
         const result = await api<{ user: User }>(isRegister ? '/register' : '/login', 'POST', {
-          ...(isRegister ? { name: form.get('name') } : {}),
+          ...(isRegister ? { name: form.get('name'), tenant_name: form.get('tenant_name') ?? '', invitation_code: form.get('invitation_code') ?? '' } : {}),
           ...(isRegister && authConfig?.admin_setup_required ? { registration_code: form.get('registration_code') } : {}),
           email: form.get('email'),
           password: form.get('password'),
@@ -115,6 +117,9 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           <h2>{isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort neu setzen.' : mode === 'forgot' ? 'Passwort vergessen?' : 'Melde dich an.'}</h2>
           <p className="muted">{isRegister ? 'Lege dein persönliches Dashboard an.' : mode === 'reset' ? 'Wähle ein neues, sicheres Passwort.' : mode === 'forgot' ? 'Wir senden dir einen Link, falls ein Konto zu dieser Adresse besteht.' : 'Melde dich an, um dein Dashboard zu öffnen.'}</p>
           {isRegister && <label>Dein Name<input name="name" autoComplete="name" required maxLength={120} /></label>}
+          {isRegister && <><label>Mandant<select value={tenantAction} onChange={(event) => setTenantAction(event.target.value)}><option value="none">Später erstellen oder beitreten</option><option value="create">Neuen Mandanten erstellen (Owner)</option><option value="join">Mit Einladungscode beitreten</option></select></label>
+            {tenantAction === 'create' && <label>Mandantenname<input name="tenant_name" required maxLength={160} /></label>}
+            {tenantAction === 'join' && <label>Einladungscode<input name="invitation_code" required minLength={64} maxLength={64} autoComplete="off" /></label>}</>}
           {isRegister && authConfig?.admin_setup_required && authConfig.admin_registration_available && <label>Admin-Registrierungscode<input name="registration_code" type="password" autoComplete="off" required /></label>}
           {isRegister && authConfig?.admin_setup_required && !authConfig.admin_registration_available && <p className="form-error" role="alert">Die Admin-Ersteinrichtung ist noch nicht konfiguriert. Bitte den Betreiber kontaktieren.</p>}
           {mode !== 'reset' && <label>E-Mail-Adresse<input type="email" name="email" autoComplete="email" required /></label>}
@@ -124,7 +129,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           {message && <p className="success-message" role="status">{message}</p>}
           <button className="button button-dark full-width" type="submit" disabled={busy}>{busy ? 'Einen Moment …' : isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort speichern' : mode === 'forgot' ? 'Link anfordern' : 'Anmelden'} <Icon name="arrow" /></button>
           {mode === 'login' && !register && oauthProviders.length > 0 && <div className="oauth-options"><span>ODER SICHER ANMELDEN MIT</span>{oauthProviders.map((provider) => <a className={`button ${provider.id === 'google' ? 'button-google' : 'button-light'}`} key={provider.id} href={apiUrl(`/oauth/${provider.id}/start`)}>{provider.id === 'google' && <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.91 3.28-4.73 3.28-8.09z" /><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23z" /><path fill="#FBBC05" d="M5.84 14.04a6.6 6.6 0 0 1 0-4.08V7.12H2.15a11 11 0 0 0 0 9.76l3.69-2.84z" /><path fill="#EA4335" d="M12 4.5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.14 14.97 0 12 0A11 11 0 0 0 2.15 7.12l3.69 2.84C6.71 7.36 9.14 4.5 12 4.5z" /></svg>}{provider.id === 'google' ? `Mit ${provider.name} anmelden` : provider.name}</a>)}</div>}
-          {mode === 'login' && !register && oauthProviders.some((provider) => provider.id === 'google') && <p className="muted">Noch kein Konto? Die Google-Anmeldung erstellt ein Konto, das anschließend vom Administrator freigegeben werden muss.</p>}
+          {mode === 'login' && !register && oauthProviders.some((provider) => provider.id === 'google') && <p className="muted">Noch kein Konto? Nach der Google-Anmeldung kannst du einen Mandanten erstellen oder einen Einladungscode einlösen.</p>}
           {mode === 'login' && !register && <p className="auth-switch"><button type="button" onClick={() => { setMode('forgot'); setMessage(''); setError(''); }}>Passwort vergessen?</button></p>}
           {mode !== 'reset' && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}
           {(mode === 'forgot' || mode === 'reset') && <p className="auth-switch"><button type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>{mode === 'reset' ? 'Zur Anmeldung' : 'Zurück zur Anmeldung'}</button></p>}
@@ -139,7 +144,29 @@ function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   const [resetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') ?? '');
-  const [view, setView] = useState<View>('overview');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    selectTenant(null);
+    initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
+  }, []);
+  const logout = async () => {
+    try { await api('/logout', 'POST', {}); selectTenant(null); setUser(null); }
+    catch (issue) { setError(issue instanceof Error ? issue.message : 'Abmeldung fehlgeschlagen.'); }
+  };
+  if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
+  if (!user) return <>{error && <p className="form-error" role="alert">{error}</p>}<AuthScreen onLogin={setUser} resetToken={resetToken} /></>;
+  if (user.account_status !== 'active') return <main className="account-pending"><h1>Konto nicht freigegeben</h1><p>Bitte den Plattformadministrator kontaktieren.</p>{error && <p role="alert">{error}</p>}<button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
+  return <Workspace key={user.id} user={user} onLogout={logout} />;
+}
+
+function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [tenantReady, setTenantReady] = useState(false);
+  const [selectedTenant, setSelectedTenant] = useState<number | null>(null);
+  const [requestedView, setView] = useState<View>('overview');
+  const currentTenant = tenants.find((tenant) => tenant.id === selectedTenant);
+  const canAccessTenantData = !!currentTenant?.role && currentTenant.status === 'active';
+  const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
@@ -154,14 +181,38 @@ function App() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
+  const loadRevision = useRef(0);
+  const tenantScope = useRef<number | null>(null);
   const reportError = useCallback((message: string) => setError(message), []);
 
-  useEffect(() => {
-    initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
-  }, []);
+  const resetWorkspace = () => {
+    loadRevision.current++;
+    setSelectedProperty('all');
+    setProperties([]);
+    setTransactions([]);
+    setDashboard(null);
+    setLoading(false);
+    setShowPropertyForm(false);
+    setEditingProperty(null);
+    setShowTransactionForm(false);
+  };
+  const refreshTenants = async () => {
+    const data = await api<{ tenants: Tenant[] }>('/tenants');
+    const next = data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active' && tenant.role)
+      ?? data.tenants.find((tenant) => tenant.status === 'active' && tenant.role);
+    const id = next?.id ?? null;
+    selectTenant(id);
+    tenantScope.current = id;
+    resetWorkspace();
+    setSelectedTenant(id);
+    setTenants(data.tenants);
+    setTenantReady(true);
+  };
+  useEffect(() => { void refreshTenants().catch((issue) => reportError(issue instanceof Error ? issue.message : 'Mandanten konnten nicht geladen werden.')); }, []);
 
   const loadData = useCallback(async () => {
-    if (!user) return;
+    if (!tenantReady || !canAccessTenantData || selectedTenant === null || selectedTenant !== tenantScope.current) return;
+    const revision = ++loadRevision.current;
     setLoading(true);
     setError('');
     try {
@@ -173,16 +224,17 @@ function App() {
         api<{ transactions: Transaction[] }>(`/transactions${filterQuery}`),
         api<DashboardData>(`/dashboard${filterQuery}`),
       ]);
+      if (revision !== loadRevision.current) return;
       setProperties(propertyData.properties);
       setTransactions(transactionData.transactions);
       setDashboard(summary);
       setDataRevision((revision) => revision + 1);
     } catch (issue) {
-      setError(issue instanceof Error ? issue.message : 'Daten konnten nicht geladen werden.');
+      if (revision === loadRevision.current) setError(issue instanceof Error ? issue.message : 'Daten konnten nicht geladen werden.');
     } finally {
-      setLoading(false);
+      if (revision === loadRevision.current) setLoading(false);
     }
-  }, [selectedMonth, selectedProperty, selectedYear, user]);
+  }, [selectedMonth, selectedProperty, selectedYear, selectedTenant, tenantReady, tenants, canAccessTenantData]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 
@@ -229,27 +281,20 @@ function App() {
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'XLSX-Export fehlgeschlagen.'); }
   };
 
-  const logout = async () => {
-    try { await api('/logout', 'POST', {}); } finally { setUser(null); }
-  };
-
   const toggleTheme = () => {
     const next = !darkMode;
     setDarkMode(next);
     localStorage.setItem('fewo-theme', next ? 'dark' : 'light');
   };
 
-  if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
-  if (!user) return <AuthScreen onLogin={setUser} resetToken={resetToken} />;
-  if (user.account_status !== 'active') return <main className="account-pending"><img className="brand-logo" src={logo} alt="" /><h1>Konto wartet auf Freigabe</h1><p>Deine Registrierung ist angekommen. Ein Administrator muss dein Konto und den Zugriff auf Ferienwohnungen freigeben.</p><button className="button button-dark" onClick={() => void logout()}>Abmelden</button><footer><DeploymentTimestamp /></footer></main>;
-
   const totals = dashboard?.totals ?? {};
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
-  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung', settings: 'Einstellungen' };
-  const canCreateProperties = user.role === 'admin' || user.can_create_properties;
+  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung', settings: 'Einstellungen', tenants: 'Mandanten & Mitglieder' };
+  const canCreateProperties = canAccessTenantData && currentTenant?.role === 'owner';
+  const managementView = ['settings', 'admin', 'tenants'].includes(view);
   const editableProperties = properties.filter((property) => property.can_edit);
   const canWriteSelectedProperty = selectedProperty === 'all'
     ? editableProperties.length > 0
@@ -261,6 +306,7 @@ function App() {
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>GRAAL-MÜRITZ · OSTSEE</small></span></a>
         <div className="workspace-label">DEIN ARBEITSBEREICH</div>
         <nav className="main-nav" aria-label="Hauptnavigation">
+          {canAccessTenantData && <>
           <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>
           <button className={view === 'properties' ? 'active' : ''} onClick={() => setView('properties')}><Icon name="home" /> Ferienwohnungen <span className="nav-count">{propertyCount}</span></button>
           <button className={view === 'finances' ? 'active' : ''} onClick={() => setView('finances')}><Icon name="receipt" /> Einnahmen &amp; Ausgaben</button>
@@ -269,26 +315,31 @@ function App() {
           <button className={view === 'calendar' ? 'active' : ''} onClick={() => setView('calendar')}><Icon name="calendar" /> Kalender</button>
           <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
           <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuern &amp; EÜR</button>
+          </>}
+          <button className={view === 'tenants' ? 'active' : ''} onClick={() => setView('tenants')}><Icon name="users" /> Mandanten &amp; Mitglieder</button>
           {user.role === 'admin' && <button className={view === 'admin' ? 'active' : ''} onClick={() => setView('admin')}><Icon name="users" /> Nutzerverwaltung</button>}
           <button className={view === 'settings' ? 'active' : ''} onClick={() => setView('settings')}><Icon name="settings" /> Einstellungen</button>
         </nav>
         <div className="sidebar-bottom">
           <div className="help-card"><span className="help-icon">?</span><strong>Alles im grünen Bereich?</strong><p>Deine Zahlen helfen dir, den Überblick zu behalten.</p></div>
-          <button className="profile-button" onClick={logout}><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><span className="profile-copy"><strong>{user.name}</strong><small>{user.email}</small></span><Icon name="logout" /></button>
+          <button className="profile-button" onClick={() => void onLogout()}><span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span><span className="profile-copy"><strong>{user.name}</strong><small>{user.email}</small></span><Icon name="logout" /></button>
         </div>
       </aside>
 
       <main className="main-content">
         <header className="topbar">
-          <div className="breadcrumb">Mein Konto <span>/</span> <strong>{titles[view]}</strong></div>
+          <label className="tenant-selector">Mandant<select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
+            const id = Number(event.target.value) || null;
+            selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
+          }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
           <div className="topbar-actions"><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span></div>
         </header>
 
-        <div className="page-content">
+        <div className="page-content" key={selectedTenant ?? 'none'}>
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           <section className="page-heading">
             <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
-            {view !== 'settings' && <div className="heading-actions">
+            {!managementView && selectedTenant !== null && <div className="heading-actions">
               <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
               {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
               {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map((year) => <option key={year}>{year}</option>)}</select>}
@@ -296,12 +347,12 @@ function App() {
             </div>}
           </section>
 
-          {propertyCount === 0 && !loading && canCreateProperties && (
+          {!managementView && propertyCount === 0 && !loading && canCreateProperties && (
             <section className="welcome-card">
               <div className="welcome-copy"><span className="eyebrow">DEIN START</span><h2>Ein guter Überblick<br />beginnt mit einem Zuhause.</h2><p>Lege deine erste Ferienwohnung an und bringe deine Finanzen an einen Ort.</p><button className="button button-dark" onClick={() => setShowPropertyForm(true)}>Erste Ferienwohnung anlegen <Icon name="arrow" /></button></div><div className="welcome-illustration"><div className="sun-disc" /><div className="house-roof" /><div className="house" /><div className="plant plant-one" /><div className="plant plant-two" /></div>
             </section>
           )}
-          {propertyCount === 0 && !loading && !canCreateProperties && <section className="panel no-access-panel"><h2>Noch keine Ferienwohnung freigegeben</h2><p>Ein Administrator muss dir Zugriff auf eine Ferienwohnung geben oder das Anlegen neuer Objekte erlauben.</p></section>}
+          {!managementView && propertyCount === 0 && !loading && !canCreateProperties && <section className="panel no-access-panel"><h2>Noch keine Ferienwohnung vorhanden</h2><p>Unter Mandanten &amp; Mitglieder kannst du einen Mandanten erstellen oder eine Einladung annehmen. Bestehende Wohnungen werden durch einen Owner angelegt.</p><button className="button button-dark" onClick={() => setView('tenants')}>Mandanten &amp; Mitglieder</button></section>}
 
           {view === 'overview' && propertyCount > 0 && <>
             <section className="metric-grid" aria-label="Kennzahlen">
@@ -322,7 +373,8 @@ function App() {
           {view === 'finances' && <><section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX exportieren ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section><RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} /></>}
 
           {view === 'properties' && <TravelPanel properties={properties} selectedProperty={selectedProperty} year={Number(selectedYear)} onError={reportError} onRefresh={() => { void loadData(); }} />}
-          {view === 'admin' && user.role === 'admin' && <AdminPanel onError={reportError} />}
+          {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} />}
+          {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
           {view === 'settings' && <AccountSettings onError={reportError} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
           {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}

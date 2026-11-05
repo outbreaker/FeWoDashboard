@@ -1,0 +1,120 @@
+<?php
+declare(strict_types=1);
+
+if ($path === '/tenants' && $method === 'GET') {
+    $query = $db->prepare("SELECT t.id, t.name, t.status, m.role FROM tenants t LEFT JOIN tenant_memberships m ON m.tenant_id = t.id AND m.user_id = ? WHERE m.user_id IS NOT NULL OR ? = 'admin' ORDER BY t.name, t.id");
+    $query->execute([$userId, $user['role']]);
+    $tenants = $query->fetchAll();
+    foreach ($tenants as &$tenant) $tenant['id'] = (int)$tenant['id'];
+    respond(['tenants' => $tenants]);
+}
+
+if (($path === '/tenants' || $path === '/tenants/join') && $method === 'POST') {
+    $input = request_data();
+    $db->beginTransaction();
+    try {
+        $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+        if ($path === '/tenants/join') {
+            consume_tenant_invitation($db, $userId, (string)($input['invitation_code'] ?? ''));
+            $id = null;
+        } else {
+            $id = create_tenant($db, $userId, (string)($input['name'] ?? ''));
+        }
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+    respond(['id' => $id, 'ok' => true], 201);
+}
+
+if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path, $matches)) {
+    $tenantId = (int)$matches[1];
+    $resource = $matches[2] ?? '';
+    $targetId = isset($matches[3]) ? (int)$matches[3] : null;
+    if ($method === 'GET' && $resource === 'members' && $targetId === null) {
+        tenant_access($db, $user, $tenantId, 'manage', $user['role'] === 'admin');
+        $query = $db->prepare('SELECT u.id, u.name, u.email, m.role FROM tenant_memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? ORDER BY u.name');
+        $query->execute([$tenantId]);
+        $members = $query->fetchAll();
+        foreach ($members as &$member) $member['id'] = (int)$member['id'];
+        respond(['members' => $members]);
+    }
+    if ($method === 'GET' && $resource === 'invitations' && $targetId === null) {
+        tenant_access($db, $user, $tenantId, 'manage');
+        $query = $db->prepare('SELECT id, role, created_at, used_at, revoked_at FROM tenant_invitations WHERE tenant_id = ? ORDER BY id DESC');
+        $query->execute([$tenantId]);
+        respond(['invitations' => $query->fetchAll()]);
+    }
+    if (in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
+        $input = request_data();
+        $files = [];
+        $db->beginTransaction();
+        try {
+            // Serialize lifecycle, invitation consumption and last-owner changes.
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            tenant_access($db, $user, $tenantId, 'manage', $user['role'] === 'admin');
+            if ($resource === '' && in_array($method, ['PUT', 'DELETE'], true)) {
+                if ($method === 'DELETE') {
+                    require_admin($user);
+                    $query = $db->prepare('SELECT d.storage_key FROM documents d JOIN properties p ON p.id = d.property_id WHERE p.tenant_id = ?');
+                    $query->execute([$tenantId]);
+                    $files = $query->fetchAll(PDO::FETCH_COLUMN);
+                    $db->prepare('DELETE FROM tenants WHERE id = ?')->execute([$tenantId]);
+                } else {
+                    $name = trim((string)($input['name'] ?? ''));
+                    if ($name === '' || mb_strlen($name) > 160) throw new DomainException('Bitte einen gültigen Mandantennamen eingeben.', 422);
+                    $query = $db->prepare('SELECT status FROM tenants WHERE id = ?');
+                    $query->execute([$tenantId]);
+                    $status = $input['status'] ?? $query->fetchColumn();
+                    if (!in_array($status, ['active', 'suspended'], true)) throw new DomainException('Ungültiger Mandantenstatus.', 422);
+                    if (isset($input['status'])) require_admin($user);
+                    $db->prepare('UPDATE tenants SET name = ?, status = ? WHERE id = ?')->execute([$name, $status, $tenantId]);
+                }
+            } elseif ($resource === 'invitations' && $method === 'POST' && $targetId === null) {
+                tenant_access($db, $user, $tenantId, 'manage');
+                $role = $input['role'] ?? 'user';
+                if (!in_array($role, ['owner', 'user', 'viewer'], true)) throw new DomainException('Ungültige Mandantenrolle.', 422);
+                $code = bin2hex(random_bytes(32));
+                $db->prepare('INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (?, ?, ?, ?)')->execute([$tenantId, hash('sha256', $code), $role, $userId]);
+                $db->commit();
+                respond(['code' => $code], 201);
+            } elseif ($resource === 'invitations' && $method === 'DELETE' && $targetId !== null) {
+                $db->prepare('UPDATE tenant_invitations SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND used_at IS NULL')->execute([$targetId, $tenantId]);
+            } elseif ($resource === 'members' && $targetId !== null && in_array($method, ['PUT', 'DELETE'], true)) {
+                $role = $input['role'] ?? '';
+                if ($method === 'PUT' && !in_array($role, ['owner', 'user', 'viewer'], true)) throw new DomainException('Ungültige Mandantenrolle.', 422);
+                $query = $db->prepare('SELECT role FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?');
+                $query->execute([$tenantId, $targetId]);
+                $oldRole = $query->fetchColumn();
+                if ($oldRole === false) throw new DomainException('Mitglied nicht gefunden.', 404);
+                if ($oldRole === 'owner' && ($method === 'DELETE' || $role !== 'owner')) {
+                    $query = $db->prepare("SELECT COUNT(*) FROM tenant_memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.role = 'owner' AND u.account_status = 'active' AND m.user_id <> ?");
+                    $query->execute([$tenantId, $targetId]);
+                    if ((int)$query->fetchColumn() === 0) throw new DomainException('Der letzte aktive Owner darf nicht entfernt oder herabgestuft werden.', 409);
+                }
+                if ($method === 'DELETE') {
+                    $db->prepare('DELETE FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?')->execute([$tenantId, $targetId]);
+                } else {
+                    $db->prepare('UPDATE tenant_memberships SET role = ? WHERE tenant_id = ? AND user_id = ?')->execute([$role, $tenantId, $targetId]);
+                }
+            } else {
+                throw new DomainException('Diese Aktion ist nicht verfügbar.', 405);
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        $storage = rtrim(getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage', DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'documents' . DIRECTORY_SEPARATOR;
+        $failed = false;
+        foreach ($files as $key) {
+            if (is_file($storage . $key) && !unlink($storage . $key)) {
+                error_log('Tenant deletion: could not remove document ' . $key);
+                $failed = true;
+            }
+        }
+        if ($failed) respond(['error' => 'Mandant gelöscht, aber Dokumentendateien konnten nicht vollständig entfernt werden. Bitte den Betreiber kontaktieren.'], 500);
+        respond(['ok' => true]);
+    }
+}

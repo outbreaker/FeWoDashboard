@@ -5,7 +5,8 @@ image="${IMAGE_NAME:-fewodashboard-local}"
 container="${CONTAINER_NAME:-fewodashboard-local}"
 port="${PORT:-8080}"
 base_url="http://127.0.0.1:${port}"
-temp_dir="$(mktemp -d)"
+temp_dir="$PWD/.smoke-runtime-$$"
+mkdir -m 700 "$temp_dir"
 trap 'rm -rf "$temp_dir"' EXIT
 
 container_php() {
@@ -64,7 +65,8 @@ curl --fail --silent \
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/properties" >"$temp_dir/properties.json"
 grep -q 'Dünenblick' "$temp_dir/properties.json"
 property_id="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["properties"][0]["id"] ?? "";' <"$temp_dir/properties.json")"
-if [[ -z "$property_id" ]]; then
+tenant_id="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["properties"][0]["tenant_id"] ?? "";' <"$temp_dir/properties.json")"
+if [[ -z "$property_id" || -z "$tenant_id" ]]; then
   echo "Demo-Ferienwohnung konnte nicht ausgelesen werden." >&2
   exit 1
 fi
@@ -74,6 +76,7 @@ api_request_status() {
   status="$(curl --silent --output "$temp_dir/response.json" --write-out '%{http_code}' \
     --request "$1" --cookie "$2" --cookie-jar "$2" \
     --header "X-CSRF-Token: $3" --header 'Content-Type: application/json' \
+    --header "X-Tenant-ID: ${7:-}" \
     --data "$5" "$base_url$4")"
   if [[ "$status" != "$expected" ]]; then
     cat "$temp_dir/response.json" >&2
@@ -90,18 +93,19 @@ api_request_status POST "$admin_cookies" "$admin_csrf" /api/register \
 shared_cookies="$temp_dir/shared-cookies"
 shared_session="$(curl --fail --silent --cookie-jar "$shared_cookies" "$base_url/api/session")"
 shared_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$shared_session")"
+api_request_status POST "$admin_cookies" "$admin_csrf" "/api/tenants/$tenant_id/invitations" \
+  '{"role":"viewer"}' 201
+invitation_code="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["code"] ?? "";' <"$temp_dir/response.json")"
 api_request_status POST "$shared_cookies" "$shared_csrf" /api/register \
-  '{"name":"Geteilter Benutzer","email":"shared@fewodashboard.local","password":"SharedPass12345!"}' 201
+  "{\"name\":\"Geteilter Benutzer\",\"email\":\"shared@fewodashboard.local\",\"password\":\"SharedPass12345!\",\"invitation_code\":\"$invitation_code\"}" 201
 shared_id="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["user"]["id"] ?? "";' <"$temp_dir/response.json")"
-if ! grep -q '"account_status":"pending"' "$temp_dir/response.json"; then
-  echo "Ein neu registriertes Konto wurde nicht als ausstehend markiert." >&2
+if ! grep -q '"account_status":"active"' "$temp_dir/response.json"; then
+  echo "Ein neu registriertes Konto ist nicht aktiv." >&2
   exit 1
 fi
 
-api_request_status PUT "$admin_cookies" "$admin_csrf" "/api/admin/users/$shared_id" \
-  '{"account_status":"active","can_create_properties":false}' 200
-api_request_status PUT "$admin_cookies" "$admin_csrf" /api/admin/property-access \
-  "{\"user_id\":$shared_id,\"property_id\":$property_id,\"can_view\":true,\"can_edit\":false}" 200
+curl --fail --silent --cookie "$shared_cookies" "$base_url/api/tenants" >"$temp_dir/shared-tenants.json"
+grep -q '"role":"viewer"' "$temp_dir/shared-tenants.json"
 curl --fail --silent --cookie "$shared_cookies" "$base_url/api/properties" >"$temp_dir/shared-properties.json"
 grep -q '"can_edit":false' "$temp_dir/shared-properties.json"
 readonly_status="$(curl --silent --output "$temp_dir/readonly.json" --write-out '%{http_code}' \
@@ -114,20 +118,23 @@ if [[ "$readonly_status" != 403 ]]; then
   exit 1
 fi
 
-api_request_status PUT "$admin_cookies" "$admin_csrf" /api/admin/property-access \
-  "{\"user_id\":$shared_id,\"property_id\":$property_id,\"can_view\":true,\"can_edit\":true}" 200
+api_request_status PUT "$admin_cookies" "$admin_csrf" "/api/tenants/$tenant_id/members/$shared_id" \
+  '{"role":"user"}' 200
 api_request_status POST "$shared_cookies" "$shared_csrf" /api/transactions \
   "{\"property_id\":$property_id,\"kind\":\"income\",\"category\":\"Direktbuchung\",\"amount\":10,\"transaction_date\":\"2026-03-02\"}" 201
-api_request_status PUT "$admin_cookies" "$admin_csrf" "/api/admin/users/$shared_id" \
-  '{"account_status":"active","can_create_properties":true}' 200
 api_request_status POST "$shared_cookies" "$shared_csrf" /api/properties \
-  '{"name":"Freigegebenes Objekt","purchase_price":1000,"building_share":80,"land_share":20,"depreciation_rate":2}' 201
+  '{"name":"Nicht erlaubtes Objekt"}' 403 "$tenant_id"
+api_request_status PUT "$admin_cookies" "$admin_csrf" "/api/tenants/$tenant_id/members/$shared_id" \
+  '{"role":"owner"}' 200
+api_request_status POST "$shared_cookies" "$shared_csrf" /api/properties \
+  '{"name":"Freigegebenes Objekt","purchase_price":1000,"building_share":80,"land_share":20,"depreciation_rate":2}' 201 "$tenant_id"
 
 post_json() {
   curl --fail --silent \
     --cookie "$temp_dir/cookies" \
     --cookie-jar "$temp_dir/cookies" \
     --header "X-CSRF-Token: $csrf" \
+    --header "X-Tenant-ID: $tenant_id" \
     --header 'Content-Type: application/json' \
     --data "$2" "$base_url$1"
 }

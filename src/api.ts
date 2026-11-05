@@ -11,6 +11,7 @@ export interface User {
 
 export interface Property {
   id: number;
+  tenant_id: number;
   name: string;
   address: string;
   purchase_price: string;
@@ -41,9 +42,23 @@ export interface DashboardData {
 }
 
 let csrfToken = '';
+let tenantId: number | null = null;
 const apiBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api`;
 
-export const apiUrl = (path: string) => `${apiBase}${path}`;
+export type TenantRole = 'owner' | 'user' | 'viewer';
+export const tenantRoleLabels: Record<TenantRole, string> = { viewer: 'Viewer', user: 'Editor', owner: 'Owner' };
+export interface Tenant {
+  id: number;
+  name: string;
+  status: 'active' | 'suspended';
+  role: TenantRole | null;
+}
+
+export function selectTenant(id: number | null): void {
+  tenantId = id;
+}
+
+export const apiUrl = (path: string) => `${apiBase}${path}${tenantId === null ? '' : `${path.includes('?') ? '&' : '?'}tenant_id=${tenantId}`}`;
 
 export async function initializeSession(): Promise<User | null> {
   const response = await fetch(apiUrl('/session'), { credentials: 'same-origin' });

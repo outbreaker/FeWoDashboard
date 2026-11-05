@@ -19,7 +19,9 @@ try {
     $month = date('Y-m');
     $date = $month . '-01';
     $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES (1, 'fixture@example.test', '', 'Fixture', 'active'), (2, 'other@example.test', '', 'Other', 'active')");
-    $db->exec("INSERT INTO properties (id, user_id, name) VALUES (1, 1, 'First'), (2, 1, 'Second'), (3, 2, 'Private')");
+    $db->exec("INSERT INTO tenants (id, name, created_by) VALUES (1, 'Fixture tenant', 1), (2, 'Private tenant', 2)");
+    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 1, 'owner'), (2, 2, 'owner')");
+    $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (1, 1, 1, 'First'), (2, 1, 1, 'Second'), (3, 2, 2, 'Private')");
     $db->exec("INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (1, 1, 'Fixture bank', 100000, 0, 0, 120, 1400, '$date'), (2, 3, 'Private bank', 100000, 0, 0, 120, 9999, '$date')");
     $db->exec("INSERT INTO recurring_expenses (user_id, property_id, category, amount, interval_months, start_date) VALUES (1, 1, 'Electricity', 50, 1, '$date')");
     $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date) VALUES (1, 1, 'income', 'Rent', 1300, '$date'), (1, 1, 'expense', 'Repair', 50, '$date'), (1, 2, 'income', 'Rent', 300, '$date'), (1, 2, 'expense', 'Repair', 100, '$date'), (2, 3, 'income', 'Rent', 9999, '$date')");
@@ -112,7 +114,7 @@ try {
     $equal('Special payment uses its own date', array_sum(array_column(fixed_expense_rows($db, '1', "$month-15", "$month-15"), 'total')), 500);
     $equal('Month includes special payment once', fixed_costs_by_month($db, '1', $month, $month)[$month]['loans'], 1900);
 
-    $db->exec("INSERT INTO properties (id, user_id, name, purchase_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 'Tax cottage', 100000.63, 80, 2.3, '2026-04-15'), (5, 1, 'Fully depreciated', 100, 100, 100, '2000-01-01')");
+    $db->exec("INSERT INTO properties (id, user_id, tenant_id, name, purchase_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 1, 'Tax cottage', 100000.63, 80, 2.3, '2026-04-15'), (5, 1, 1, 'Fully depreciated', 100, 100, 100, '2000-01-01')");
     $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES
         (1, 4, 'income', 'Rent', 1000.11, '2026-01-01', 'First annual item'),
         (1, 4, 'expense', 'Strom', 30.01, '2026-01-02', ''),
@@ -195,7 +197,7 @@ try {
         foreach ($matching as $row) $equal('Group month/year reconciliation', round(array_sum($row['months']), 2), $row['total']);
     }
 
-    $db->exec("INSERT INTO properties (id, user_id, name, address) VALUES (6, 1, 'Occupancy fixture', 'Destination fixture')");
+    $db->exec("INSERT INTO properties (id, user_id, tenant_id, name, address) VALUES (6, 1, 1, 'Occupancy fixture', 'Destination fixture')");
     $db->exec("INSERT INTO bookings (user_id, property_id, booking_number, arrival, departure) VALUES
         (1, 6, 'boundary-before', '2023-12-31', '2024-01-02'),
         (1, 6, 'a', '2024-01-30', '2024-02-03'), (1, 6, 'overlap', '2024-02-01', '2024-02-04'),
@@ -258,7 +260,7 @@ try {
     session_id('finance-viewer'); session_start();
     $_SESSION['user'] = ['id' => 2]; $_SESSION['csrf'] = 'fixture-csrf';
     session_write_close();
-    $db->exec("INSERT INTO property_access (user_id, property_id, can_view, can_edit, granted_by) VALUES (2, 6, 1, 0, 1)");
+    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 2, 'viewer')");
     $equal('Shared viewers cannot see owner origin', $request('/properties/6/travel-origin', 200, 'GET', null, 'finance-viewer')['origin_address'], '');
     $equal('Shared viewer trip list excludes origin addresses', isset($request('/trips?property_id=6&year=2024', 200, 'GET', null, 'finance-viewer')['trips'][0]['origin_address']), false);
     $request('/trips/' . $trip['id'], 403, 'DELETE', null, 'finance-viewer');

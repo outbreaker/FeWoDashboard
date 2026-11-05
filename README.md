@@ -41,10 +41,10 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 ## Enthaltene Funktionen
 
 - Registrierung und Anmeldung mit PHP-Sessions, `password_hash`, SameSite-/HttpOnly-Cookies und CSRF-Prüfung
-- Erstes Administratorkonto nur mit `ADMIN_REGISTRATION_CODE`; weitere Registrierungen warten bis zur Admin-Freigabe
-- Admin-Nutzerverwaltung mit Aktivierung/Deaktivierung, Objekt-Erstellrecht sowie Lese-/Bearbeitungsrechten pro Ferienwohnung
+- Erstes Administratorkonto nur mit `ADMIN_REGISTRATION_CODE`; weitere Registrierungen sind direkt aktiv und erhalten nur Zugriff auf ihre Mandanten
+- Mandantenverwaltung mit Owner-/Editor-/Viewer-Rollen, einmalig verwendbaren Einladungen und zusätzlicher Plattform-Adminrolle
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
-- Benutzerbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
+- Mandantenbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
 - Kreditverwaltung mit Tilgungsplan und Sondertilgungen; regelmäßige Ausgaben mit monatlichem, vierteljährlichem, halbjährlichem oder jährlichem Intervall
 - Buchungsimport aus CSV/XLSX mit Dublettenerkennung und Belegungskalender
 - Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX), Dublettenerkennung pro Ferienwohnung und Löschen mit Bearbeitungsrechten
@@ -53,6 +53,31 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 - CSV- und XLSX-Finanzexport sowie Jahres-Steuerübersicht mit direktem Excel- und PDF-Download
 - Passwort-zurücksetzen per Einmal-Link (Mailzustellung benötigt PHP-Mail-Konfiguration)
 - MySQL-Migrationen und strikte Parameterbindung über PDO
+
+### Mandanten, Mitglieder und Plattformadministration
+
+Bei **Konto erstellen** optional einen neuen Mandanten anlegen (automatisch **Owner**) oder einen Einladungscode einlösen. Ohne Auswahl entsteht ein aktives Konto ohne Zugriff auf fremde Daten. Unter **Mandanten & Mitglieder** kann jeder angemeldete Benutzer später weitere Mandanten erstellen oder Einladungen annehmen. Die Auswahl **Mandant** oben wechselt den Arbeitsbereich; Ferienwohnungen, Dokumente, Finanzen und Reports beziehen sich auf diesen Mandanten.
+
+| Rolle | Berechtigungen |
+|---|---|
+| Admin (zusätzliche Plattformrolle) | Alle Mandanten konfigurieren, Mitglieder und Einladungen verwalten, Mandanten sperren/entsperren und endgültig löschen; Konten verwalten und weitere Admins benennen. Kein automatischer Zugriff auf Wohnungsdaten, Buchungen, Kredite, Dokumente, Finanzen oder Reports. |
+| Owner (je Mandant) | Neue Ferienwohnungen anlegen, bestehende Daten bearbeiten, Mitglieder entfernen und deren Rolle ändern; Einmalcodes für Editor, Viewer oder weitere Owner erzeugen und widerrufen. |
+| Editor (je Mandant) | Bestehende Ferienwohnungen und deren Daten bearbeiten, Dokumente hochladen, Reports erstellen; keine neuen Ferienwohnungen und keine Mitgliederverwaltung. |
+| Viewer (je Mandant) | Alle Wohnungsdaten, Dokumente und Reports einschließlich Downloads/Exporten lesen; nichts verändern. |
+
+Ein Konto kann in beliebig vielen Mandanten unterschiedliche Rollen besitzen. Admins können zusätzlich ausdrücklich als Owner, Editor oder Viewer Mitglied sein, etwa durch eine Einladung. Die Plattformrolle allein erzeugt keine Mitgliedschaft und übersteuert keine Mandantenrolle: Ein Admin mit Viewer-Mitgliedschaft darf Daten nur lesen, mit Editor-Mitgliedschaft bearbeiten und erst als Owner neue Ferienwohnungen anlegen. Er kann unabhängig davon weiterhin Mandanten und Mitglieder administrieren. Erstellt ein Admin selbst einen neuen Mandanten, wird er wie jeder Ersteller ausdrücklich dessen Owner. **Nutzerverwaltung** regelt ausschließlich den Kontostatus und die zusätzliche Adminrolle; die Mandantenrollen werden unter **Mandanten & Mitglieder → Verwalten** vergeben. Das eigene Plattformkonto kann dort nicht geändert werden; mindestens ein aktiver Admin und je Mandant ein aktiver Owner bleiben erhalten. Vor dem Deaktivieren eines alleinigen Owners muss ein weiterer aktiver Owner benannt werden.
+
+Die Arbeitsbereichsauswahl zeigt nur aktive Mandanten mit eigener Owner-/Editor-/Viewer-Mitgliedschaft. Alle übrigen Mandanten bleiben für Plattformadministratoren unter **Mandanten & Mitglieder** verwaltbar, ohne ihre Wohnungs- oder Finanzdaten zu laden. Bestehende explizite Mitgliedschaften bleiben unverändert; eine Migration ist für diese Trennung nicht erforderlich.
+
+Einladungscodes sind zufällige 256-Bit-Werte, werden nur direkt nach dem Erzeugen angezeigt und ausschließlich gehasht gespeichert. Die erfolgreiche Registrierung bzw. Annahme durch ein bestehendes Konto verbraucht den Code atomar zusammen mit der Mitgliedschaft. Fehlgeschlagene Registrierungen verbrauchen ihn nicht. Die Liste zeigt offene, verbrauchte und widerrufene Einladungen. Wer bereits Mitglied ist, ändert seine Rolle nicht über einen weiteren Code, sondern durch einen Owner.
+
+Gesperrte Mandanten sind für alle Rollen vom Wohnungsdatenzugriff ausgeschlossen; Admins können sie weiterhin verwalten, entsperren oder löschen. Das Entfernen eines Mitglieds und Rollenänderungen wirken serverseitig auch auf bestehende Sitzungen. Das Löschen eines Mandanten erhält die Benutzerkonten und andere Mandanten.
+
+Migration **012_tenants** ordnet bestehende Wohnungen je bisherigem Eigentümer einem Mandanten zu und macht diesen zum Owner. Bisherige Objektfreigaben werden zu Mitgliedschaften: höchstes Bearbeitungsrecht innerhalb des Mandanten ergibt **Editor**, reines Leserecht **Viewer**. **Dadurch gilt die bisherige Objektfreigabe künftig für alle Wohnungen desselben Mandanten**; diese Mitgliedschaften nach dem Upgrade prüfen. Für getrennte Personenkreise separate Mandanten verwenden. Der vorhandene Admin bleibt Plattformadmin. Alte `property_access`-Einträge und `can_create_properties` bleiben aus Kompatibilitätsgründen gespeichert, vergeben aber keine Rechte mehr; `/admin/property-access` wird nicht mehr unterstützt.
+
+Die Oberfläche nennt die bearbeitende Mandantenrolle **Editor**. Ihr bestehender API-/Datenbankwert `user` bleibt zur Kompatibilität mit Mitgliedschaften und offenen Einladungen unverändert; die Plattformrolle `user` ist davon unabhängig.
+
+Die API akzeptiert `X-Tenant-ID` oder `tenant_id` als Queryparameter zur Mandantenauswahl (auch bei Downloads). Ohne Auswahl liefern Lese-Endpunkte alle zugänglichen aktiven Mandanten; zum Anlegen einer Ferienwohnung ist die Auswahl verpflichtend. Mitgliedschaft und Schreibrechte werden unabhängig von der Oberfläche serverseitig geprüft.
 
 Rechnungserkennung: In der Dokumentenliste liest „Betrag erkennen“ den Rechnungsbetrag aus PDF/JPG/PNG; erst nach Bestätigung wird eine Einnahme oder Ausgabe angelegt. Mit dem optionalen Secret `GEMINI_API_KEY` (kostenloser Google-AI-Studio-Key, Modellwahl unter „Einstellungen“ (nur Admins), Standard `gemini-3.8-flash`) wird die Datei zur Auswertung an die Gemini-API gesendet; ohne Key nutzt die App – falls auf dem Server installiert – `pdftotext`/`tesseract`.
 
@@ -96,7 +121,7 @@ Unter **Einstellungen → Google-Anmeldung** können aktive Benutzer eine zusät
 
 Beim Ändern oder Entfernen der zusätzlichen Adresse werden bisherige Google-Verknüpfungen dieses Kontos aufgehoben. Die nächste Anmeldung verknüpft das Konto erneut anhand der Hauptadresse oder der aktuellen zusätzlichen Adresse. Beide Google-Konten können anschließend parallel verwendet werden; Microsoft-Verknüpfungen bleiben unverändert.
 
-Google-Anmeldungen mit bestätigter E-Mail-Adresse werden einem vorhandenen Konto zugeordnet. Existiert noch keines, wird ein normales Benutzerkonto mit Status `pending`, ohne Objekt-Erstellrecht und ohne Objekt-Zugriff angelegt. Die Anwendung zeigt wie bei der Passwort-Registrierung die Freigabe-Warteseite. Erst ein Administrator darf das Konto aktivieren und Rechte vergeben. Die Admin-Ersteinrichtung muss weiterhin über **Konto erstellen** mit `ADMIN_REGISTRATION_CODE` erfolgen; Google-Registrierungen können sie nicht umgehen. Deaktivierte Konten bleiben gesperrt.
+Google-Anmeldungen mit bestätigter E-Mail-Adresse werden einem vorhandenen Konto zugeordnet. Existiert noch keines, wird ein normales aktives Benutzerkonto ohne Mandantenzugriff angelegt. Anschließend kann es unter **Mandanten & Mitglieder** einen Mandanten erstellen oder eine Einladung annehmen. Bereits bestehende Konten mit Status `pending` müssen weiterhin durch einen Administrator aktiviert werden. Die Admin-Ersteinrichtung muss über **Konto erstellen** mit `ADMIN_REGISTRATION_CODE` erfolgen; Google-Registrierungen können sie nicht umgehen. Deaktivierte Konten bleiben gesperrt.
 
 Neue Google-Konten erhalten ein zufälliges, nicht ausgegebenes Passwort. Für eine spätere Passwort-Anmeldung oder Änderungen der zusätzlichen Google-Adresse kann über **Passwort vergessen?** ein eigenes Passwort gesetzt werden; dafür muss der PHP-Mailversand funktionieren. Fehler beim OAuth-Callback werden mit einem nicht sensitiven Grund im PHP-Fehlerprotokoll und einer passenden Meldung auf dem Anmeldebildschirm angezeigt.
 
@@ -107,7 +132,7 @@ Migration `010_google_login_emails` ergänzt die zusätzlichen Adressen und erla
 Die Monatsausgaben und Diagramme berücksichtigen gebuchte Ausgaben sowie geplante Kreditraten (Zins und Tilgung, einschließlich Sondertilgungen) und aktive regelmäßige Ausgaben. Tages- und Wochenansichten verwenden die jeweiligen Fälligkeitstermine; bei Monatsende wird der Tag auf den letzten gültigen Monatstag begrenzt. „Gewinn gesamt“ ist der kumulierte Liquiditätsüberschuss bis heute einschließlich dieser Kosten, kein steuerlicher Gewinn. Die Monatssumme umfasst den gesamten gewählten Monat. Die Planwerte erzeugen keine bezahlten Transaktionen; dieselben Kosten sollten deshalb nicht zusätzlich manuell als Ausgabe gebucht werden.
 
 - `npm run build` – TypeScript-Prüfung und produktiver Frontend-Build
-- `npm test` – PHP-Validierungstests sowie Finanz-, Dokument- und OAuth-API-Regressionstests mit isolierten SQLite-Datenbanken; OAuth-Tests verwenden simulierte Anbieterantworten ohne externe Anmeldungen
+- `npm test` – PHP-Validierungstests sowie Finanz-, Dokument-, OAuth- und Mandanten-API-Regressionstests mit isolierten SQLite-Datenbanken; OAuth-Tests verwenden simulierte Anbieterantworten ohne externe Anmeldungen
 - `MYSQL_TEST_DSN='mysql:host=127.0.0.1;port=3306;charset=utf8mb4' MYSQL_TEST_USER=root MYSQL_TEST_PASSWORD=... php tests/mysql_migrations.php` – MySQL-Migrationschecks; benötigt einen Testserver und Rechte zum Erstellen/Löschen einer zufällig benannten, isolierten Testdatenbank
 - `npm run test:exports` – nach `npm ci`: XLSX-/PDF-Regressionstests für vollständige Einzelposten, Monats-/Jahressummen und mehrseitige PDFs
 - `npm run test:deployment` – Anzeige des Pipeline-Zeitstempels, deutsche Winter-/Sommerzeit und lokale Builds ohne Deployment
