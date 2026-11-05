@@ -813,6 +813,20 @@ try {
         respond(['bookings' => $statement->fetchAll()]);
     }
 
+    if (preg_match('#^/bookings/(\d+)$#', $path, $bookingMatches) === 1 && $method === 'DELETE') {
+        $bookingId = (int)$bookingMatches[1];
+        $lookup = $db->prepare('SELECT property_id FROM bookings WHERE id = ?');
+        $lookup->execute([$bookingId]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) {
+            respond(['error' => 'Buchung nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $delete = $db->prepare('DELETE FROM bookings WHERE id = ?');
+        $delete->execute([$bookingId]);
+        respond(['ok' => true]);
+    }
+
     if ($path === '/bookings/import' && $method === 'POST') {
         $input = request_data();
         $rows = $input['bookings'] ?? null;

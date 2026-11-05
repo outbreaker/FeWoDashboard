@@ -130,9 +130,18 @@ function BookingsView({ properties, selectedProperty, onError }: { properties: P
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     api<{ bookings: Booking[] }>(`/bookings${propertyParam(selectedProperty)}`).then((data) => setBookings(data.bookings)).catch((error: unknown) => onError(errorText(error)));
-  }, [onError, selectedProperty]);
+  }, [onError, refresh, selectedProperty]);
+  const deleteBooking = async (booking: Booking) => {
+    if (!window.confirm(`Buchung ${booking.booking_number} wirklich entfernen?`)) return;
+    try {
+      await api(`/bookings/${booking.id}`, 'DELETE');
+      setMessage(`Buchung ${booking.booking_number} wurde entfernt.`);
+      setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+  };
   const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -169,15 +178,14 @@ function BookingsView({ properties, selectedProperty, onError }: { properties: P
         inserted += result.inserted; duplicates += result.duplicates;
       }
       setMessage(`${inserted} Buchungen importiert, ${duplicates} Dubletten übersprungen.`);
-      const current = await api<{ bookings: Booking[] }>(`/bookings${propertyParam(selectedProperty)}`);
-      setBookings(current.bookings);
+      setRefresh((value) => value + 1);
     } catch (error) { onError(errorText(error)); }
     finally { setLoading(false); event.target.value = ''; }
   };
   return <section className="feature-stack">
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungen" description="CSV wiederholt importieren – bereits erkannte Buchungsnummern werden übersprungen." />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung<select value={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{editableProperties.length > 0 && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
-    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookings.length} Buchungen</h2></div></div><BookingTable bookings={bookings} /></article>
+    <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookings.length} Buchungen</h2></div></div><BookingTable bookings={bookings} canDelete={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onDelete={deleteBooking} /></article>
   </section>;
 }
 
@@ -429,9 +437,10 @@ function TaxReportTable({ rows }: { rows: WorkbookValue[][] }) {
   return <div className="table-scroll tax-report-table"><table><thead><tr>{rows[0].map((cell, index) => <th key={index}>{cell}</th>)}</tr></thead><tbody>{rows.slice(1).map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}>{typeof cell === 'number' ? taxMoney(cell) : cell}</td>)}</tr>)}{rows.length === 1 && <tr><td colSpan={rows[0].length}>Keine Einzelposten für dieses Steuerjahr.</td></tr>}</tbody></table></div>;
 }
 
-function BookingTable({ bookings }: { bookings: Booking[] }) {
+function BookingTable({ bookings, canDelete, onDelete }: { bookings: Booking[]; canDelete: (booking: Booking) => boolean; onDelete: (booking: Booking) => void }) {
   if (bookings.length === 0) return <EmptyFeature text="Noch keine Buchungen importiert." />;
-  return <div className="table-scroll"><table><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Auszahlung</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{booking.arrival}</td><td>{booking.departure}</td><td>{euro(booking.payout || booking.amount)}</td></tr>)}</tbody></table></div>;
+  const showActions = bookings.some(canDelete);
+  return <div className="table-scroll"><table><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Auszahlung</th>{showActions && <th>Aktion</th>}</tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{booking.arrival}</td><td>{booking.departure}</td><td>{euro(booking.payout || booking.amount)}</td>{showActions && <td>{canDelete(booking) && <button className="text-button" onClick={() => onDelete(booking)}>Entfernen</button>}</td>}</tr>)}</tbody></table></div>;
 }
 
 function FeatureHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
