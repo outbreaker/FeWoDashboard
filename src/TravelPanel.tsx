@@ -17,9 +17,10 @@ interface TripDocument { id: number; original_name: string }
 
 type TripType = 'round_trip' | 'outbound' | 'return';
 
-export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest }: {
+export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest, onOpenTrip, focusedTripId, focusedOnly, onBack }: {
   properties: Property[]; selectedProperty: string; year: number; onError: (message: string) => void; onRefresh: () => void;
   openTripRequest?: number | null;
+  onOpenTrip?: (trip: Trip) => void; focusedTripId?: number | null; focusedOnly?: boolean; onBack?: () => void;
 }) {
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [origin, setOrigin] = useState('');
@@ -33,7 +34,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [page, setPage] = useState(0);
   const [originReady, setOriginReady] = useState(false);
   const [showTripForm, setShowTripForm] = useState(false);
-  const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
+  const [selectedTripId, setSelectedTripId] = useState<number | null>(focusedTripId ?? null);
   const [editingTrip, setEditingTrip] = useState(false);
   const [editTripType, setEditTripType] = useState<TripType>('round_trip');
   const [evidenceFor, setEvidenceFor] = useState<Trip | null>(null);
@@ -43,7 +44,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const property = properties.find((item) => String(item.id) === propertyId);
   const selectedTrip = trips.find((trip) => trip.id === selectedTripId) ?? null;
   useEffect(() => { setPropertyId(selectedProperty === 'all' ? '' : selectedProperty); }, [selectedProperty]);
-  useEffect(() => { setSelectedTripId(null); setEditingTrip(false); }, [propertyId, year]);
+  useEffect(() => { setSelectedTripId(focusedTripId ?? null); setEditingTrip(false); }, [focusedTripId, propertyId, year]);
   useEffect(() => {
     if (openTripRequest == null) return;
     const editableSelectedProperty = editableProperties.find((item) => String(item.id) === selectedProperty);
@@ -103,7 +104,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   };
   const removeTrip = async (trip: Trip) => {
     setBusy(true);
-    try { await api(`/trips/${trip.id}`, 'DELETE'); setSelectedTripId(null); setRevision((value) => value + 1); onRefresh(); }
+    try { await api(`/trips/${trip.id}`, 'DELETE'); setSelectedTripId(null); setRevision((value) => value + 1); onRefresh(); if (focusedOnly) onBack?.(); }
     catch (error) { onError(message(error)); }
     finally { setBusy(false); }
   };
@@ -180,7 +181,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   return <>
     <article className="panel feature-card">
     {selectedTrip ? <>
-      <div className="panel-heading"><div><span className="eyebrow">VERWALTUNGSREISE</span><h2>{selectedTrip.purpose}</h2></div><button className="button button-light" onClick={() => { setSelectedTripId(null); setEditingTrip(false); }}>← Alle Fahrten</button></div>
+      <div className="panel-heading"><div><span className="eyebrow">VERWALTUNGSREISE</span><h2>{selectedTrip.purpose}</h2></div><button className="button button-light" onClick={() => { setSelectedTripId(null); setEditingTrip(false); if (focusedOnly) onBack?.(); }}>← Alle Fahrten</button></div>
       <p className="feature-note">{selectedTrip.property_name} · Hinfahrt {selectedTrip.trip_date} · Rückfahrt {selectedTrip.return_date || 'keine'} · {selectedTrip.distance_source === 'route' ? 'Google Maps' : selectedTrip.distance_note}</p>
       {!editingTrip ? <>
         <div className="finance-totals"><span><small>Hin (km)</small><strong>{taxMoney(Number(selectedTrip.outbound_km))}</strong></span><span><small>Zurück (km)</small><strong>{taxMoney(Number(selectedTrip.return_km))}</strong></span><span><small>Gesamt (km)</small><strong>{taxMoney(Number(selectedTrip.outbound_km) + Number(selectedTrip.return_km))}</strong></span></div>
@@ -202,13 +203,15 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         <label>Quelle / Begründung (bei manuellen Kilometern erforderlich)<input name="distance_note" maxLength={500} defaultValue={selectedTrip.distance_note} /></label>
         <div className="feature-actions"><button className="button button-dark" disabled={busy}>Änderungen speichern</button><button type="button" className="button button-light" disabled={busy} onClick={() => setEditingTrip(false)}>Abbrechen</button></div>
       </form>}
+    </> : focusedOnly ? <>
+      <div className="panel-heading"><div><span className="eyebrow">VERWALTUNGSREISE</span><h2>Fahrt wird geladen …</h2></div><button className="button button-light" onClick={onBack}>← Alle Fahrten</button></div>
     </> : <>
       <div className="panel-heading"><div><span className="eyebrow">WOHNUNGSEINSTELLUNGEN &amp; FAHRTEN</span><h2>Fahrten zum Objekt · {year}</h2></div></div>
       <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle Fahrten / Wohnung wählen</option>{properties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       {property && <p className="feature-note">Ziel: {property.address || 'Bitte Wohnungsadresse unter Ferienwohnungen → Bearbeiten ergänzen.'}</p>}
       <p className="feature-note">Zum Erfassen einer Fahrt oben „Fahrt erfassen“ wählen. Startadressen werden je Benutzer und Wohnung privat gespeichert; Fahrten dienen als Nachweis, nicht als automatisch gebuchte Ausgabe.</p>
       <p className="feature-note">Im Jahresreport stehen alle Fahrten und die Monats-/Jahressummen.</p>
-      <div className="table-scroll"><table className="travel-table"><thead><tr><th>Hinfahrt</th><th>Rückfahrt</th><th>Wohnung</th><th>Zweck</th><th>Hin (km)</th><th>Zurück (km)</th><th>Gesamt (km)</th><th>Quelle</th><th>Belege / Nachweise</th><th /></tr></thead><tbody>{trips.slice(page * 50, page * 50 + 50).map((trip) => <tr key={trip.id}><td>{trip.trip_date}</td><td>{trip.return_date || '—'}</td><td>{trip.property_name}</td><td><button className="text-button" onClick={() => setSelectedTripId(trip.id)}>{trip.purpose} · Verwalten</button></td><td>{taxMoney(Number(trip.outbound_km))}</td><td>{taxMoney(Number(trip.return_km))}</td><td>{taxMoney(Number(trip.outbound_km) + Number(trip.return_km))}</td><td>{trip.distance_source === 'route' ? 'Google Maps' : trip.distance_note}</td><td>{trip.evidence.length > 0 && <ul>{trip.evidence.map((item) => <li key={item.id}>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {item.evidence_date} · {item.description}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name && item.document_id ? <> · <a href={apiUrl(`/documents/${item.document_id}/download`)}>{item.document_name}</a></> : ''} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(item); }}>Bearbeiten</button>} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeEvidence(trip, item)}>Löschen</button>}</li>)}</ul>}{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(null); }}>+ Beleg/Nachweis</button>}</td><td>{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeTrip(trip)}>Fahrt löschen</button>}</td></tr>)}{trips.length === 0 && <tr><td colSpan={10}>Keine Fahrten in diesem Jahr erfasst.</td></tr>}</tbody></table></div>
+      <div className="table-scroll"><table className="travel-table"><thead><tr><th>Hinfahrt</th><th>Rückfahrt</th><th>Wohnung</th><th>Zweck</th><th>Hin (km)</th><th>Zurück (km)</th><th>Gesamt (km)</th><th>Quelle</th><th>Belege / Nachweise</th><th /></tr></thead><tbody>{trips.slice(page * 50, page * 50 + 50).map((trip) => <tr key={trip.id}><td>{trip.trip_date}</td><td>{trip.return_date || '—'}</td><td>{trip.property_name}</td><td><button className="text-button" onClick={() => onOpenTrip ? onOpenTrip(trip) : setSelectedTripId(trip.id)}>{trip.purpose} · Verwalten</button></td><td>{taxMoney(Number(trip.outbound_km))}</td><td>{taxMoney(Number(trip.return_km))}</td><td>{taxMoney(Number(trip.outbound_km) + Number(trip.return_km))}</td><td>{trip.distance_source === 'route' ? 'Google Maps' : trip.distance_note}</td><td>{trip.evidence.length > 0 && <ul>{trip.evidence.map((item) => <li key={item.id}>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {item.evidence_date} · {item.description}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name && item.document_id ? <> · <a href={apiUrl(`/documents/${item.document_id}/download`)}>{item.document_name}</a></> : ''} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(item); }}>Bearbeiten</button>} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeEvidence(trip, item)}>Löschen</button>}</li>)}</ul>}{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(null); }}>+ Beleg/Nachweis</button>}</td><td>{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeTrip(trip)}>Fahrt löschen</button>}</td></tr>)}{trips.length === 0 && <tr><td colSpan={10}>Keine Fahrten in diesem Jahr erfasst.</td></tr>}</tbody></table></div>
       {trips.length > 50 && <div className="feature-actions"><button disabled={!page} onClick={() => setPage((value) => value - 1)}>Zurück</button><span>Seite {page + 1} / {Math.ceil(trips.length / 50)}</span><button disabled={(page + 1) * 50 >= trips.length} onClick={() => setPage((value) => value + 1)}>Weiter</button></div>}
     </>}
     </article>
