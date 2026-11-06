@@ -295,7 +295,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
     catch (error) { onError(errorText(error)); }
   };
   const avgNightlyRate = occupiedNights ? selectedData!.bookings.reduce((sum, booking) => sum + Number(booking.payout || booking.amount), 0) / occupiedNights : 0;
-  return <section className="feature-stack">
+  return <section className="feature-stack bookings-calendar-column">
     <FeatureHeading eyebrow="BELEGUNG" title="Belegungskalender" description="Anreise und Abreise aus importierten Reservierungen auf einen Blick." />
     <article className="panel feature-card"><div className="calendar-toolbar"><div className="calendar-month"><button className="icon-button" aria-label="Vorheriger Monat" onClick={() => changeMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(firstDay)}</strong><button className="icon-button" aria-label="Nächster Monat" onClick={() => changeMonth(1)}>›</button></div></div>
       {calendarData === null ? <EmptyFeature text="Kalender wird geladen …" /> : calendarData.length === 0 ? <EmptyFeature text="Für diese Auswahl sind keine Ferienwohnungen vorhanden." /> : <>
