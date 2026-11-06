@@ -66,10 +66,14 @@ if ($path === '/trips' && $method === 'POST') {
     $date = $input['trip_date'] ?? '';
     $purpose = trim((string)($input['purpose'] ?? ''));
     $source = $input['distance_source'] ?? '';
-    $roundTrip = filter_var($input['round_trip'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+    $tripType = $input['trip_type'] ?? null;
+    if ($tripType === null) {
+        $roundTrip = filter_var($input['round_trip'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        $tripType = $roundTrip === null ? null : ($roundTrip ? 'round_trip' : 'outbound');
+    }
     $note = trim((string)($input['distance_note'] ?? ''));
     if (!$propertyId || $propertyId < 1 || !valid_date($date) || $purpose === '' || mb_strlen($purpose) > 500
-        || !in_array($source, ['route', 'manual'], true) || $roundTrip === null || mb_strlen($note) > 500) {
+        || !in_array($source, ['route', 'manual'], true) || !in_array($tripType, ['round_trip', 'outbound', 'return'], true) || mb_strlen($note) > 500) {
         respond(['error' => 'Bitte Wohnung, Datum, Zweck und Streckenquelle prüfen.'], 422);
     }
     require_property_access($db, $user, $propertyId, 'edit');
@@ -82,13 +86,14 @@ if ($path === '/trips' && $method === 'POST') {
         if (!$route || $route['expires'] < time() || $route['origin_address'] !== $addresses['origin_address'] || $route['address'] !== $addresses['address']) {
             respond(['error' => 'Bitte die Strecke für die aktuellen Adressen neu berechnen.'], 422);
         }
-        $outbound = $route['outbound_km'];
-        $return = $roundTrip ? $route['return_km'] : 0;
+        $outbound = $tripType === 'return' ? 0 : $route['outbound_km'];
+        $return = $tripType === 'outbound' ? 0 : $route['return_km'];
     } else {
-        $outbound = filter_var($input['outbound_km'] ?? null, FILTER_VALIDATE_FLOAT);
-        $return = $roundTrip ? filter_var($input['return_km'] ?? null, FILTER_VALIDATE_FLOAT) : 0;
+        $outbound = $tripType === 'return' ? 0 : filter_var($input['outbound_km'] ?? null, FILTER_VALIDATE_FLOAT);
+        $return = $tripType === 'outbound' ? 0 : filter_var($input['return_km'] ?? null, FILTER_VALIDATE_FLOAT);
         if ($note === '' || $outbound === false || $return === false || !is_finite((float)$outbound) || !is_finite((float)$return)
-            || round((float)$outbound, 2) <= 0 || $outbound > 10000 || $return < 0 || $return > 10000 || ($roundTrip && round((float)$return, 2) <= 0)) {
+            || ($tripType !== 'return' && round((float)$outbound, 2) <= 0) || $outbound > 10000 || $return < 0 || $return > 10000
+            || ($tripType !== 'outbound' && round((float)$return, 2) <= 0)) {
             respond(['error' => 'Manuelle Kilometer benötigen positive Strecken und eine Begründung/Quelle.'], 422);
         }
     }

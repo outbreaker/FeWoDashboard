@@ -7,6 +7,8 @@ interface Trip {
   outbound_km: number; return_km: number; distance_source: string; distance_note: string;
 }
 
+type TripType = 'round_trip' | 'outbound' | 'return';
+
 export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest }: {
   properties: Property[]; selectedProperty: string; year: number; onError: (message: string) => void; onRefresh: () => void;
   openTripRequest?: number | null;
@@ -19,7 +21,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState<'route' | 'manual'>('route');
   const [route, setRoute] = useState<{ propertyId: string; address: string; outbound_km: number; return_km: number } | null>(null);
-  const [roundTrip, setRoundTrip] = useState(true);
+  const [tripType, setTripType] = useState<TripType>('round_trip');
   const [page, setPage] = useState(0);
   const [originReady, setOriginReady] = useState(false);
   const [showTripForm, setShowTripForm] = useState(false);
@@ -68,8 +70,8 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     try {
       await api('/trips', 'POST', {
         property_id: Number(propertyId), trip_date: form.get('trip_date'), purpose: form.get('purpose'),
-        distance_source: source, round_trip: roundTrip, outbound_km: Number(form.get('outbound_km')),
-        return_km: Number(form.get('return_km')), distance_note: form.get('distance_note') ?? '',
+        distance_source: source, trip_type: tripType, outbound_km: Number(form.get('outbound_km') ?? 0),
+        return_km: Number(form.get('return_km') ?? 0), distance_note: form.get('distance_note') ?? '',
       });
       element.reset(); setShowTripForm(false); setRevision((value) => value + 1); onRefresh();
     } catch (error) { onError(message(error)); }
@@ -108,8 +110,8 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       <form key={`${propertyId}-${year}`} className="modal-form" onSubmit={saveTrip}>
         <div className="form-row"><label>Datum<input name="trip_date" type="date" min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label><label>Zweck<input name="purpose" required maxLength={500} placeholder="z. B. Reparatur, Übergabe, Kontrolle" /></label></div>
         <label>Strecke<select value={source} disabled={busy} onChange={(event) => setSource(event.target.value as 'route' | 'manual')}><option value="route">Google Maps: Straßenroute berechnen</option><option value="manual">Tatsächliche Kilometer manuell mit Quelle</option></select></label>
-        <label>Fahrtart<select value={roundTrip ? 'return' : 'oneway'} disabled={busy} onChange={(event) => setRoundTrip(event.target.value === 'return')}><option value="return">Hin- und Rückfahrt</option><option value="oneway">Nur Hinfahrt</option></select></label>
-        {source === 'route' ? <><button type="button" className="button button-light" disabled={busy || !ready} onClick={() => void calculate()}>Straßenstrecke berechnen</button>{validRoute && <p className="success-message">Hin: {taxMoney(validRoute.outbound_km)} km · Zurück: {taxMoney(roundTrip ? validRoute.return_km : 0)} km · Gesamt: {taxMoney(validRoute.outbound_km + (roundTrip ? validRoute.return_km : 0))} km</p>}</> : <><div className="form-row"><label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" required /></label>{roundTrip && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" required /></label>}</div><label>Quelle / Begründung<input name="distance_note" required maxLength={500} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label></>}
+        <label>Fahrtart<select value={tripType} disabled={busy} onChange={(event) => setTripType(event.target.value as TripType)}><option value="round_trip">Hin- und Rückfahrt</option><option value="outbound">Nur Hinfahrt</option><option value="return">Nur Rückfahrt</option></select></label>
+        {source === 'route' ? <><button type="button" className="button button-light" disabled={busy || !ready} onClick={() => void calculate()}>Straßenstrecke berechnen</button>{validRoute && <p className="success-message">Hin: {taxMoney(tripType === 'return' ? 0 : validRoute.outbound_km)} km · Zurück: {taxMoney(tripType === 'outbound' ? 0 : validRoute.return_km)} km · Gesamt: {taxMoney((tripType === 'return' ? 0 : validRoute.outbound_km) + (tripType === 'outbound' ? 0 : validRoute.return_km))} km</p>}</> : <><div className="form-row">{tripType !== 'return' && <label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" required /></label>}{tripType !== 'outbound' && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" required /></label>}</div><label>Quelle / Begründung<input name="distance_note" required maxLength={500} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label></>}
         {!ready && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
         <button className="button button-dark" disabled={busy || !ready || (source === 'route' && !validRoute)}>Fahrt speichern</button>
       </form>
