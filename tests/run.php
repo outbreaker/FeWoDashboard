@@ -17,6 +17,8 @@ $cases = [
 $loan = build_loan_schedule(['principal' => '120000', 'interest_rate' => '3', 'repayment_rate' => '2', 'term_months' => 120, 'monthly_payment' => null, 'start_date' => '2026-01-01', 'extra_payments' => []]);
 $cases[] = ['loan monthly payment', $loan['monthly_payment'], 500.0];
 $cases[] = ['loan first schedule month', $loan['schedule'][0]['date'], '2026-01-01'];
+$closedLoan = build_loan_schedule(['principal' => '120000', 'interest_rate' => '3', 'repayment_rate' => '2', 'term_months' => 120, 'monthly_payment' => null, 'start_date' => '2026-01-01', 'closed_on' => '2026-03-15', 'extra_payments' => []]);
+$cases[] = ['closed loan schedule ends in closure month', substr(end($closedLoan['schedule'])['date'], 0, 7), '2026-03'];
 
 $invoice = parse_invoice_text("Rechnung vom 15.03.2026\nNetto 1.000,00 EUR\nMwSt 19% 190,00\nGesamtbetrag: 1.190,00 €");
 $cases[] = ['invoice total parsed', $invoice['amount'], 1190.0];
@@ -27,7 +29,7 @@ $cases[] = ['invoice integer thousands', parse_invoice_amount('1.234'), 1234.0];
 $db = database();
 $sqliteSchema = file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sqlite.sql');
 $db->exec($sqliteSchema);
-foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql', '009_trips_and_own_use.sqlite.sql', '010_google_login_emails.sqlite.sql', '011_document_tracking.sqlite.sql', '012_tenants.sqlite.sql', '013_trip_evidence.sqlite.sql'] as $migration) {
+foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql', '009_trips_and_own_use.sqlite.sql', '010_google_login_emails.sqlite.sql', '011_document_tracking.sqlite.sql', '012_tenants.sqlite.sql', '013_trip_evidence.sqlite.sql', '014_loan_closures.sqlite.sql'] as $migration) {
     $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/' . $migration));
 }
 foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations'] as $tableName) {

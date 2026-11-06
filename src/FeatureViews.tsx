@@ -8,6 +8,7 @@ type View = 'loans' | 'bookings' | 'documents' | 'tax';
 interface Loan {
   id: number; property_id: number; property_name: string; bank: string; principal: string;
   interest_rate: string; repayment_rate: string; term_months: number; start_date: string; fixed_payment: boolean;
+  closed_on: string | null; close_reason: 'special_cancellation' | 'refinancing' | null;
   monthly_payment: number; remaining_balance: number; interest_total: number;
   schedule: Array<{ date: string; payment: number; interest: number; principal: number; extra_payment: number; balance: number }>;
 }
@@ -60,6 +61,8 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
   const [expanded, setExpanded] = useState<number | null>(null);
   const [addExtra, setAddExtra] = useState<number | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editLoan, setEditLoan] = useState<Loan | null>(null);
+  const [closeLoan, setCloseLoan] = useState<Loan | null>(null);
   const [paymentMode, setPaymentMode] = useState<'repayment' | 'fixed'>('repayment');
   const [scheduleView, setScheduleView] = useState<'monthly' | 'yearly'>('monthly');
   const [scheduleYears, setScheduleYears] = useState<Record<number, string>>({});
@@ -67,19 +70,38 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
   useEffect(() => {
     api<{ loans: Loan[] }>(`/loans${propertyParam(selectedProperty)}`).then((data) => setLoans(data.loans)).catch((error: unknown) => onError(errorText(error)));
   }, [onError, refresh, selectedProperty]);
-  const createLoan = async (event: FormEvent<HTMLFormElement>) => {
+  const saveLoan = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     try {
-      await api('/loans', 'POST', {
-        property_id: Number(form.get('property_id')), bank: form.get('bank'), principal: Number(form.get('principal')),
+      await api(editLoan ? `/loans/${editLoan.id}` : '/loans', editLoan ? 'PUT' : 'POST', {
+        ...(!editLoan ? { property_id: Number(form.get('property_id')) } : {}),
+        bank: form.get('bank'), principal: Number(form.get('principal')),
         interest_rate: Number(form.get('interest_rate')),
         ...(paymentMode === 'fixed'
           ? { monthly_payment: Number(form.get('monthly_payment')) }
           : { repayment_rate: Number(form.get('repayment_rate')), term_months: Number(form.get('term_months')) }),
         start_date: form.get('start_date'),
       });
-      setShowForm(false); setRefresh((value) => value + 1);
+      setShowForm(false); setEditLoan(null); setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+  };
+  const deleteLoan = async (loan: Loan) => {
+    if (!window.confirm(`Kredit bei ${loan.bank} wirklich löschen?`)) return;
+    try {
+      await api(`/loans/${loan.id}`, 'DELETE');
+      setRefresh((value) => value + 1);
+    } catch (error) { onError(errorText(error)); }
+  };
+  const terminateLoan = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (closeLoan === null) return;
+    const form = new FormData(event.currentTarget);
+    try {
+      await api(`/loans/${closeLoan.id}/close`, 'POST', {
+        closed_on: form.get('closed_on'), close_reason: form.get('close_reason'), amount: Number(form.get('amount')),
+      });
+      setCloseLoan(null); setRefresh((value) => value + 1);
     } catch (error) { onError(errorText(error)); }
   };
   const saveExtra = async (event: FormEvent<HTMLFormElement>) => {
@@ -92,12 +114,15 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
     } catch (error) { onError(errorText(error)); }
   };
   return <section className="feature-stack">
-    <FeatureHeading eyebrow="FINANZIERUNG" title="Kredite" description="Tilgungsplan, Zinsanteil und Sondertilgungen je Ferienwohnung." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => setShowForm(true)}>＋ Kredit erfassen</button> : undefined} />
+    <FeatureHeading eyebrow="FINANZIERUNG" title="Kredite" description="Tilgungsplan, Zinsanteil und Sondertilgungen je Ferienwohnung." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => { setEditLoan(null); setPaymentMode('repayment'); setShowForm(true); }}>＋ Kredit erfassen</button> : undefined} />
     {loans.length === 0 ? <EmptyFeature text="Noch keine Kredite erfasst." /> : loans.map((loan) => <article className="panel feature-card" key={loan.id}>
-      <div className="feature-card-heading"><div><span className="eyebrow">{loan.property_name}</span><h2>{loan.bank}</h2></div><button className="text-button" onClick={() => setExpanded(expanded === loan.id ? null : loan.id)}>{expanded === loan.id ? 'Plan schließen' : 'Tilgungsplan'} ↓</button></div>
+      <div className="feature-card-heading"><div><span className="eyebrow">{loan.property_name}</span><h2>{loan.bank}</h2>{loan.closed_on && <span className="eyebrow">Beendet am {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.closed_on}T12:00:00`))} · {loan.close_reason === 'refinancing' ? 'Umschuldung' : 'Sonderkündigung'}</span>}</div><button className="text-button" onClick={() => setExpanded(expanded === loan.id ? null : loan.id)}>{expanded === loan.id ? 'Plan schließen' : 'Tilgungsplan'} ↓</button></div>
       <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Ende Plan</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
       <p className="feature-note">{loan.interest_rate} % Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${loan.repayment_rate} % anfängliche Tilgung`} · Start {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}</p>
-      {properties.some((property) => property.id === loan.property_id && property.can_edit) && <button className="text-button" onClick={() => setAddExtra(loan.id)}>＋ Sondertilgung erfassen</button>}
+      {properties.some((property) => property.id === loan.property_id && property.can_edit) && <div className="feature-actions">
+        {!loan.closed_on && <><button className="text-button" onClick={() => { setEditLoan(loan); setPaymentMode(loan.fixed_payment ? 'fixed' : 'repayment'); setShowForm(true); }}>Kredit bearbeiten</button><button className="text-button" onClick={() => setAddExtra(loan.id)}>＋ Sondertilgung erfassen</button><button className="text-button" onClick={() => setCloseLoan(loan)}>Kredit beenden</button></>}
+        <button className="text-button" onClick={() => deleteLoan(loan)}>Kredit löschen</button>
+      </div>}
       {expanded === loan.id && (() => {
         const years = [...new Set(loan.schedule.map((month) => month.date.slice(0, 4)))];
         const year = scheduleYears[loan.id] ?? (years.includes(String(new Date().getFullYear())) ? String(new Date().getFullYear()) : years[0] ?? '');
@@ -121,7 +146,8 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
         </div>;
       })()}
     </article>)}
-    {showForm && <Modal title="Kredit erfassen" onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={createLoan}><label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Bank<input name="bank" required maxLength={160} /></label><div className="form-row"><label>Kreditbetrag<input name="principal" type="number" min="0.01" step="0.01" required /></label><label>Zinssatz p.a. (%)<input name="interest_rate" type="number" min="0" max="100" step="0.001" required /></label></div><label>Berechnung<select value={paymentMode} onChange={(event) => setPaymentMode(event.target.value as typeof paymentMode)}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>{paymentMode === 'fixed' ? <label>Monatliche Rate<input name="monthly_payment" type="number" min="0.01" step="0.01" required /></label> : <div className="form-row"><label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue="360" required /></label><label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required /></label></div>}<label>Startdatum<input name="start_date" type="date" defaultValue={today()} required /></label><button className="button button-dark full-width">Kredit speichern</button></form></Modal>}
+    {showForm && <Modal title={editLoan ? 'Kredit bearbeiten' : 'Kredit erfassen'} onClose={() => { setShowForm(false); setEditLoan(null); }}><form className="modal-form" onSubmit={saveLoan}>{!editLoan && <label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>}<label>Bank<input name="bank" required maxLength={160} defaultValue={editLoan?.bank} /></label><div className="form-row"><label>Kreditbetrag<input name="principal" type="number" min="0.01" step="0.01" required defaultValue={editLoan?.principal} /></label><label>Zinssatz p.a. (%)<input name="interest_rate" type="number" min="0" max="100" step="0.001" required defaultValue={editLoan?.interest_rate} /></label></div><label>Berechnung<select value={paymentMode} onChange={(event) => setPaymentMode(event.target.value as typeof paymentMode)}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>{paymentMode === 'fixed' ? <label>Monatliche Rate<input name="monthly_payment" type="number" min="0.01" step="0.01" required defaultValue={editLoan?.fixed_payment ? editLoan.monthly_payment : undefined} /></label> : <div className="form-row"><label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue={editLoan ? editLoan.term_months : 360} required /></label><label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required defaultValue={editLoan?.repayment_rate} /></label></div>}<label>Startdatum<input name="start_date" type="date" defaultValue={editLoan?.start_date ?? today()} required /></label><button className="button button-dark full-width">Kredit speichern</button></form></Modal>}
+    {closeLoan && <Modal title="Kredit beenden" onClose={() => setCloseLoan(null)}><form className="modal-form" onSubmit={terminateLoan}><label>Beendigungsdatum<input name="closed_on" type="date" min={closeLoan.start_date} defaultValue={today()} required /></label><label>Grund<select name="close_reason" required><option value="special_cancellation">Sonderkündigung</option><option value="refinancing">Umschuldung auf neuen Kredit</option></select></label><label>Zusätzliche Ablösezahlung<input name="amount" type="number" min="0.01" step="0.01" required /></label><p className="feature-note">Bei einer Umschuldung zuerst den neuen Kredit erfassen. Der Ablösebetrag wird als Sondertilgung verbucht und der Tilgungsplan nach diesem Datum beendet.</p><button className="button button-dark full-width">Kredit beenden</button></form></Modal>}
     {addExtra !== null && <Modal title="Sondertilgung erfassen" onClose={() => setAddExtra(null)}><form className="modal-form" onSubmit={saveExtra}><label>Datum<input name="payment_date" type="date" defaultValue={today()} required /></label><label>Betrag<input name="amount" type="number" min="0.01" step="0.01" required /></label><button className="button button-dark full-width">Sondertilgung speichern</button></form></Modal>}
   </section>;
 }
