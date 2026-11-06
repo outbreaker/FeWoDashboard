@@ -143,7 +143,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .recurring-expense-form .button { align-self: end; }
 .recurring-expense-list .document-row { padding: 11px 0; }
 .chart-axis-line { stroke: var(--line); stroke-width: 1; }
-.chart-axis-text { fill: #58665b; font: 600 14px Arial, sans-serif; }
+.chart-axis-text { fill: #243f35; font: 14px Arial, sans-serif; }
 .chart-income-bar { fill: #83aa8d; }
 .chart-expense-bar { fill: #e6c6ad; }
 .forecast-bar { opacity: .48; stroke: #807aa8; stroke-dasharray: 2 2; stroke-width: 1.5; }
@@ -239,6 +239,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .finance-totals strong { font: 700 15px 'Manrope', sans-serif; }
 
 .feature-stack { display: grid; gap: 14px; }
+.bookings-layout { display: grid; gap: 18px; }
+.bookings-column { min-width: 0; }
 .feature-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 0 0 2px; }
 .feature-heading h1 { margin: 7px 0 5px; font: 500 27px var(--serif); letter-spacing: -.5px; }
 .feature-heading p { margin: 0; color: #85918a; font-size: 11px; line-height: 1.6; }
@@ -383,12 +385,12 @@ input::placeholder { color: #aeb7b0; }
 .dark .document-icon { background: #304337; color: #bedac4; }
 .dark .document-booked { background: #304337; color: #bedac4; }
 
-@media (min-width: 1200px) {
-  .calendar-grid { width: 50%; }
-}
-
 @media (min-width: 761px) {
   .main-content { zoom: 1.15; }
+}
+
+@media (min-width: 1200px) {
+  .bookings-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
 }
 
 @media (max-width: 1050px) {
