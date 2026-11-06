@@ -137,12 +137,20 @@ try {
     $allChart = $request("/analytics?from=$date&to=" . date('Y-m-d'));
     $equal('Chart respects access and all properties', array_sum(array_column($allChart['points'], 'expense')), 1600);
     $equal('Second property excludes first loan', $request('/dashboard?property_id=2')['totals']['expense_month'], 100);
+    $customExpense = ['property_id' => 2, 'category' => 'Custom interval', 'amount' => 33.33, 'interval_months' => 4, 'start_date' => '2026-01-15'];
+    $customExpenseId = $request('/recurring-expenses', 201, 'POST', $customExpense)['id'];
+    $request('/recurring-expenses', 422, 'POST', [...$customExpense, 'interval_months' => 0]);
+    $request('/recurring-expenses', 422, 'POST', [...$customExpense, 'interval_months' => 65536]);
+    $equal('Custom recurring interval is returned', (int)array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $customExpenseId))[0]['interval_months'], 4);
 
     $equal('January 31 installment is clamped in February', scheduled_month_date('2026-01-31', 1)->format('Y-m-d'), '2026-02-28');
     $equal('Clamping does not drift in March', scheduled_month_date('2026-01-31', 2)->format('Y-m-d'), '2026-03-31');
     $db->exec("INSERT INTO recurring_expenses (user_id, property_id, category, amount, interval_months, start_date, end_date) VALUES (1, 2, 'Quarterly', 70, 3, '2026-01-31', '2026-07-30')");
     $rows = fixed_expense_rows($db, '2', '2026-01-01', '2026-12-31');
-    $equal('Quarterly intervals and exact end date', array_column($rows, 'transaction_date'), ['2026-01-31', '2026-04-30']);
+    $quarterlyRows = array_values(array_filter($rows, static fn(array $row): bool => $row['total'] === 70.0));
+    $equal('Quarterly intervals and exact end date', array_column($quarterlyRows, 'transaction_date'), ['2026-01-31', '2026-04-30']);
+    $customRows = array_values(array_filter($rows, static fn(array $row): bool => $row['total'] === 33.33));
+    $equal('Custom interval schedules every four months', array_column($customRows, 'transaction_date'), ['2026-01-15', '2026-05-15', '2026-09-15']);
     $equal('Partial range excludes costs before start', fixed_expense_rows($db, '2', '2026-02-01', '2026-04-29'), []);
     $db->exec("INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (1, 1, '$month-15', 500)");
     $equal('Special payment uses its own date', array_sum(array_column(fixed_expense_rows($db, '1', "$month-15", "$month-15"), 'total')), 500);

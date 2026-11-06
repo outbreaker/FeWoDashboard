@@ -630,7 +630,7 @@ try {
         $startDate = $input['start_date'] ?? '';
         $endDate = $input['end_date'] ?? null;
         if (!$propertyId || $category === '' || mb_strlen($category) > 80 || $amount === false || $amount <= 0
-            || mb_strlen($description) > 500 || !in_array($interval, [1, 3, 6, 12], true)
+            || mb_strlen($description) > 500 || $interval === false || $interval < 1 || $interval > 65535
             || !valid_date($startDate) || ($endDate !== null && $endDate !== '' && (!valid_date($endDate) || $endDate < $startDate))) {
             respond(['error' => 'Bitte prüfen Sie Kategorie, Betrag, Intervall und Zeitraum der regelmäßigen Ausgabe.'], 422);
         }

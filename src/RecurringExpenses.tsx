@@ -25,6 +25,7 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
   const [expenses, setExpenses] = useState<RecurringExpense[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [intervalPreset, setIntervalPreset] = useState('1');
   const editableProperties = properties.filter((property) => property.can_edit);
   const propertyQuery = selectedProperty === 'all' ? '' : `?property_id=${encodeURIComponent(selectedProperty)}`;
 
@@ -37,13 +38,14 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    const interval = form.get('interval_preset') === 'custom' ? form.get('interval_months') : form.get('interval_preset');
     try {
       await api('/recurring-expenses', 'POST', {
         property_id: Number(form.get('property_id')),
         category: form.get('category'),
         amount: Number(form.get('amount')),
         description: form.get('description'),
-        interval_months: Number(form.get('interval_months')),
+        interval_months: Number(interval),
         start_date: form.get('start_date'),
         end_date: form.get('end_date') || null,
       });
@@ -73,14 +75,15 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
       <label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>
       <label>Kategorie<select name="category">{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
       <label>Betrag pro Zahlung<CurrencyInput name="amount" min="0.01" required /></label>
-      <label>Intervall<select name="interval_months">{Object.entries(intervals).map(([months, label]) => <option key={months} value={months}>{label}</option>)}</select></label>
+      <label>Intervall<select name="interval_preset" value={intervalPreset} onChange={(event) => setIntervalPreset(event.target.value)}>{Object.entries(intervals).map(([months, label]) => <option key={months} value={months}>{label}</option>)}<option value="custom">Individuell</option></select></label>
+      {intervalPreset === 'custom' && <label>Intervall in Monaten<input name="interval_months" type="number" min="1" max="65535" step="1" defaultValue="2" required /></label>}
       <label>Erste Zahlung<input name="start_date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
       <label>Letzte Zahlung (optional)<input name="end_date" type="date" /></label>
       <label className="recurring-description">Beschreibung<input name="description" maxLength={500} placeholder="z. B. Stadtwerke" /></label>
       <button className="button button-dark">Speichern</button>
     </form>}
     {expenses.length === 0 ? <div className="empty-table"><strong>Noch keine regelmäßigen Ausgaben eingerichtet.</strong></div> : <div className="recurring-expense-list">{expenses.map((expense) => <div className="document-row" key={expense.id}>
-      <div className="document-copy"><strong>{expense.property_name} · {expense.category} · {euro(expense.amount)}</strong><small>{intervals[expense.interval_months]} · ab {expense.start_date}{expense.end_date ? ` · bis ${expense.end_date}` : ''}{expense.description ? ` · ${expense.description}` : ''}</small></div>
+      <div className="document-copy"><strong>{expense.property_name} · {expense.category} · {euro(expense.amount)}</strong><small>{intervals[expense.interval_months] ?? `Alle ${expense.interval_months} Monate`} · ab {expense.start_date}{expense.end_date ? ` · bis ${expense.end_date}` : ''}{expense.description ? ` · ${expense.description}` : ''}</small></div>
       {properties.some((property) => property.id === expense.property_id && property.can_edit) && <button className="text-button" onClick={() => void stop(expense.id)}>Beenden</button>}
     </div>)}</div>}
   </article>;
