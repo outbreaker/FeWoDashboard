@@ -7,12 +7,11 @@ import SettingsPanel from './SettingsPanel';
 import AccountSettings from './AccountSettings';
 import { downloadWorkbook } from './xlsx';
 import RecurringExpenses from './RecurringExpenses';
-import TravelPanel from './TravelPanel';
 import logo from './logo.svg';
 import DeploymentTimestamp from './DeploymentTimestamp';
 import TenantPanel from './TenantPanel';
 
-type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax' | 'admin' | 'settings' | 'tenants';
+type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'admin' | 'settings' | 'tenants';
 
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 
@@ -292,7 +291,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
-  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchungen', calendar: 'Kalender', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung', settings: 'Einstellungen', tenants: 'Mandanten & Mitglieder' };
+  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchung', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung', settings: 'Einstellungen', tenants: 'Mandanten & Mitglieder' };
   const canCreateProperties = canAccessTenantData && currentTenant?.role === 'owner';
   const managementView = ['settings', 'admin', 'tenants'].includes(view);
   const editableProperties = properties.filter((property) => property.can_edit);
@@ -311,8 +310,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           <button className={view === 'properties' ? 'active' : ''} onClick={() => setView('properties')}><Icon name="home" /> Ferienwohnungen <span className="nav-count">{propertyCount}</span></button>
           <button className={view === 'finances' ? 'active' : ''} onClick={() => setView('finances')}><Icon name="receipt" /> Einnahmen &amp; Ausgaben</button>
           <button className={view === 'loans' ? 'active' : ''} onClick={() => setView('loans')}><Icon name="bank" /> Kredite</button>
-          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}><Icon name="booking" /> Buchungen</button>
-          <button className={view === 'calendar' ? 'active' : ''} onClick={() => setView('calendar')}><Icon name="calendar" /> Kalender</button>
+          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}><Icon name="booking" /> Buchung</button>
           <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
           <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuern &amp; EÜR</button>
           </>}
@@ -372,12 +370,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
 
           {view === 'finances' && <><section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX exportieren ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} /></section><RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} /></>}
 
-          {view === 'properties' && <TravelPanel properties={properties} selectedProperty={selectedProperty} year={Number(selectedYear)} onError={reportError} onRefresh={() => { void loadData(); }} />}
           {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} />}
           {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
           {view === 'settings' && <AccountSettings onError={reportError} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
-          {(['loans', 'bookings', 'calendar', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
+          {(['loans', 'bookings', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
           <footer><DeploymentTimestamp /></footer>

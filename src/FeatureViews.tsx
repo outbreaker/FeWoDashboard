@@ -4,7 +4,7 @@ import { parseFirstWorksheet, WorkbookValue } from './xlsx';
 import { exportTaxReport, TaxData, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
 import TravelPanel from './TravelPanel';
 
-type View = 'loans' | 'bookings' | 'calendar' | 'documents' | 'tax';
+type View = 'loans' | 'bookings' | 'documents' | 'tax';
 interface Loan {
   id: number; property_id: number; property_name: string; bank: string; principal: string;
   interest_rate: string; repayment_rate: string; term_months: number; start_date: string; fixed_payment: boolean;
@@ -47,8 +47,7 @@ function FeatureViews({ view, properties, selectedProperty, selectedMonth, selec
   onPeriodChange: (month: string, year: string) => void; dataRevision: number; onError: (message: string) => void; onRefresh: () => void;
 }) {
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
-  if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
-  if (view === 'calendar') return <CalendarView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} onPeriodChange={onPeriodChange} onError={onError} />;
+  if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} />;
   if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
   return <TaxView properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={onError} onRefresh={onRefresh} />;
 }
@@ -125,7 +124,10 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
   </section>;
 }
 
-function BookingsView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
+function BookingsView({ properties, selectedProperty, month, year, onPeriodChange, onError, onRefresh }: {
+  properties: Property[]; selectedProperty: string; month: string; year: string;
+  onPeriodChange: (month: string, year: string) => void; onError: (message: string) => void; onRefresh: () => void;
+}) {
   const editableProperties = properties.filter((property) => property.can_edit);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
@@ -212,13 +214,17 @@ function BookingsView({ properties, selectedProperty, onError }: { properties: P
     } catch (error) { onError(errorText(error)); }
     finally { setLoading(false); event.target.value = ''; }
   };
-  return <section className="feature-stack">
-    <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungen" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => setShowForm(true)}>＋ Buchung erfassen</button> : undefined} />
+  return <>
+    <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} onPeriodChange={onPeriodChange} onError={onError} />
+    <section className="feature-stack">
+    <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => setShowForm(true)}>＋ Buchung erfassen</button> : undefined} />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
     <p className="feature-note">Hinweis: Diese Liste erfasst Reservierungen und Belegung. Bezahlte Mieteinnahmen bitte zusätzlich unter „Einnahmen &amp; Ausgaben“ als Finanzbuchung erfassen.</p>
     <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookings.length} Buchungen</h2></div></div><BookingTable bookings={bookings} canDelete={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onDelete={deleteBooking} /></article>
     {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={saveBooking}><label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Buchungsnummer / Referenz<input name="booking_number" required maxLength={160} /></label><div className="form-row"><label>Anreise<input name="arrival" type="date" required /></label><label>Abreise<input name="departure" type="date" required /></label></div><div className="form-row"><label>Gastname<input name="guest_name" maxLength={160} /></label><label>Plattform<input name="platform" defaultValue="Direktbuchung" maxLength={80} /></label></div><div className="form-row"><label>Gesamtbetrag (€)<input name="amount" type="number" min="0.01" step="0.01" required /></label><label>Gebühren (€)<input name="fees" type="number" min="0" step="0.01" defaultValue="0" /></label></div><label>Auszahlung (€), optional<input name="payout" type="number" min="0" step="0.01" /></label><p className="feature-note">Die Buchung wird in der Reservierungsliste erfasst. Eine bezahlte Einnahme muss separat unter „Einnahmen &amp; Ausgaben“ gebucht werden.</p><button className="button button-dark full-width" disabled={loading}>{loading ? 'Speichern …' : 'Buchung speichern'}</button></form></Modal>}
-  </section>;
+    </section>
+    <TravelPanel properties={properties} selectedProperty={selectedProperty} year={Number(year)} onError={onError} onRefresh={onRefresh} />
+  </>;
 }
 
 type CalendarBlock = { id: number; start_date: string; end_date: string; description: string; usage_type: 'own_use' | 'unavailable' };
