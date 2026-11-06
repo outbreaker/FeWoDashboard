@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, apiUrl, Property } from './api';
 import { taxMoney } from './taxReport';
+import CurrencyInput from './CurrencyInput';
 
 interface Trip {
   id: number; property_id: number; property_name: string; trip_date: string; purpose: string;
@@ -266,7 +267,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         <form className="modal-form" onSubmit={saveEvidence}>
           <div className="form-row"><label>Art<select name="evidence_type" defaultValue={editingEvidence?.evidence_type ?? 'receipt'}><option value="receipt">Rechnung / Kostenpunkt</option><option value="proof">Nachweis / Begründung</option></select></label><label>Datum<input name="evidence_date" type="date" defaultValue={editingEvidence?.evidence_date ?? evidenceFor.trip_date} required /></label></div>
           <label>Beschreibung<input name="description" maxLength={500} defaultValue={editingEvidence?.description ?? ''} required placeholder="z. B. Baumarktbeleg, Handwerkertermin" /></label>
-          <label>Betrag in € (bei Rechnung erforderlich)<input name="amount" type="number" min="0.01" max="10000000" step="0.01" defaultValue={editingEvidence?.amount ?? ''} /></label>
+          <label>Betrag in € (bei Rechnung erforderlich)<CurrencyInput name="amount" min="0.01" max="10000000" defaultValue={editingEvidence?.amount ?? ''} /></label>
           <label>Vorhandenes Dokument verknüpfen (optional)<select name="document_id" defaultValue={editingEvidence?.document_id ?? ''}><option value="">Kein vorhandenes Dokument</option>{evidenceDocuments.map((document) => <option key={document.id} value={document.id}>{document.original_name}</option>)}</select></label>
           <label>Neues Dokument direkt hochladen (optional)<input name="new_document" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" /></label>
           <p className="feature-note">Wähle ein vorhandenes Dokument oder lade eine neue Datei hoch (max. 10 MB; PDF, JPG, PNG, XLSX, DOCX). Die neue Datei wird im Dokumentenarchiv gespeichert und mit diesem Nachweis verknüpft. Belegbeträge werden nicht automatisch als Ausgabe gebucht.</p>

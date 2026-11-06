@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, euro, Property } from './api';
+import CurrencyInput from './CurrencyInput';
 
 interface RecurringExpense {
   id: number;
@@ -71,7 +72,7 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
     {showForm && <form className="recurring-expense-form" onSubmit={save}>
       <label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>
       <label>Kategorie<select name="category">{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
-      <label>Betrag pro Zahlung<input name="amount" type="number" min="0.01" step="0.01" required /></label>
+      <label>Betrag pro Zahlung<CurrencyInput name="amount" min="0.01" required /></label>
       <label>Intervall<select name="interval_months">{Object.entries(intervals).map(([months, label]) => <option key={months} value={months}>{label}</option>)}</select></label>
       <label>Erste Zahlung<input name="start_date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label>
       <label>Letzte Zahlung (optional)<input name="end_date" type="date" /></label>
