@@ -106,14 +106,31 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     event.preventDefault();
     if (!evidenceFor) return;
     const form = new FormData(event.currentTarget);
+    const file = form.get('new_document');
+    if (file instanceof File && file.size > 10 * 1024 * 1024) {
+      onError('Die Datei ist zu groß. Erlaubt sind maximal 10 MB.');
+      return;
+    }
     setBusy(true);
     try {
+      const selectedDocument = form.get('document_id');
+      let documentId: string | number | null = typeof selectedDocument === 'string' && selectedDocument !== '' ? selectedDocument : null;
+      if (file instanceof File && file.size > 0) {
+        const upload = new FormData();
+        upload.set('property_id', String(evidenceFor.property_id));
+        upload.set('document_type', form.get('evidence_type') === 'receipt' ? 'Rechnung' : 'Sonstiges');
+        upload.set('document_date', String(form.get('evidence_date') ?? ''));
+        upload.set('description', String(form.get('description') ?? ''));
+        upload.set('file', file);
+        const uploaded = await api<{ id: number; duplicate?: boolean }>('/documents', 'POST', upload);
+        documentId = uploaded.id;
+      }
       const input = {
         evidence_type: form.get('evidence_type'),
         evidence_date: form.get('evidence_date'),
         description: form.get('description'),
         amount: form.get('amount') || null,
-        document_id: form.get('document_id') || null,
+        document_id: documentId,
       };
       await api(`/trips/${evidenceFor.id}/evidence${editingEvidence ? `/${editingEvidence.id}` : ''}`, editingEvidence ? 'PUT' : 'POST', input);
       setEvidenceFor(null); setEditingEvidence(null); setRevision((value) => value + 1); onRefresh();
@@ -173,8 +190,9 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
           <div className="form-row"><label>Art<select name="evidence_type" defaultValue={editingEvidence?.evidence_type ?? 'receipt'}><option value="receipt">Rechnung / Kostenpunkt</option><option value="proof">Nachweis / Begründung</option></select></label><label>Datum<input name="evidence_date" type="date" defaultValue={editingEvidence?.evidence_date ?? evidenceFor.trip_date} required /></label></div>
           <label>Beschreibung<input name="description" maxLength={500} defaultValue={editingEvidence?.description ?? ''} required placeholder="z. B. Baumarktbeleg, Handwerkertermin" /></label>
           <label>Betrag in € (bei Rechnung erforderlich)<input name="amount" type="number" min="0.01" max="10000000" step="0.01" defaultValue={editingEvidence?.amount ?? ''} /></label>
-          <label>Dokument aus dem Archiv (optional)<select name="document_id" defaultValue={editingEvidence?.document_id ?? ''}><option value="">Kein Dokument verknüpfen</option>{evidenceDocuments.map((document) => <option key={document.id} value={document.id}>{document.original_name}</option>)}</select></label>
-          <p className="feature-note">Dateien können zuvor unter Dokumente hochgeladen werden. Belegbeträge werden nicht automatisch als Ausgabe gebucht.</p>
+          <label>Vorhandenes Dokument verknüpfen (optional)<select name="document_id" defaultValue={editingEvidence?.document_id ?? ''}><option value="">Kein vorhandenes Dokument</option>{evidenceDocuments.map((document) => <option key={document.id} value={document.id}>{document.original_name}</option>)}</select></label>
+          <label>Neues Dokument direkt hochladen (optional)<input name="new_document" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" /></label>
+          <p className="feature-note">Wähle ein vorhandenes Dokument oder lade eine neue Datei hoch (max. 10 MB; PDF, JPG, PNG, XLSX, DOCX). Die neue Datei wird im Dokumentenarchiv gespeichert und mit diesem Nachweis verknüpft. Belegbeträge werden nicht automatisch als Ausgabe gebucht.</p>
           <button className="button button-dark" disabled={busy}>{editingEvidence ? 'Änderungen speichern' : 'Beleg/Nachweis speichern'}</button>
         </form>
       </section>
