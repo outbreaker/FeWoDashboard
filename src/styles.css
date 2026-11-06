@@ -403,6 +403,7 @@ input::placeholder { color: #aeb7b0; }
   .heading-actions select { min-width: 0; flex: 1; }
   .heading-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .heading-actions .button { grid-column: 1 / -1; white-space: nowrap; }
+  .heading-actions .booking-heading-action { grid-column: auto; }
   .metric-grid { gap: 9px; }
   .metric-card { min-height: 119px; padding: 13px; }
   .metric-card > strong { font-size: 19px; }
