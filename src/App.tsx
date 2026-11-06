@@ -177,6 +177,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
   const [transactionKind, setTransactionKind] = useState<'income' | 'expense'>('income');
+  const [bookingAction, setBookingAction] = useState<{ type: 'booking' | 'trip'; id: number } | null>(null);
+  const bookingActionSequence = useRef(0);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
@@ -298,6 +300,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const canWriteSelectedProperty = selectedProperty === 'all'
     ? editableProperties.length > 0
     : editableProperties.some((property) => String(property.id) === selectedProperty);
+  const triggerBookingAction = (type: 'booking' | 'trip') => {
+    setBookingAction({ type, id: ++bookingActionSequence.current });
+  };
+  const acknowledgeBookingAction = useCallback(() => setBookingAction(null), []);
 
   return (
     <div className={`app-shell${darkMode ? ' dark' : ''}`}>
@@ -342,6 +348,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
               {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
               {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set([new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1, Number(selectedYear)])].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>}
               {view === 'finances' && canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
+              {view === 'bookings' && editableProperties.length > 0 && <>
+                <button className="button button-light" onClick={() => triggerBookingAction('trip')}>＋ Fahrt erfassen</button>
+                <button className="button button-dark" onClick={() => triggerBookingAction('booking')}>＋ Buchung erfassen</button>
+              </>}
             </div>}
           </section>
 
@@ -374,7 +384,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
           {view === 'settings' && <AccountSettings onError={reportError} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
-          {(['loans', 'bookings', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
+          {(['loans', 'bookings', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
           <footer><DeploymentTimestamp /></footer>
