@@ -7,8 +7,9 @@ interface Trip {
   outbound_km: number; return_km: number; distance_source: string; distance_note: string;
 }
 
-export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh }: {
+export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest }: {
   properties: Property[]; selectedProperty: string; year: number; onError: (message: string) => void; onRefresh: () => void;
+  openTripRequest?: number | null;
 }) {
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [origin, setOrigin] = useState('');
@@ -21,8 +22,16 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [roundTrip, setRoundTrip] = useState(true);
   const [page, setPage] = useState(0);
   const [originReady, setOriginReady] = useState(false);
+  const [showTripForm, setShowTripForm] = useState(false);
+  const editableProperties = properties.filter((item) => item.can_edit);
   const property = properties.find((item) => String(item.id) === propertyId);
   useEffect(() => { setPropertyId(selectedProperty === 'all' ? '' : selectedProperty); }, [selectedProperty]);
+  useEffect(() => {
+    if (openTripRequest == null) return;
+    const editableSelectedProperty = editableProperties.find((item) => String(item.id) === selectedProperty);
+    setPropertyId(String(editableSelectedProperty?.id ?? editableProperties[0]?.id ?? ''));
+    setShowTripForm(true);
+  }, [openTripRequest]);
   useEffect(() => {
     let active = true;
     setOrigin(''); setSavedOrigin(''); setRoute(null); setOriginReady(false); setPage(0); setTrips([]);
@@ -62,7 +71,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         distance_source: source, round_trip: roundTrip, outbound_km: Number(form.get('outbound_km')),
         return_km: Number(form.get('return_km')), distance_note: form.get('distance_note') ?? '',
       });
-      element.reset(); setRevision((value) => value + 1); onRefresh();
+      element.reset(); setShowTripForm(false); setRevision((value) => value + 1); onRefresh();
     } catch (error) { onError(message(error)); }
     finally { setBusy(false); }
   };
@@ -74,16 +83,28 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   };
   const ready = originReady && origin.trim() === savedOrigin && savedOrigin !== '' && property?.address;
   const validRoute = route && route.propertyId === propertyId && route.address === property?.address ? route : null;
-  return <article className="panel feature-card">
+  return <>
+    <article className="panel feature-card">
     <div className="panel-heading"><div><span className="eyebrow">WOHNUNGSEINSTELLUNGEN &amp; FAHRTEN</span><h2>Fahrten zum Objekt · {year}</h2></div></div>
     <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle Fahrten / Wohnung wählen</option>{properties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     {property && <p className="feature-note">Ziel: {property.address || 'Bitte Wohnungsadresse unter Ferienwohnungen → Bearbeiten ergänzen.'}</p>}
-    {property?.can_edit && <>
-      <form className="modal-form" onSubmit={saveOrigin}>
-        <label>Meine Startadresse für diese Wohnung<input name="origin_address" required maxLength={255} value={origin} disabled={busy || !originReady} onChange={(event) => { setOrigin(event.target.value); setRoute(null); }} placeholder="Straße, Hausnummer, PLZ, Ort" /></label>
-        <button className="button button-light" disabled={busy || !originReady}>Startadresse speichern</button>
-      </form>
-      <p className="feature-note">Die Startadresse wird je Benutzer und Wohnung gespeichert. Andere Nutzer sehen sie nicht. Mit „Straßenstrecke berechnen“ werden Start- und Zieladresse an Google Maps übermittelt. Der API-Schlüssel bleibt auf dem Server. Google-Maps-Routen sind Vorschläge; abweichende tatsächliche Kilometer bitte manuell belegen.</p>
+    <p className="feature-note">Zum Erfassen einer Fahrt oben „Fahrt erfassen“ wählen. Startadressen werden je Benutzer und Wohnung privat gespeichert; Fahrten dienen als Nachweis, nicht als automatisch gebuchte Ausgabe.</p>
+    <p className="feature-note">Im Jahresreport stehen alle Fahrten und die Monats-/Jahressummen.</p>
+    <div className="table-scroll"><table><thead><tr><th>Datum</th><th>Wohnung</th><th>Zweck</th><th>Hin (km)</th><th>Zurück (km)</th><th>Gesamt (km)</th><th>Quelle</th><th /></tr></thead><tbody>{trips.slice(page * 50, page * 50 + 50).map((trip) => <tr key={trip.id}><td>{trip.trip_date}</td><td>{trip.property_name}</td><td>{trip.purpose}</td><td>{taxMoney(Number(trip.outbound_km))}</td><td>{taxMoney(Number(trip.return_km))}</td><td>{taxMoney(Number(trip.outbound_km) + Number(trip.return_km))}</td><td>{trip.distance_source === 'route' ? 'Google Maps' : trip.distance_note}</td><td>{properties.some((item) => item.id === Number(trip.property_id) && item.can_edit) && <button disabled={busy} className="text-button" onClick={() => void removeTrip(trip)}>Löschen</button>}</td></tr>)}{trips.length === 0 && <tr><td colSpan={8}>Keine Fahrten in diesem Jahr erfasst.</td></tr>}</tbody></table></div>
+    {trips.length > 50 && <div className="feature-actions"><button disabled={!page} onClick={() => setPage((value) => value - 1)}>Zurück</button><span>Seite {page + 1} / {Math.ceil(trips.length / 50)}</span><button disabled={(page + 1) * 50 >= trips.length} onClick={() => setPage((value) => value + 1)}>Weiter</button></div>}
+    </article>
+    {showTripForm && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowTripForm(false); }}>
+      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="trip-modal-title">
+      <button type="button" className="modal-close" onClick={() => setShowTripForm(false)} aria-label="Schließen">×</button>
+      <span className="eyebrow">WOHNUNGSEINSTELLUNGEN &amp; FAHRTEN</span><h2 id="trip-modal-title">Fahrt zum Objekt erfassen</h2>
+      <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => setPropertyId(event.target.value)}>{editableProperties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      {property && <p className="feature-note">Ziel: {property.address || 'Bitte zuerst die Wohnungsadresse ergänzen.'}</p>}
+      {property?.can_edit && <>
+        <form className="modal-form" onSubmit={saveOrigin}>
+          <label>Meine Startadresse für diese Wohnung<input name="origin_address" required maxLength={255} value={origin} disabled={busy || !originReady} onChange={(event) => { setOrigin(event.target.value); setRoute(null); }} placeholder="Straße, Hausnummer, PLZ, Ort" /></label>
+          <button type="submit" className="button button-light" disabled={busy || !originReady}>Startadresse speichern</button>
+        </form>
+        <p className="feature-note">Die Startadresse wird je Benutzer und Wohnung gespeichert. Mit „Straßenstrecke berechnen“ werden Start- und Zieladresse an Google Maps übermittelt. Google-Maps-Routen sind Vorschläge; abweichende tatsächliche Kilometer bitte manuell belegen.</p>
       <form key={`${propertyId}-${year}`} className="modal-form" onSubmit={saveTrip}>
         <div className="form-row"><label>Datum<input name="trip_date" type="date" min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label><label>Zweck<input name="purpose" required maxLength={500} placeholder="z. B. Reparatur, Übergabe, Kontrolle" /></label></div>
         <label>Strecke<select value={source} disabled={busy} onChange={(event) => setSource(event.target.value as 'route' | 'manual')}><option value="route">Google Maps: Straßenroute berechnen</option><option value="manual">Tatsächliche Kilometer manuell mit Quelle</option></select></label>
@@ -92,11 +113,11 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         {!ready && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
         <button className="button button-dark" disabled={busy || !ready || (source === 'route' && !validRoute)}>Fahrt speichern</button>
       </form>
-    </>}
-    <p className="feature-note">Fahrten dienen als Nachweis, nicht als automatisch gebuchte Ausgabe. Der Steuerberater entscheidet über die Abziehbarkeit. Im Jahresreport stehen alle Fahrten und die Monats-/Jahressummen.</p>
-    <div className="table-scroll"><table><thead><tr><th>Datum</th><th>Wohnung</th><th>Zweck</th><th>Hin (km)</th><th>Zurück (km)</th><th>Gesamt (km)</th><th>Quelle</th><th /></tr></thead><tbody>{trips.slice(page * 50, page * 50 + 50).map((trip) => <tr key={trip.id}><td>{trip.trip_date}</td><td>{trip.property_name}</td><td>{trip.purpose}</td><td>{taxMoney(Number(trip.outbound_km))}</td><td>{taxMoney(Number(trip.return_km))}</td><td>{taxMoney(Number(trip.outbound_km) + Number(trip.return_km))}</td><td>{trip.distance_source === 'route' ? 'Google Maps' : trip.distance_note}</td><td>{properties.some((item) => item.id === Number(trip.property_id) && item.can_edit) && <button disabled={busy} className="text-button" onClick={() => void removeTrip(trip)}>Löschen</button>}</td></tr>)}{trips.length === 0 && <tr><td colSpan={8}>Keine Fahrten in diesem Jahr erfasst.</td></tr>}</tbody></table></div>
-    {trips.length > 50 && <div className="feature-actions"><button disabled={!page} onClick={() => setPage((value) => value - 1)}>Zurück</button><span>Seite {page + 1} / {Math.ceil(trips.length / 50)}</span><button disabled={(page + 1) * 50 >= trips.length} onClick={() => setPage((value) => value + 1)}>Weiter</button></div>}
-  </article>;
+        </>}
+        {!property?.can_edit && <p className="feature-note">Für diese Wohnung hast du keine Bearbeitungsrechte.</p>}
+      </section>
+    </div>}
+  </>;
 }
 
 function message(error: unknown): string { return error instanceof Error ? error.message : 'Fahrt konnte nicht verarbeitet werden.'; }
