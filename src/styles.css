@@ -143,7 +143,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .recurring-expense-form .button { align-self: end; }
 .recurring-expense-list .document-row { padding: 11px 0; }
 .chart-axis-line { stroke: var(--line); stroke-width: 1; }
-.chart-axis-text { fill: #243f35; font: 14px Arial, sans-serif; }
+.chart-axis-text { fill: #243f35; font: 15px system-ui, -apple-system, "Segoe UI", sans-serif; font-weight: 400; }
 .chart-income-bar { fill: #83aa8d; }
 .chart-expense-bar { fill: #e6c6ad; }
 .forecast-bar { opacity: .48; stroke: #807aa8; stroke-dasharray: 2 2; stroke-width: 1.5; }
