@@ -62,7 +62,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   const chart = useMemo(() => {
     const width = 760;
     const height = 235;
-    const pad = { top: 14, right: 12, bottom: 34, left: 62 };
+    const pad = { top: 14, right: 12, bottom: 42, left: 84 };
     const plotWidth = width - pad.left - pad.right;
     const plotHeight = height - pad.top - pad.bottom;
     const max = Math.max(1, ...visiblePoints.flatMap((point) => [point.income, point.expense]));
@@ -103,7 +103,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
           <svg className="analytics-chart" viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label={`${style === 'bar' ? 'Balken' : 'Linien'}diagramm für Einnahmen und Ausgaben`}>
             {ticks.map((tick, index) => {
               const y = chart.pad.top + chart.plotHeight * index / 4;
-              return <g key={index}><line x1={chart.pad.left} y1={y} x2={chart.width - chart.pad.right} y2={y} className="chart-axis-line" /><text x={chart.pad.left - 8} y={y + 3} textAnchor="end" className="chart-axis-text">{new Intl.NumberFormat('de-DE', { notation: 'compact', maximumFractionDigits: 1 }).format(tick)} €</text></g>;
+              return <g key={index}><line x1={chart.pad.left} y1={y} x2={chart.width - chart.pad.right} y2={y} className="chart-axis-line" /><text x={chart.pad.left - 8} y={y + 5} textAnchor="end" className="chart-axis-text">{new Intl.NumberFormat('de-DE', { notation: 'compact', maximumFractionDigits: 1 }).format(tick)} €</text></g>;
             })}
             {style === 'bar' ? visiblePoints.map((point, index) => {
               const barWidth = Math.max(2, Math.min(20, chart.step * 0.3));
@@ -115,7 +115,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
               <path d={expenseLine} className={`chart-expense-line${forecast.length ? ' forecast-line' : ''}`} />
               {visiblePoints.map((point, index) => <g key={point.period}><circle cx={chart.x(index)} cy={chart.y(point.income)} r="3" className="chart-income-point"><title>{`${index >= points.length ? 'Prognose · ' : ''}${labelFor(point.period, group)} · Einnahmen ${euro(point.income)}`}</title></circle><circle cx={chart.x(index)} cy={chart.y(point.expense)} r="3" className="chart-expense-point"><title>{`${index >= points.length ? 'Prognose · ' : ''}${labelFor(point.period, group)} · Ausgaben ${euro(point.expense)}`}</title></circle></g>)}
             </>}
-            {visiblePoints.map((point, index) => <text key={point.period} x={chart.x(index)} y={chart.height - 10} textAnchor="middle" className="chart-axis-text">{visiblePoints.length > 20 && index % Math.ceil(visiblePoints.length / 12) !== 0 ? '' : labelFor(point.period, group)}</text>)}
+            {visiblePoints.map((point, index) => <text key={point.period} x={chart.x(index)} y={chart.height - 12} textAnchor="middle" className="chart-axis-text">{visiblePoints.length > 20 && index % Math.ceil(visiblePoints.length / 12) !== 0 ? '' : labelFor(point.period, group)}</text>)}
           </svg>
         </div>
       )}
