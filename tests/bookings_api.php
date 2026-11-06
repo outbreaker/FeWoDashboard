@@ -53,10 +53,10 @@ try {
         usleep(20000);
     }
     if (!$ready) throw new RuntimeException('API server did not become ready');
-    $request = static function (string $path, int $status = 200, string $method = 'GET', string $session = 'bookings-owner', string $csrf = 'fixture-csrf') use ($address): array {
+    $request = static function (string $path, int $status = 200, string $method = 'GET', string $session = 'bookings-owner', string $csrf = 'fixture-csrf', ?array $body = null) use ($address): array {
         $context = stream_context_create(['http' => [
             'header' => "Cookie: PHPSESSID=$session\r\nContent-Type: application/json\r\nX-CSRF-Token: $csrf\r\n",
-            'method' => $method, 'timeout' => 10, 'ignore_errors' => true,
+            'method' => $method, 'content' => $body === null ? '' : json_encode($body, JSON_THROW_ON_ERROR), 'timeout' => 10, 'ignore_errors' => true,
         ]]);
         $response = file_get_contents('http://' . $address . '/api' . $path, false, $context);
         $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : $http_response_header;
@@ -69,12 +69,16 @@ try {
         if ($actual !== $expected) throw new RuntimeException("$label: expected " . json_encode($expected) . ', got ' . json_encode($actual));
         $checks++;
     };
-    $equal('Viewer can see shared booking', count($request('/bookings?property_id=1', session: 'bookings-viewer')['bookings']), 1);
+    $manualBooking = ['property_id' => 1, 'booking_number' => 'MANUAL-1', 'arrival' => '2026-12-10', 'departure' => '2026-12-12', 'guest_name' => 'Direct guest', 'platform' => 'Direktbuchung', 'amount' => 250, 'fees' => 0, 'payout' => 250];
+    $equal('Manual booking can be saved through import API', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$manualBooking]]), ['inserted' => 1, 'duplicates' => 0]);
+    $equal('Manually saved booking appears in list', count($request('/bookings?property_id=1')['bookings']), 2);
+    $equal('Duplicate manual booking is not inserted twice', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$manualBooking]]), ['inserted' => 0, 'duplicates' => 1]);
+    $equal('Viewer can see shared bookings', count($request('/bookings?property_id=1', session: 'bookings-viewer')['bookings']), 2);
     $request('/bookings/1', 403, 'DELETE', 'bookings-viewer');
     $request('/bookings/2', 403, 'DELETE', 'bookings-viewer');
     $request('/bookings/1', 403, 'DELETE', csrf: 'invalid');
     $equal('Delete removes booking', $request('/bookings/1', 200, 'DELETE'), ['ok' => true]);
-    $equal('Removed booking no longer appears in list', count($request('/bookings')['bookings']), 1);
+    $equal('Removed booking no longer appears in list', count($request('/bookings')['bookings']), 2);
     $request('/bookings/1', 404, 'DELETE');
     fwrite(STDOUT, "$checks booking API regression checks passed.\n");
 } finally {

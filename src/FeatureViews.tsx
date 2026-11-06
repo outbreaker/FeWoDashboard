@@ -128,12 +128,17 @@ function BookingsView({ properties, selectedProperty, onError }: { properties: P
   const editableProperties = properties.filter((property) => property.can_edit);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  const canImportToSelectedProperty = editableProperties.some((property) => String(property.id) === propertyId);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [showForm, setShowForm] = useState(false);
   useEffect(() => {
-    api<{ bookings: Booking[] }>(`/bookings${propertyParam(selectedProperty)}`).then((data) => setBookings(data.bookings)).catch((error: unknown) => onError(errorText(error)));
-  }, [onError, refresh, selectedProperty]);
+    setPropertyId(selectedProperty === 'all' ? '' : selectedProperty);
+  }, [selectedProperty]);
+  useEffect(() => {
+    api<{ bookings: Booking[] }>(`/bookings${propertyParam(propertyId || 'all')}`).then((data) => setBookings(data.bookings)).catch((error: unknown) => onError(errorText(error)));
+  }, [onError, propertyId, refresh]);
   const deleteBooking = async (booking: Booking) => {
     if (!window.confirm(`Buchung ${booking.booking_number} wirklich entfernen?`)) return;
     try {
@@ -142,10 +147,34 @@ function BookingsView({ properties, selectedProperty, onError }: { properties: P
       setRefresh((value) => value + 1);
     } catch (error) { onError(errorText(error)); }
   };
+  const saveBooking = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setLoading(true); setMessage('');
+    try {
+      const amount = Number(form.get('amount'));
+      const fees = Number(form.get('fees') || 0);
+      const payout = form.get('payout') === '' ? amount - fees : Number(form.get('payout'));
+      const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', {
+        bookings: [{
+          property_id: Number(form.get('property_id')), booking_number: form.get('booking_number'),
+          arrival: form.get('arrival'), departure: form.get('departure'), guest_name: form.get('guest_name'),
+          platform: form.get('platform'), amount, fees, payout,
+        }],
+      });
+      setMessage(result.inserted ? 'Buchung wurde gespeichert.' : 'Diese Buchungsnummer ist bereits vorhanden.');
+      setPropertyId(String(form.get('property_id')));
+      if (result.inserted) {
+        setShowForm(false);
+        setRefresh((value) => value + 1);
+      }
+    } catch (error) { onError(errorText(error)); }
+    finally { setLoading(false); }
+  };
   const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!propertyId) { onError('Bitte zuerst die Ferienwohnung für den Import auswählen.'); return; }
+    if (!canImportToSelectedProperty) { onError('Bitte zuerst eine bearbeitbare Ferienwohnung für den Import auswählen.'); return; }
     if (!/\.(csv|xlsx)$/i.test(file.name)) { onError('Bitte eine CSV- oder XLSX-Datei auswählen.'); return; }
     setLoading(true); setMessage('');
     try {
@@ -183,9 +212,11 @@ function BookingsView({ properties, selectedProperty, onError }: { properties: P
     finally { setLoading(false); event.target.value = ''; }
   };
   return <section className="feature-stack">
-    <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungen" description="CSV wiederholt importieren – bereits erkannte Buchungsnummern werden übersprungen." />
-    <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung<select value={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{editableProperties.length > 0 && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
+    <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungen" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => setShowForm(true)}>＋ Buchung erfassen</button> : undefined} />
+    <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
+    <p className="feature-note">Hinweis: Diese Liste erfasst Reservierungen und Belegung. Bezahlte Mieteinnahmen bitte zusätzlich unter „Einnahmen &amp; Ausgaben“ als Finanzbuchung erfassen.</p>
     <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookings.length} Buchungen</h2></div></div><BookingTable bookings={bookings} canDelete={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onDelete={deleteBooking} /></article>
+    {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={saveBooking}><label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Buchungsnummer / Referenz<input name="booking_number" required maxLength={160} /></label><div className="form-row"><label>Anreise<input name="arrival" type="date" required /></label><label>Abreise<input name="departure" type="date" required /></label></div><div className="form-row"><label>Gastname<input name="guest_name" maxLength={160} /></label><label>Plattform<input name="platform" defaultValue="Direktbuchung" maxLength={80} /></label></div><div className="form-row"><label>Gesamtbetrag (€)<input name="amount" type="number" min="0.01" step="0.01" required /></label><label>Gebühren (€)<input name="fees" type="number" min="0" step="0.01" defaultValue="0" /></label></div><label>Auszahlung (€), optional<input name="payout" type="number" min="0" step="0.01" /></label><p className="feature-note">Die Buchung wird in der Reservierungsliste erfasst. Eine bezahlte Einnahme muss separat unter „Einnahmen &amp; Ausgaben“ gebucht werden.</p><button className="button button-dark full-width" disabled={loading}>{loading ? 'Speichern …' : 'Buchung speichern'}</button></form></Modal>}
   </section>;
 }
 
@@ -438,7 +469,7 @@ function TaxReportTable({ rows }: { rows: WorkbookValue[][] }) {
 }
 
 function BookingTable({ bookings, canDelete, onDelete }: { bookings: Booking[]; canDelete: (booking: Booking) => boolean; onDelete: (booking: Booking) => void }) {
-  if (bookings.length === 0) return <EmptyFeature text="Noch keine Buchungen importiert." />;
+  if (bookings.length === 0) return <EmptyFeature text="Noch keine Buchungen erfasst." />;
   const showActions = bookings.some(canDelete);
   return <div className="table-scroll"><table><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Auszahlung</th>{showActions && <th>Aktion</th>}</tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{booking.arrival}</td><td>{booking.departure}</td><td>{euro(booking.payout || booking.amount)}</td>{showActions && <td>{canDelete(booking) && <button className="text-button" onClick={() => onDelete(booking)}>Entfernen</button>}</td>}</tr>)}</tbody></table></div>;
 }
