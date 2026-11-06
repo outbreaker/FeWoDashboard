@@ -269,8 +269,18 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .calendar-day.occupied { background: #edf4ee; color: #315d49; }
 .calendar-day.blocked { background: #f5eee5; color: #8a6040; }
 .calendar-day small { display: block; overflow: hidden; margin-top: 6px; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-property-markers { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
+.calendar-property-marker, .calendar-property-key { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--calendar-property-color); color: #fff; font-size: 8px; font-style: normal; font-weight: 700; }
+.calendar-property-marker.blocked { border: 1px solid var(--calendar-property-color); border-radius: 3px; background: transparent; color: var(--calendar-property-color); }
+.property-color-0 { --calendar-property-color: #42865f; }
+.property-color-1 { --calendar-property-color: #477da8; }
+.property-color-2 { --calendar-property-color: #ad6a48; }
+.property-color-3 { --calendar-property-color: #8a6eae; }
+.property-color-4 { --calendar-property-color: #b14e68; }
+.property-color-5 { --calendar-property-color: #8a823c; }
 .calendar-legend { display: flex; gap: 16px; padding-top: 12px; color: #87938b; font-size: 9px; }
 .calendar-legend span { display: flex; align-items: center; gap: 6px; }
+.calendar-legend .calendar-property-key { width: 14px; height: 14px; }
 .calendar-free-dot { width: 7px; height: 7px; border: 1px solid #b9c3bc; border-radius: 50%; }
 .calendar-blocked-dot { width: 7px; height: 7px; border-radius: 50%; background: #b98a63; }
 .calendar-block-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-top: 20px; }
