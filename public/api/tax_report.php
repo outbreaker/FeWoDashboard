@@ -187,9 +187,33 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     }
     $taxTotals = $db->prepare("SELECT property_id, SUM(amount) AS total FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= ? AND payment_date < ? GROUP BY property_id");
     $taxTotals->execute([$start, $end]);
-    $tripsQuery = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date AS date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note FROM property_trips t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ($propertyFilter) AND t.trip_date >= ? AND t.trip_date < ? ORDER BY t.trip_date, t.id");
-    $tripsQuery->execute([$start, $end]);
+    $tripsQuery = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date AS date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note
+        FROM property_trips t JOIN properties p ON p.id = t.property_id LEFT JOIN property_trip_returns r ON r.trip_id = t.id
+        WHERE t.property_id IN ($propertyFilter)
+        AND ((t.trip_date >= ? AND t.trip_date < ?) OR (r.return_date >= ? AND r.return_date < ?))
+        ORDER BY t.trip_date, t.id");
+    $tripsQuery->execute([$start, $end, $start, $end]);
     $trips = $tripsQuery->fetchAll();
+    $tripEvidenceQuery = $db->prepare("SELECT e.id, e.trip_id, e.document_id, d.original_name AS document_name, e.evidence_type, e.evidence_date, e.description, e.amount, t.trip_date AS trip_date, r.return_date, t.purpose, p.name AS property_name
+        FROM property_trip_evidence e
+        JOIN property_trips t ON t.id = e.trip_id
+        JOIN properties p ON p.id = t.property_id
+        LEFT JOIN documents d ON d.id = e.document_id
+        LEFT JOIN property_trip_returns r ON r.trip_id = t.id
+        WHERE t.property_id IN ($propertyFilter)
+        AND ((t.trip_date >= ? AND t.trip_date < ?) OR (r.return_date >= ? AND r.return_date < ?))
+        ORDER BY t.trip_date, e.evidence_date, e.id");
+    $tripEvidenceQuery->execute([$start, $end, $start, $end]);
+    $tripEvidence = $tripEvidenceQuery->fetchAll();
+    $evidenceByTrip = [];
+    foreach ($tripEvidence as &$evidence) {
+        $evidence['id'] = (int)$evidence['id'];
+        $evidence['trip_id'] = (int)$evidence['trip_id'];
+        $evidence['document_id'] = $evidence['document_id'] === null ? null : (int)$evidence['document_id'];
+        $evidence['amount'] = $evidence['amount'] === null ? null : round((float)$evidence['amount'], 2);
+        $evidenceByTrip[$evidence['trip_id']][] = $evidence;
+    }
+    unset($evidence);
     $tripMonthly = [];
     for ($month = 1; $month <= 12; $month++) $tripMonthly[] = ['month' => sprintf('%04d-%02d', $year, $month), 'count' => 0, 'km' => 0];
     foreach ($trips as &$trip) {
@@ -198,9 +222,22 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
         $trip['outbound_km'] = (float)$trip['outbound_km'];
         $trip['return_km'] = (float)$trip['return_km'];
         $trip['km'] = round($trip['outbound_km'] + $trip['return_km'], 2);
-        $index = (int)substr($trip['date'], 5, 2) - 1;
+        $trip['evidence'] = $evidenceByTrip[$trip['id']] ?? [];
+        $outboundInYear = $trip['date'] >= $start && $trip['date'] < $end;
+        $returnInYear = $trip['return_date'] !== null && $trip['return_date'] >= $start && $trip['return_date'] < $end;
+        $trip['reported_outbound_km'] = $outboundInYear ? $trip['outbound_km'] : 0;
+        $trip['reported_return_km'] = $returnInYear ? $trip['return_km'] : 0;
+        $trip['reported_km'] = round($trip['reported_outbound_km'] + $trip['reported_return_km'], 2);
+        $index = (int)substr($outboundInYear ? $trip['date'] : (string)$trip['return_date'], 5, 2) - 1;
         $tripMonthly[$index]['count']++;
-        $tripMonthly[$index]['km'] += (int)round($trip['km'] * 100);
+        if ($outboundInYear) {
+            $outboundMonth = (int)substr($trip['date'], 5, 2) - 1;
+            $tripMonthly[$outboundMonth]['km'] += (int)round($trip['outbound_km'] * 100);
+        }
+        if ($returnInYear) {
+            $returnMonth = (int)substr((string)$trip['return_date'], 5, 2) - 1;
+            $tripMonthly[$returnMonth]['km'] += (int)round($trip['return_km'] * 100);
+        }
     }
     unset($trip);
     foreach ($tripMonthly as &$month) $month['km'] /= 100;
@@ -214,6 +251,6 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
         'property_tax_payments' => $taxTotals->fetchAll(),
         'loan_entries' => $loanEntries, 'loan_monthly' => $loanMonthly,
         'groups' => $groups, 'occupancy' => tax_occupancy($db, $propertyFilter, $year),
-        'trips' => ['entries' => $trips, 'monthly' => $tripMonthly, 'annual' => ['count' => count($trips), 'km' => round(array_sum(array_column($tripMonthly, 'km')), 2)]],
+        'trips' => ['entries' => $trips, 'evidence' => $tripEvidence, 'monthly' => $tripMonthly, 'annual' => ['count' => count($trips), 'km' => round(array_sum(array_column($tripMonthly, 'km')), 2)]],
     ];
 }

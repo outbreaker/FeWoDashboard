@@ -249,7 +249,37 @@ try {
     $returnOnlyEntry = array_values(array_filter($returnOnly, static fn(array $entry): bool => $entry['id'] === $returnOnlyTrip['id']))[0];
     $equal('Manual return-only trip stores no outbound distance', $returnOnlyEntry['outbound_km'], 0.0);
     $equal('Manual return-only trip stores return distance', $returnOnlyEntry['return_km'], 50.75);
+    $equal('Legacy trip without separate return date defaults to same day', $returnOnlyEntry['return_date'], '2024-02-29');
     $request('/trips/' . $returnOnlyTrip['id'], 200, 'DELETE');
+    $multiDayTrip = $request('/trips', 201, 'POST', [...$tripInput, 'return_date' => '2024-03-02']);
+    $db->exec("INSERT INTO documents (id, user_id, property_id, document_type, description, document_date, storage_key, original_name, mime_type) VALUES
+        (41, 1, 6, 'Rechnung', 'Baumarkt', '2024-03-01', 'fixture.pdf', 'Baumarkt.pdf', 'application/pdf'),
+        (42, 2, 3, 'Rechnung', 'Other property', '2024-03-01', 'other.pdf', 'Other.pdf', 'application/pdf')");
+    $request('/trips/' . $multiDayTrip['id'] . '/evidence', 422, 'POST', [
+        'evidence_type' => 'receipt', 'evidence_date' => '2024-03-01', 'description' => 'Wrong property document',
+        'amount' => 10, 'document_id' => 42,
+    ]);
+    $evidence = $request('/trips/' . $multiDayTrip['id'] . '/evidence', 201, 'POST', [
+        'evidence_type' => 'receipt', 'evidence_date' => '2024-03-01', 'description' => 'Material für Reparatur',
+        'amount' => 87.45, 'document_id' => 41,
+    ]);
+    $multiDayReport = $request('/tax/euer?property_id=6&year=2024')['trips'];
+    $multiDayEntry = array_values(array_filter($multiDayReport['entries'], static fn(array $entry): bool => $entry['id'] === $multiDayTrip['id']))[0];
+    $equal('Trip return date can differ from outbound date', $multiDayEntry['return_date'], '2024-03-02');
+    $equal('Trip evidence appears with document metadata in report', $multiDayEntry['evidence'][0]['document_name'], 'Baumarkt.pdf');
+    $equal('Trip evidence appears in advisor evidence export data', $multiDayReport['evidence'][0]['document_name'], 'Baumarkt.pdf');
+    $equal('Trip evidence amount is preserved', $multiDayEntry['evidence'][0]['amount'], 87.45);
+    $listedEvidence = $request('/trips?property_id=6&year=2024')['trips'];
+    $listedMultiDay = array_values(array_filter($listedEvidence, static fn(array $entry): bool => $entry['id'] === $multiDayTrip['id']))[0];
+    $equal('Trip list includes associated evidence', $listedMultiDay['evidence'][0]['description'], 'Material für Reparatur');
+    $request('/trips/' . $multiDayTrip['id'] . '/evidence/' . $evidence['id'], 200, 'PUT', [
+        'evidence_type' => 'proof', 'evidence_date' => '2024-03-02', 'description' => 'Handwerkertermin bestätigt',
+        'amount' => null, 'document_id' => 41,
+    ]);
+    $equal('Trip evidence can be updated', $request('/trips/' . $multiDayTrip['id'] . '/evidence')['evidence'][0]['description'], 'Handwerkertermin bestätigt');
+    $request('/trips/' . $multiDayTrip['id'] . '/evidence/' . $evidence['id'], 200, 'DELETE');
+    $equal('Trip evidence can be deleted', $request('/trips/' . $multiDayTrip['id'] . '/evidence')['evidence'], []);
+    $request('/trips', 422, 'POST', [...$tripInput, 'return_date' => '2024-02-28']);
     $request('/trips', 422, 'POST', [...$tripInput, 'distance_note' => '']);
     $request('/trips', 422, 'POST', [...$tripInput, 'outbound_km' => -1]);
     $request('/trips', 422, 'POST', [...$tripInput, 'trip_date' => '2024-02-30']);
@@ -260,7 +290,9 @@ try {
     $request('/trips?year=invalid', 422);
     $equal('Trips are not paid expense transactions', $request('/tax/euer?property_id=6&year=2024')['expenses'], 0);
     $request('/properties/6/travel-origin', 200, 'PUT', ['origin_address' => 'Changed fixture']);
-    $equal('Historic trip remains unchanged after address update', $request('/tax/euer?property_id=6&year=2024')['trips']['annual']['km'], 251.75);
+    $historicEntries = $request('/tax/euer?property_id=6&year=2024')['trips']['entries'];
+    $historicEntry = array_values(array_filter($historicEntries, static fn(array $entry): bool => $entry['id'] === $trip['id']))[0];
+    $equal('Historic trip remains unchanged after address update', $historicEntry['km'], 251.75);
     $equal('Historic origin snapshot preserved internally', $db->query('SELECT origin_address FROM property_trips WHERE id = ' . (int)$trip['id'])->fetchColumn(), 'Origin fixture');
 
     session_id('finance-viewer'); session_start();
@@ -270,9 +302,24 @@ try {
     $equal('Shared viewers cannot see owner origin', $request('/properties/6/travel-origin', 200, 'GET', null, 'finance-viewer')['origin_address'], '');
     $equal('Shared viewer trip list excludes origin addresses', isset($request('/trips?property_id=6&year=2024', 200, 'GET', null, 'finance-viewer')['trips'][0]['origin_address']), false);
     $request('/trips/' . $trip['id'], 403, 'DELETE', null, 'finance-viewer');
+    $request('/trips/' . $multiDayTrip['id'] . '/evidence', 403, 'POST', ['evidence_type' => 'proof', 'evidence_date' => '2024-03-02', 'description' => 'Forbidden'], 'finance-viewer');
     $request('/properties/6/travel-origin', 403, 'PUT', ['origin_address' => 'Viewer write'], 'finance-viewer');
     $request('/trips/' . $trip['id'], 200, 'DELETE');
+    $request('/trips/' . $multiDayTrip['id'], 200, 'DELETE');
     $equal('Deleted erroneous trip removed from report', $request('/tax/euer?property_id=6&year=2024')['trips']['annual']['count'], 0);
+    $crossYearTrip = $request('/trips', 201, 'POST', [
+        ...$tripInput, 'trip_date' => '2024-12-31', 'return_date' => '2025-01-02',
+        'purpose' => 'Cross-year trip', 'outbound_km' => 20, 'return_km' => 30,
+    ]);
+    $report2024 = $request('/tax/euer?property_id=6&year=2024')['trips'];
+    $report2025 = $request('/tax/euer?property_id=6&year=2025')['trips'];
+    $trip2024 = array_values(array_filter($report2024['entries'], static fn(array $entry): bool => $entry['id'] === $crossYearTrip['id']))[0];
+    $trip2025 = array_values(array_filter($report2025['entries'], static fn(array $entry): bool => $entry['id'] === $crossYearTrip['id']))[0];
+    $equal('Cross-year report allocates outbound leg to its year', $trip2024['reported_km'], 20);
+    $equal('Cross-year report allocates return leg to its year', $trip2025['reported_km'], 30);
+    $equal('Cross-year return mileage groups in January', $report2025['monthly'][0]['km'], 30);
+    $equal('Cross-year return date keeps trip visible in that year', count($request('/trips?property_id=6&year=2025')['trips']), 1);
+    $request('/trips/' . $crossYearTrip['id'], 200, 'DELETE');
     $request('/trips', 422, 'POST', [...$tripInput, 'outbound_km' => 0.001]);
     session_id('finance-regression'); session_start();
     $_SESSION['travel_routes'][6] = ['outbound_km' => 200.25, 'return_km' => 202.5, 'origin_address' => 'Changed fixture', 'address' => 'Destination fixture', 'expires' => time() + 600];

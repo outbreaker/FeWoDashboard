@@ -124,6 +124,10 @@ try {
         (4, 1, 1, 0, 1), (4, 3, 1, 1, 2), (5, 1, 0, 1, 1)");
     $propertiesBefore = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/012_tenants.sql'));
+    $db->exec("INSERT INTO property_trips (user_id, property_id, trip_date, purpose, origin_address, destination_address, outbound_km, return_km, distance_source) VALUES (1, 1, '2026-01-30', 'Trip fixture', 'Origin', 'Destination', 10, 10, 'manual')");
+    $tripId = (int)$db->lastInsertId();
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/013_trip_evidence.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/013_trip_evidence.sql'));
     $propertiesAfter = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
     foreach ($propertiesAfter as &$property) unset($property['tenant_id']);
     unset($property);
@@ -135,6 +139,9 @@ try {
     $equal('Tenant upgrade preserves viewer', $db->query('SELECT role FROM tenant_memberships WHERE tenant_id = 1 AND user_id = 4')->fetchColumn(), 'viewer');
     $equal('Tenant upgrade preserves separate tenant role', $db->query('SELECT role FROM tenant_memberships WHERE tenant_id = 2 AND user_id = 4')->fetchColumn(), 'user');
     $equal('Tenant upgrade ignores grants without visibility', (int)$db->query('SELECT COUNT(*) FROM tenant_memberships WHERE user_id = 5')->fetchColumn(), 0);
+    $equal('Trip migration defaults historic return date', $db->query("SELECT return_date FROM property_trip_returns WHERE trip_id = $tripId")->fetchColumn(), '2026-01-30');
+    $db->exec("INSERT INTO property_trip_evidence (trip_id, document_id, evidence_type, evidence_date, description, amount) VALUES ($tripId, 2, 'receipt', '2026-01-31', 'Trip receipt', 12.34)");
+    $equal('Trip evidence migration stores linked document', $db->query("SELECT original_name FROM property_trip_evidence e JOIN documents d ON d.id = e.document_id WHERE e.trip_id = $tripId")->fetchColumn(), 'second.pdf');
     foreach (["INSERT INTO properties (user_id, name) VALUES (1, 'No tenant')", 'UPDATE properties SET tenant_id = NULL WHERE id = 1'] as $sql) {
         try {
             $db->exec($sql);
@@ -149,6 +156,8 @@ try {
     foreach (['properties' => 'tenant_id = 1', 'tenant_memberships' => 'tenant_id = 1', 'tenant_invitations' => 'tenant_id = 1', 'documents' => 'property_id IN (1, 2)', 'transactions' => 'property_id IN (1, 2)', 'document_file_hashes' => 'property_id IN (1, 2)'] as $table => $where) {
         $equal("MySQL tenant deletion cascades $table", (int)$db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn(), 0);
     }
+    $equal('MySQL tenant deletion cascades trip evidence', (int)$db->query('SELECT COUNT(*) FROM property_trip_evidence')->fetchColumn(), 0);
+    $equal('MySQL tenant deletion cascades trip return dates', (int)$db->query('SELECT COUNT(*) FROM property_trip_returns')->fetchColumn(), 0);
     $equal('MySQL tenant deletion preserves foreign property', (int)$db->query('SELECT COUNT(*) FROM properties WHERE id = 3')->fetchColumn(), 1);
     $equal('MySQL tenant deletion preserves users', (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn(), 5);
 } finally {

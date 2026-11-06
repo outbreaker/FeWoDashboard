@@ -40,7 +40,12 @@ try {
     loan_monthly: monthly.map(({ month }) => ({ month, payment: 100, interest: 10, principal: 90, extra_payment: 0 })),
     loan_entries: [{ loan_id: 4, property_name: 'Dünenblick & Meer', bank: 'Fixture bank', date: '2026-01-31', payment: 100, interest: 10, principal: 90, extra_payment: 0, balance: 1000 }],
     groups: [{ kind: 'income', group: 'Mieteinnahmen', months: [1000.11, ...Array(11).fill(0)], total: 1000.11 }, { kind: 'income', group: 'Reinigungspauschalen', months: Array(12).fill(0), total: 0 }],
-    trips: { monthly: monthly.map(({ month }, index) => ({ month, count: index === 0 ? 1 : 0, km: index === 0 ? 235.75 : 0 })), annual: { count: 1, km: 235.75 }, entries: [{ id: 1, property_id: 4, property_name: 'Dünenblick & Meer', date: '2026-01-30', purpose: 'TRIP-PURPOSE', outbound_km: 120.25, return_km: 115.5, km: 235.75, distance_source: 'route', distance_note: '' }] },
+    trips: {
+      monthly: monthly.map(({ month }, index) => ({ month, count: index === 0 ? 1 : 0, km: index === 0 ? 120.25 : index === 1 ? 115.5 : 0 })),
+      annual: { count: 1, km: 235.75 },
+      entries: [{ id: 1, property_id: 4, property_name: 'Dünenblick & Meer', date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', outbound_km: 120.25, return_km: 115.5, km: 235.75, reported_outbound_km: 120.25, reported_return_km: 115.5, reported_km: 235.75, distance_source: 'route', distance_note: '', evidence: [{ id: 2, trip_id: 1, document_id: 3, document_name: 'receipt.pdf', evidence_type: 'receipt', evidence_date: '2026-01-31', description: 'Trip purchase', amount: 12.34, trip_date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', property_name: 'Dünenblick & Meer' }] }],
+      evidence: [{ id: 2, trip_id: 1, document_id: 3, document_name: 'receipt.pdf', evidence_type: 'receipt', evidence_date: '2026-01-31', description: 'Trip purchase', amount: 12.34, trip_date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', property_name: 'Dünenblick & Meer' }],
+    },
     occupancy: {
       monthly: monthly.map(({ month }, index) => ({ month, rented_days: index === 0 ? 4 : 0, vacant_days: 20, own_use_days: 2, unavailable_days: 5, conflict_days: 0, calendar_days: index === 0 ? 31 : 27 })),
       annual: { rented_days: 4, vacant_days: 240, own_use_days: 24, unavailable_days: 60, conflict_days: 0, calendar_days: 328 },
@@ -48,7 +53,7 @@ try {
     },
   };
   const sheets = taxReportSheets(data);
-  assert.equal(sheets.length, 11);
+  assert.equal(sheets.length, 12);
   assert.equal(sheets[0].rows[0].length, 14);
   assert.equal(sheets[1].rows.length, 610);
   assert.equal(sheets[1].rows.at(-1).at(-1), data.entries.at(-1).description);
@@ -58,10 +63,12 @@ try {
   }
   assert.equal(summaries.find((row) => row[0] === 'Summe bezahlte Ausgaben (inkl. Kreditbuchungen)')[13], 30.01);
   assert.equal(sheets[3].rows[1][13], 1200);
-  assert.equal(sheets[10].rows[1][1], 'Dünenblick & Meer');
+  assert.equal(sheets[11].rows[1][1], 'Dünenblick & Meer');
   assert.equal(sheets[5].rows[1][13], 1000.11);
   assert.equal(sheets[6].rows[2][13], 235.75);
-  assert.equal(sheets[8].rows[1][13], 4);
+  assert.equal(sheets[9].rows[1][13], 4);
+  assert.ok(sheets[7].rows[1].includes('2026-02-01'));
+  assert.equal(sheets[8].rows[1][7], 12.34);
 
   const pdf = await createTaxReportPdf(data);
   assert.ok(pdf.getNumberOfPages() > 6, 'Long item list must paginate');
@@ -71,6 +78,8 @@ try {
   assert.ok(content.includes('LAST-ANNUAL-ITEM'));
   assert.ok(content.includes('Kreditplan'));
   assert.ok(content.includes('TRIP-PURPOSE'));
+  assert.ok(content.includes('receipt.pdf'));
+  assert.ok(content.includes('Trip purchase'));
   assert.ok(content.includes('Belegung'));
   assert.ok(content.includes('Reinigungspauschalen'));
   assert.ok(content.includes('Jahressummen'));
@@ -78,7 +87,8 @@ try {
   assert.ok(csv.startsWith('\uFEFF'));
   assert.ok(csv.includes('"Steuerjahr";"Bereich";"Wohnung";"Zeitraum/Datum"'));
   assert.ok(csv.includes('"2026";"Fahrten Einzelposten";"Dünenblick & Meer";"2026-01-30";"TRIP-PURPOSE";"235,75";"km";"120,25";"115,5"'));
-  for (const expected of ['TRIP-PURPOSE', 'Belegung', 'Mieteinnahmen', 'Reinigungspauschalen', '235,75', 'LAST-ANNUAL-ITEM']) assert.ok(csv.includes(expected));
+  assert.ok(csv.includes('"2026";"Fahrtbelege";"Dünenblick & Meer";"2026-01-31";"Rechnung: Trip purchase";"12,34";"EUR"'));
+  for (const expected of ['TRIP-PURPOSE', 'Belegung', 'Mieteinnahmen', 'Reinigungspauschalen', '235,75', 'LAST-ANNUAL-ITEM', 'receipt.pdf']) assert.ok(csv.includes(expected));
   assert.ok(taxReportCsv({ ...data, trips: { ...data.trips, entries: [{ ...data.trips.entries[0], purpose: '=DANGEROUS()' }] } }).includes("'=DANGEROUS()"));
   assert.ok(content.includes('1.000,11'));
   assert.ok(content.includes(`Seite ${pdf.getNumberOfPages()} / ${pdf.getNumberOfPages()}`));
@@ -110,9 +120,11 @@ try {
     assert.ok(strFromU8(archive['xl/styles.xml']).includes('numFmtId="4"'), 'Use locale-aware monetary number formatting');
     assert.ok(!xml.includes('<f>'), 'Descriptions must be strings, not Excel formulas');
     assert.ok(strFromU8(archive['xl/workbook.xml']).includes('Kreditplan (nicht gebucht)'));
-    assert.equal(Object.keys(archive).filter((path) => path.startsWith('xl/worksheets/')).length, 11);
+    assert.equal(Object.keys(archive).filter((path) => path.startsWith('xl/worksheets/')).length, 12);
     assert.ok(strFromU8(archive['xl/worksheets/sheet8.xml']).includes('TRIP-PURPOSE'));
-    assert.ok(strFromU8(archive['xl/worksheets/sheet10.xml']).includes('Wohnungstage'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet9.xml']).includes('receipt.pdf'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet11.xml']).includes('Wohnungstage'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet9.xml']).includes('s="2"><v>12.34</v>'));
     await exportTaxReport(data, 'csv');
     assert.equal(name, 'steueruebersicht-2026-wohnung-4.csv');
     assert.equal(downloaded.type, 'text/csv;charset=utf-8');
