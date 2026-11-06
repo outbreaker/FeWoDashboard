@@ -383,6 +383,10 @@ input::placeholder { color: #aeb7b0; }
 .dark .document-icon { background: #304337; color: #bedac4; }
 .dark .document-booked { background: #304337; color: #bedac4; }
 
+@media (min-width: 761px) {
+  .main-content { zoom: 1.15; }
+}
+
 @media (max-width: 1050px) {
   .sidebar { width: 220px; flex-basis: 220px; }
   .topbar { padding: 0 27px; }
