@@ -713,7 +713,7 @@ try {
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
-        $query = "SELECT l.id, l.property_id, p.name AS property_name, l.bank, l.principal, l.interest_rate, l.repayment_rate, l.term_months, l.monthly_payment, l.start_date FROM loans l JOIN properties p ON p.id = l.property_id WHERE l.property_id IN ({$visiblePropertySql})";
+        $query = "SELECT l.id, l.property_id, p.name AS property_name, l.bank, l.principal, l.interest_rate, l.repayment_rate, l.term_months, l.monthly_payment, l.start_date, l.closed_on, l.close_reason FROM loans l JOIN properties p ON p.id = l.property_id WHERE l.property_id IN ({$visiblePropertySql})";
         $params = [];
         if ($propertyId !== null) {
             $query .= ' AND l.property_id = ?';
@@ -736,44 +736,89 @@ try {
     if ($path === '/loans' && $method === 'POST') {
         $input = request_data();
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
-        $bank = trim((string)($input['bank'] ?? ''));
-        $principal = filter_var($input['principal'] ?? null, FILTER_VALIDATE_FLOAT);
-        $interest = filter_var($input['interest_rate'] ?? null, FILTER_VALIDATE_FLOAT);
-        $monthlyPayment = filter_var($input['monthly_payment'] ?? null, FILTER_VALIDATE_FLOAT);
-        $fixedPaymentMode = array_key_exists('monthly_payment', $input);
-        $repayment = $fixedPaymentMode ? null : filter_var($input['repayment_rate'] ?? null, FILTER_VALIDATE_FLOAT);
-        $term = filter_var($input['term_months'] ?? null, FILTER_VALIDATE_INT);
-        $startDate = $input['start_date'] ?? '';
-        if (!$propertyId || $bank === '' || mb_strlen($bank) > 160 || $principal === false || $principal <= 0
-            || $interest === false || $interest < 0 || $interest > 100
-            || (!$fixedPaymentMode && ($repayment === false || $repayment <= 0 || $repayment > 100
-                || $term === false || $term < 1 || $term > 600))
-            || ($fixedPaymentMode && ($monthlyPayment === false || $monthlyPayment <= 0))
-            || !valid_date($startDate)) {
+        $values = loan_input_values($input);
+        if (!$propertyId || $values === null) {
             respond(['error' => 'Bitte prüfen Sie die Kreditangaben.'], 422);
-        }
-        if ($fixedPaymentMode) {
-            $balance = (float)$principal;
-            $monthlyInterestRate = (float)$interest / 1200;
-            $firstInterest = $balance * $monthlyInterestRate;
-            if ($monthlyPayment <= $firstInterest) {
-                respond(['error' => 'Die Monatsrate muss höher als die anfänglichen Monatszinsen sein.'], 422);
-            }
-            $term = 0;
-            while ($balance > 0.005 && $term < 600) {
-                $interestPart = $balance * $monthlyInterestRate;
-                $balance = max(0, $balance - min($balance, (float)$monthlyPayment - $interestPart));
-                $term++;
-            }
-            if ($balance > 0.005) {
-                respond(['error' => 'Mit dieser Monatsrate dauert die Rückzahlung länger als 600 Monate.'], 422);
-            }
-            $repayment = 0;
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
         $insert = $db->prepare('INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $insert->execute([$userId, $propertyId, $bank, $principal, $interest, $repayment, $term, $fixedPaymentMode ? $monthlyPayment : null, $startDate]);
+        $insert->execute([$userId, $propertyId, ...array_values($values)]);
         respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/loans/(\d+)$#', $path, $loanMatches) === 1 && $method === 'PUT') {
+        $loanId = (int)$loanMatches[1];
+        $lookup = $db->prepare('SELECT property_id, closed_on FROM loans WHERE id = ?');
+        $lookup->execute([$loanId]);
+        $loan = $lookup->fetch();
+        if ($loan === false) {
+            respond(['error' => 'Kredit nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$loan['property_id'], 'edit');
+        if ($loan['closed_on'] !== null) {
+            respond(['error' => 'Ein beendeter Kredit kann nicht bearbeitet werden.'], 409);
+        }
+        $values = loan_input_values(request_data());
+        if ($values === null) {
+            respond(['error' => 'Bitte prüfen Sie die Kreditangaben.'], 422);
+        }
+        $update = $db->prepare('UPDATE loans SET bank = ?, principal = ?, interest_rate = ?, repayment_rate = ?, term_months = ?, monthly_payment = ?, start_date = ? WHERE id = ?');
+        $update->execute([...array_values($values), $loanId]);
+        respond(['ok' => true]);
+    }
+
+    if (preg_match('#^/loans/(\d+)/close$#', $path, $loanMatches) === 1 && $method === 'POST') {
+        $loanId = (int)$loanMatches[1];
+        $lookup = $db->prepare('SELECT property_id, start_date, closed_on FROM loans WHERE id = ?');
+        $lookup->execute([$loanId]);
+        $loan = $lookup->fetch();
+        if ($loan === false) {
+            respond(['error' => 'Kredit nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$loan['property_id'], 'edit');
+        if ($loan['closed_on'] !== null) {
+            respond(['error' => 'Der Kredit wurde bereits beendet.'], 409);
+        }
+        $input = request_data();
+        $date = $input['closed_on'] ?? '';
+        $reason = $input['close_reason'] ?? '';
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        if (!valid_date($date) || $date < $loan['start_date'] || !in_array($reason, ['special_cancellation', 'refinancing'], true)
+            || $amount === false || $amount <= 0) {
+            respond(['error' => 'Bitte prüfen Sie Beendigungsdatum, Ablösebetrag und Beendigungsgrund.'], 422);
+        }
+        $db->beginTransaction();
+        try {
+            $payment = $db->prepare('INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (?, ?, ?, ?)');
+            $payment->execute([$userId, $loanId, $date, $amount]);
+            $close = $db->prepare('UPDATE loans SET closed_on = ?, close_reason = ? WHERE id = ? AND closed_on IS NULL');
+            $close->execute([$date, $reason, $loanId]);
+            if ($close->rowCount() !== 1) {
+                $db->rollBack();
+                respond(['error' => 'Der Kredit wurde bereits beendet.'], 409);
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+        respond(['ok' => true]);
+    }
+
+    if (preg_match('#^/loans/(\d+)$#', $path, $loanMatches) === 1 && $method === 'DELETE') {
+        $loanId = (int)$loanMatches[1];
+        $lookup = $db->prepare('SELECT property_id FROM loans WHERE id = ?');
+        $lookup->execute([$loanId]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) {
+            respond(['error' => 'Kredit nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $delete = $db->prepare('DELETE FROM loans WHERE id = ?');
+        $delete->execute([$loanId]);
+        respond(['ok' => true]);
     }
 
     if (preg_match('#^/loans/(\d+)/extra-payments$#', $path, $matches) === 1 && $method === 'POST') {
@@ -784,13 +829,16 @@ try {
         if (!valid_date($date) || $amount === false || $amount <= 0) {
             respond(['error' => 'Bitte prüfen Sie Datum und Sondertilgungsbetrag.'], 422);
         }
-        $loan = $db->prepare('SELECT property_id FROM loans WHERE id = ?');
+        $loan = $db->prepare('SELECT property_id, closed_on FROM loans WHERE id = ?');
         $loan->execute([$loanId]);
-        $loanPropertyId = $loan->fetchColumn();
-        if ($loanPropertyId === false) {
+        $loanRow = $loan->fetch();
+        if ($loanRow === false) {
             respond(['error' => 'Kredit nicht gefunden.'], 404);
         }
-        require_property_access($db, $user, (int)$loanPropertyId, 'edit');
+        require_property_access($db, $user, (int)$loanRow['property_id'], 'edit');
+        if ($loanRow['closed_on'] !== null) {
+            respond(['error' => 'Für einen beendeten Kredit können keine Sondertilgungen erfasst werden.'], 409);
+        }
         $insert = $db->prepare('INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (?, ?, ?, ?)');
         $insert->execute([$userId, $loanId, $date, $amount]);
         respond(['id' => (int)$db->lastInsertId()], 201);
@@ -1513,13 +1561,13 @@ try {
         $balance = $db->prepare($balanceQuery);
         $balance->execute([$today->format('Y-m-d')]);
         $totals['profit'] = $balance->fetchColumn();
-        $firstFixed = $db->query("SELECT MIN(d) FROM (SELECT start_date AS d FROM loans WHERE property_id IN ({$propertyFilter}) UNION ALL SELECT start_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})) x")->fetchColumn();
+        $firstFixed = $db->query("SELECT MIN(d) FROM (SELECT start_date AS d FROM loans WHERE closed_on IS NULL AND property_id IN ({$propertyFilter}) UNION ALL SELECT start_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})) x")->fetchColumn();
         if ($firstFixed) {
             $fixedToDate = fixed_expense_rows($db, $propertyFilter, (string)$firstFixed, $today->format('Y-m-d'));
             $totals['profit'] = round((float)$totals['profit'] - array_sum(array_column($fixedToDate, 'total')), 2);
         }
 
-        $loanQuery = "SELECT COALESCE(SUM(l.principal), 0) AS loan_balance FROM loans l WHERE l.property_id IN ({$propertyFilter})";
+        $loanQuery = "SELECT COALESCE(SUM(l.principal), 0) AS loan_balance FROM loans l WHERE l.closed_on IS NULL AND l.property_id IN ({$propertyFilter})";
         $loans = $db->query($loanQuery);
         $totals['loan_balance'] = $loans->fetchColumn();
 

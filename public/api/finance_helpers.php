@@ -22,6 +22,15 @@ function build_loan_schedule(array $loan): array
     $scheduleTerm = $loan['monthly_payment'] !== null ? 600 : (int)$loan['term_months'];
     for ($monthIndex = 0; $monthIndex < $scheduleTerm && $balance > 0.005; $monthIndex++) {
         $period = scheduled_month_date((string)$loan['start_date'], $monthIndex);
+        if (!empty($loan['closed_on'])) {
+            $closeMonth = substr((string)$loan['closed_on'], 0, 7);
+            if ($period->format('Y-m') > $closeMonth) {
+                break;
+            }
+            if ($period->format('Y-m') === $closeMonth && $period->format('Y-m-d') > $loan['closed_on']) {
+                $period = new DateTimeImmutable((string)$loan['closed_on']);
+            }
+        }
         $interest = $balance * $rate;
         $scheduledPrincipal = min($balance, max(0, $monthlyPayment - $interest));
         $extraAmount = 0.0;
@@ -47,6 +56,52 @@ function build_loan_schedule(array $loan): array
     $loan['interest_total'] = round(array_sum(array_column($schedule, 'interest')), 2);
     $loan['schedule'] = $schedule;
     return $loan;
+}
+
+function loan_input_values(array $input): ?array
+{
+    $bank = trim((string)($input['bank'] ?? ''));
+    $principal = filter_var($input['principal'] ?? null, FILTER_VALIDATE_FLOAT);
+    $interest = filter_var($input['interest_rate'] ?? null, FILTER_VALIDATE_FLOAT);
+    $fixedPaymentMode = array_key_exists('monthly_payment', $input);
+    $monthlyPayment = $fixedPaymentMode ? filter_var($input['monthly_payment'], FILTER_VALIDATE_FLOAT) : null;
+    $repayment = $fixedPaymentMode ? null : filter_var($input['repayment_rate'] ?? null, FILTER_VALIDATE_FLOAT);
+    $term = filter_var($input['term_months'] ?? null, FILTER_VALIDATE_INT);
+    $startDate = $input['start_date'] ?? '';
+    if ($bank === '' || mb_strlen($bank) > 160 || $principal === false || $principal <= 0
+        || $interest === false || $interest < 0 || $interest > 100
+        || (!$fixedPaymentMode && ($repayment === false || $repayment <= 0 || $repayment > 100
+            || $term === false || $term < 1 || $term > 600))
+        || ($fixedPaymentMode && ($monthlyPayment === false || $monthlyPayment <= 0))
+        || !valid_date($startDate)) {
+        return null;
+    }
+    if ($fixedPaymentMode) {
+        $balance = (float)$principal;
+        $monthlyInterestRate = (float)$interest / 1200;
+        if ($monthlyPayment <= $balance * $monthlyInterestRate) {
+            return null;
+        }
+        $term = 0;
+        while ($balance > 0.005 && $term < 600) {
+            $interestPart = $balance * $monthlyInterestRate;
+            $balance = max(0, $balance - min($balance, (float)$monthlyPayment - $interestPart));
+            $term++;
+        }
+        if ($balance > 0.005) {
+            return null;
+        }
+        $repayment = 0;
+    }
+    return [
+        'bank' => $bank,
+        'principal' => $principal,
+        'interest_rate' => $interest,
+        'repayment_rate' => $repayment,
+        'term_months' => $term,
+        'monthly_payment' => $monthlyPayment,
+        'start_date' => $startDate,
+    ];
 }
 
 /**
@@ -92,7 +147,7 @@ function fixed_expense_rows(PDO $db, string $propertyFilter, string $from, strin
             }
         }
     }
-    $loans = $db->query("SELECT id, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date FROM loans WHERE property_id IN ({$propertyFilter})")->fetchAll();
+    $loans = $db->query("SELECT id, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date, closed_on FROM loans WHERE property_id IN ({$propertyFilter})")->fetchAll();
     $extra = $db->prepare('SELECT id, payment_date, amount FROM loan_extra_payments WHERE loan_id = ? ORDER BY payment_date');
     foreach ($loans as $loan) {
         $extra->execute([(int)$loan['id']]);

@@ -293,7 +293,7 @@ try {
     $request("/transactions/$transactionA", 404, 'DELETE', actor: 'viewer');
     $request("/properties/$propertyA", 403, 'PUT', ['name' => 'Viewer edit'], 'viewer');
     $request('/loans', 403, 'POST', $loanInput, 'viewer');
-    $request("/loans/$loanA", 404, 'DELETE', actor: 'viewer');
+    $request("/loans/$loanA", 403, 'DELETE', actor: 'viewer');
     $request('/calendar/blocks', 403, 'POST', $blockInput, 'viewer');
     $request("/calendar/blocks/$blockA", 403, 'PUT', ['description' => 'Viewer edit'], 'viewer');
     $request('/trips', 403, 'POST', $tripInput, 'viewer');

@@ -20,9 +20,9 @@ try {
     $date = $month . '-01';
     $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES
         (1, 'fixture@example.test', '', 'Fixture', 'active'), (2, 'other@example.test', '', 'Other', 'active'),
-        (3, 'editor@example.test', '', 'Editor', 'active')");
+        (3, 'editor@example.test', '', 'Editor', 'active'), (4, 'viewer@example.test', '', 'Viewer', 'active')");
     $db->exec("INSERT INTO tenants (id, name, created_by) VALUES (1, 'Fixture tenant', 1), (2, 'Private tenant', 2)");
-    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 1, 'owner'), (2, 2, 'owner'), (1, 3, 'user')");
+    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 1, 'owner'), (2, 2, 'owner'), (1, 3, 'user'), (1, 4, 'viewer')");
     $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (1, 1, 1, 'First'), (2, 1, 1, 'Second'), (3, 2, 2, 'Private')");
     $db->exec("INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (1, 1, 'Fixture bank', 100000, 0, 0, 120, 1400, '$date'), (2, 3, 'Private bank', 100000, 0, 0, 120, 9999, '$date')");
     $db->exec("INSERT INTO recurring_expenses (user_id, property_id, category, amount, interval_months, start_date) VALUES (1, 1, 'Electricity', 50, 1, '$date')");
@@ -37,6 +37,11 @@ try {
     session_id('finance-editor');
     session_start();
     $_SESSION['user'] = ['id' => 3];
+    $_SESSION['csrf'] = 'fixture-csrf';
+    session_write_close();
+    session_id('finance-viewer');
+    session_start();
+    $_SESSION['user'] = ['id' => 4];
     $_SESSION['csrf'] = 'fixture-csrf';
     session_write_close();
 
@@ -92,6 +97,28 @@ try {
         }
         $checks++;
     };
+    $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'start_date' => $date];
+    $equal('Loan can be edited', $request('/loans/1', 200, 'PUT', $loanInput), ['ok' => true]);
+    $request('/loans/1', 403, 'PUT', $loanInput, 'finance-viewer');
+    $request('/loans/1/close', 403, 'POST', ['closed_on' => date('Y-m-d', strtotime('+2 months')), 'close_reason' => 'refinancing', 'amount' => 1000], 'finance-viewer');
+    $request('/loans/1', 403, 'DELETE', session: 'finance-viewer');
+    $closureDate = date('Y-m-d', strtotime('+2 months'));
+    $equal('Loan can be closed for refinancing', $request('/loans/1/close', 200, 'POST', ['closed_on' => $closureDate, 'close_reason' => 'refinancing', 'amount' => 1000]), ['ok' => true]);
+    $closedLoans = $request('/loans?property_id=1')['loans'];
+    $closedLoan = array_values(array_filter($closedLoans, static fn(array $loan): bool => (int)$loan['id'] === 1))[0];
+    $equal('Closed loan records refinancing status', $closedLoan['close_reason'], 'refinancing');
+    $equal('Closed loan schedule stops in closure month', substr(end($closedLoan['schedule'])['date'], 0, 7), substr($closureDate, 0, 7));
+    $request('/loans/1/extra-payments', 409, 'POST', ['payment_date' => $closureDate, 'amount' => 10]);
+    $request('/loans/1/close', 409, 'POST', ['closed_on' => $closureDate, 'close_reason' => 'special_cancellation', 'amount' => 500]);
+    $request('/loans/1', 409, 'PUT', $loanInput);
+    $replacementId = $request('/loans', 201, 'POST', ['property_id' => 1, ...$loanInput, 'bank' => 'Replacement bank'])['id'];
+    $request("/loans/$replacementId/extra-payments", 201, 'POST', ['payment_date' => $date, 'amount' => 100]);
+    $equal('Loan can be closed for special cancellation', $request("/loans/$replacementId/close", 200, 'POST', ['closed_on' => $closureDate, 'close_reason' => 'special_cancellation', 'amount' => 500]), ['ok' => true]);
+    $replacement = array_values(array_filter($request('/loans?property_id=1')['loans'], static fn(array $loan): bool => (int)$loan['id'] === $replacementId))[0];
+    $equal('Closed loan records special cancellation', $replacement['close_reason'], 'special_cancellation');
+    $equal('Loan can be deleted', $request("/loans/$replacementId", 200, 'DELETE'), ['ok' => true]);
+    $equal('Deleting loan cascades extra payments', (int)$db->query("SELECT COUNT(*) FROM loan_extra_payments WHERE loan_id = $replacementId")->fetchColumn(), 0);
+    $request("/loans/$replacementId", 404, 'DELETE');
     $dashboard = $request('/dashboard?property_id=1');
     $equal('Monthly income', $dashboard['totals']['income_month'], 1300);
     $equal('Monthly expenses include loan and recurring', $dashboard['totals']['expense_month'], 1500);
