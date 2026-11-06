@@ -7,8 +7,9 @@ interface Trip {
   outbound_km: number; return_km: number; distance_source: string; distance_note: string;
 }
 
-export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh }: {
+export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, id }: {
   properties: Property[]; selectedProperty: string; year: number; onError: (message: string) => void; onRefresh: () => void;
+  id?: string;
 }) {
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [origin, setOrigin] = useState('');
@@ -74,7 +75,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   };
   const ready = originReady && origin.trim() === savedOrigin && savedOrigin !== '' && property?.address;
   const validRoute = route && route.propertyId === propertyId && route.address === property?.address ? route : null;
-  return <article className="panel feature-card">
+  return <article id={id} className="panel feature-card">
     <div className="panel-heading"><div><span className="eyebrow">WOHNUNGSEINSTELLUNGEN &amp; FAHRTEN</span><h2>Fahrten zum Objekt · {year}</h2></div></div>
     <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle Fahrten / Wohnung wählen</option>{properties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
     {property && <p className="feature-note">Ziel: {property.address || 'Bitte Wohnungsadresse unter Ferienwohnungen → Bearbeiten ergänzen.'}</p>}
