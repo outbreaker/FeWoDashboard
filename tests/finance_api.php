@@ -279,6 +279,19 @@ try {
     $equal('Trip evidence can be updated', $request('/trips/' . $multiDayTrip['id'] . '/evidence')['evidence'][0]['description'], 'Handwerkertermin bestätigt');
     $request('/trips/' . $multiDayTrip['id'] . '/evidence/' . $evidence['id'], 200, 'DELETE');
     $equal('Trip evidence can be deleted', $request('/trips/' . $multiDayTrip['id'] . '/evidence')['evidence'], []);
+    $request('/trips/' . $multiDayTrip['id'], 200, 'PUT', [
+        'trip_date' => '2024-02-28', 'return_date' => '2024-03-03', 'purpose' => 'Updated property maintenance',
+        'trip_type' => 'round_trip', 'distance_source' => 'manual', 'outbound_km' => 130, 'return_km' => 131,
+        'distance_note' => 'Updated odometer',
+    ]);
+    $editedTrip = array_values(array_filter($request('/trips?property_id=6&year=2024')['trips'], static fn(array $entry): bool => $entry['id'] === $multiDayTrip['id']))[0];
+    $equal('Trip details can be edited', [$editedTrip['trip_date'], $editedTrip['return_date'], $editedTrip['purpose']], ['2024-02-28', '2024-03-03', 'Updated property maintenance']);
+    $equal('Trip distance can be edited', [(float)$editedTrip['outbound_km'], (float)$editedTrip['return_km']], [130, 131]);
+    $request('/trips/' . $multiDayTrip['id'], 422, 'PUT', [
+        'trip_date' => '2024-03-04', 'return_date' => '2024-03-03', 'purpose' => 'Invalid dates',
+        'trip_type' => 'round_trip', 'distance_source' => 'manual', 'outbound_km' => 10, 'return_km' => 10,
+        'distance_note' => 'Odometer',
+    ]);
     $request('/trips', 422, 'POST', [...$tripInput, 'return_date' => '2024-02-28']);
     $request('/trips', 422, 'POST', [...$tripInput, 'distance_note' => '']);
     $request('/trips', 422, 'POST', [...$tripInput, 'outbound_km' => -1]);
@@ -303,6 +316,7 @@ try {
     $equal('Shared viewer trip list excludes origin addresses', isset($request('/trips?property_id=6&year=2024', 200, 'GET', null, 'finance-viewer')['trips'][0]['origin_address']), false);
     $request('/trips/' . $trip['id'], 403, 'DELETE', null, 'finance-viewer');
     $request('/trips/' . $multiDayTrip['id'] . '/evidence', 403, 'POST', ['evidence_type' => 'proof', 'evidence_date' => '2024-03-02', 'description' => 'Forbidden'], 'finance-viewer');
+    $request('/trips/' . $multiDayTrip['id'], 403, 'PUT', ['trip_date' => '2024-03-01'], 'finance-viewer');
     $request('/properties/6/travel-origin', 403, 'PUT', ['origin_address' => 'Viewer write'], 'finance-viewer');
     $request('/trips/' . $trip['id'], 200, 'DELETE');
     $request('/trips/' . $multiDayTrip['id'], 200, 'DELETE');
