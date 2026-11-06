@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews from './FeatureViews';
+import TravelPanel from './TravelPanel';
 import AdminPanel from './AdminPanel';
 import SettingsPanel from './SettingsPanel';
 import AccountSettings from './AccountSettings';
@@ -11,7 +12,7 @@ import logo from './logo.svg';
 import DeploymentTimestamp from './DeploymentTimestamp';
 import TenantPanel from './TenantPanel';
 
-type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'admin' | 'settings' | 'tenants';
+type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
 
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 
@@ -163,6 +164,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const [tenantReady, setTenantReady] = useState(false);
   const [selectedTenant, setSelectedTenant] = useState<number | null>(null);
   const [requestedView, setView] = useState<View>('overview');
+  const [focusedTrip, setFocusedTrip] = useState<{ id: number; year: number; propertyId: number } | null>(null);
+  const [tripReturnView, setTripReturnView] = useState<'bookings' | 'tax'>('bookings');
   const currentTenant = tenants.find((tenant) => tenant.id === selectedTenant);
   const canAccessTenantData = !!currentTenant?.role && currentTenant.status === 'active';
   const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
@@ -293,15 +296,24 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
-  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchung', documents: 'Dokumente', tax: 'Steuern & EÜR', admin: 'Nutzerverwaltung', settings: 'Einstellungen', tenants: 'Mandanten & Mitglieder' };
+  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchung', documents: 'Dokumente', tax: 'Steuern & EÜR', trip: 'Verwaltungsreise', admin: 'Nutzerverwaltung', settings: 'Einstellungen', tenants: 'Mandanten & Mitglieder' };
   const canCreateProperties = canAccessTenantData && currentTenant?.role === 'owner';
-  const managementView = ['settings', 'admin', 'tenants'].includes(view);
+  const managementView = ['settings', 'admin', 'tenants', 'trip'].includes(view);
   const editableProperties = properties.filter((property) => property.can_edit);
   const canWriteSelectedProperty = selectedProperty === 'all'
     ? editableProperties.length > 0
     : editableProperties.some((property) => String(property.id) === selectedProperty);
   const triggerBookingAction = (type: 'booking' | 'trip') => {
     setBookingAction({ type, id: ++bookingActionSequence.current });
+  };
+  const openTrip = (trip: { id: number; trip_date: string; property_id: number }) => {
+    setFocusedTrip({ id: trip.id, year: Number(trip.trip_date.slice(0, 4)), propertyId: trip.property_id });
+    setTripReturnView(view === 'tax' ? 'tax' : 'bookings');
+    setView('trip');
+  };
+  const closeTrip = () => {
+    setFocusedTrip(null);
+    setView(tripReturnView);
   };
   const acknowledgeBookingAction = useCallback(() => setBookingAction(null), []);
 
@@ -342,7 +354,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
         <div className="page-content" key={selectedTenant ?? 'none'}>
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           <section className="page-heading">
-            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
+            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
             {!managementView && selectedTenant !== null && <div className="heading-actions">
               <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
               {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
@@ -384,7 +396,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
           {view === 'settings' && <AccountSettings onError={reportError} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
-          {(['loans', 'bookings', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} />}
+          {view === 'trip' && focusedTrip && <TravelPanel focusedOnly focusedTripId={focusedTrip.id} properties={properties} selectedProperty={String(focusedTrip.propertyId)} year={focusedTrip.year} onBack={closeTrip} onError={reportError} onRefresh={() => { void loadData(); }} />}
+          {(['loans', 'bookings', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
           <footer><DeploymentTimestamp /></footer>

@@ -20,9 +20,15 @@ export interface TaxData {
     properties: Array<{ property_id: number; property_name: string; monthly: OccupancyMonth[]; annual: OccupancyTotals }>;
   };
   trips: {
-    entries: Array<{ id: number; property_id: number; property_name: string; date: string; purpose: string; outbound_km: number; return_km: number; km: number; distance_source: string; distance_note: string }>;
+    entries: Array<{ id: number; property_id: number; property_name: string; date: string; return_date: string | null; purpose: string; outbound_km: number; return_km: number; km: number; reported_outbound_km: number; reported_return_km: number; reported_km: number; distance_source: string; distance_note: string; evidence: TaxTripEvidence[] }>;
+    evidence: TaxTripEvidence[];
     monthly: Array<{ month: string; count: number; km: number }>; annual: { count: number; km: number };
   };
+}
+export interface TaxTripEvidence {
+  id: number; trip_id: number; document_id: number | null; document_name: string | null;
+  evidence_type: 'receipt' | 'proof'; evidence_date: string; description: string;
+  amount: number | null; trip_date: string; return_date: string | null; purpose: string; property_name: string;
 }
 export interface OccupancyTotals {
   rented_days: number; vacant_days: number; own_use_days: number; unavailable_days: number; conflict_days: number; calendar_days: number;
@@ -42,7 +48,7 @@ export const taxReportNotes = [
   'Belegung zählt Kalendertage/Nächte: Anreise inklusive, Abreise exklusiv, überlappende Buchungen pro Wohnung nur einmal. Leap Years und Jahresgrenzen werden berücksichtigt. Summen über mehrere Wohnungen sind Wohnungstage.',
   'Eigennutzung muss im Kalender ausdrücklich erfasst werden. Alte/sonstige Sperrungen werden als ungeklärt ausgewiesen, nicht als Eigennutzung geraten. Leerstand sind freie Tage. Kalender umfasst das ganze Jahr; Erwerbs-/Verkaufs- und Vermietungsbereitschaft fachlich prüfen.',
   'Konflikttage weisen Überschneidungen von Vermietung, Eigennutzung oder Sperrung aus. Für die Tagespartition hat Vermietung Vorrang. Bei Konflikten oder unvollständigen Kalenderdaten keine steuerliche Aufteilung ableiten.',
-  'Fahrten enthalten Datum, Zweck und Kilometer, keine automatische Kilometerpauschale oder Kostenbuchung. Google Maps berechnet Hin- und Rückweg getrennt; tatsächlich abweichende Kilometer mit Quelle erfassen.',
+  'Fahrten enthalten Hin- und Rückfahrtdatum, Zweck, Kilometer und zugeordnete Belege/Nachweise. Die Belegbeträge werden nicht automatisch als bezahlte Ausgaben oder Kilometerpauschale gebucht.',
   'Ausgaben und Ergebnis sind vor individueller steuerlicher Prüfung und Eigennutzungsaufteilung. Reparaturen/Renovierungen können ebenfalls aktivierungspflichtig sein. Keine automatische Kürzung anhand der Belegung.',
 ];
 
@@ -77,7 +83,8 @@ export function taxReportSheets(data: TaxData): WorkbookSheet[] {
     { name: 'Kreditplan Einzelposten', rows: [['Datum laut Plan', 'Ferienwohnung', 'Bank', 'Rate inkl. Sondertilgung (EUR)', 'Zinsen (EUR)', 'Tilgung gesamt (EUR)', 'Davon Sondertilgung (EUR)', 'Restschuld laut Plan (EUR)'], ...data.loan_entries.map((row) => [row.date, row.property_name, row.bank, row.payment, row.interest, row.principal, row.extra_payment, row.balance])] },
     { name: 'Einnahmen-Ausgabengruppen', rows: [['Gruppe (EUR)', ...monthNames, `Jahr ${data.year}`], ...data.groups.map((row) => [`${row.kind === 'income' ? 'Einnahmen' : 'Ausgaben'}: ${row.group}`, ...row.months, row.total])] },
     { name: 'Fahrten Monatswerte', rows: [['Fahrten', ...monthNames, `Jahr ${data.year}`], ['Anzahl Fahrten', ...data.trips.monthly.map((row) => row.count), data.trips.annual.count], ['Kilometer gesamt (km)', ...data.trips.monthly.map((row) => row.km), data.trips.annual.km]] },
-    { name: 'Fahrten Einzelposten', rows: [['Datum', 'Ferienwohnung', 'Zweck', 'Hin (km)', 'Zurück (km)', 'Gesamt (km)', 'Streckenquelle', 'Nachweis / Anmerkung'], ...data.trips.entries.map((row) => [row.date, row.property_name, row.purpose, row.outbound_km, row.return_km, row.km, row.distance_source === 'route' ? 'Google Maps Routes' : 'Manuell', row.distance_note])] },
+    { name: 'Fahrten Einzelposten', rows: [['Hinfahrt', 'Rückfahrt', 'Ferienwohnung', 'Zweck', 'Hin (km im Steuerjahr)', 'Zurück (km im Steuerjahr)', 'Gesamt (km im Steuerjahr)', 'Streckenquelle', 'Nachweis / Anmerkung', 'Belege / Nachweise'], ...data.trips.entries.map((row) => [row.date, row.return_date ?? '', row.property_name, row.purpose, row.reported_outbound_km, row.reported_return_km, row.reported_km, row.distance_source === 'route' ? 'Google Maps Routes' : 'Manuell', row.distance_note, row.evidence.map((item) => `${item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'}: ${item.description}${item.document_name ? ` (${item.document_name})` : ''}`).join('; ')])] },
+    { name: 'Fahrtbelege', rows: [['Datum', 'Ferienwohnung', 'Hinfahrt', 'Rückfahrt', 'Reisegrund', 'Art', 'Beschreibung', 'Betrag (EUR)', 'Datei'], ...data.trips.evidence.map((item) => [item.evidence_date, item.property_name, item.trip_date, item.return_date ?? '', item.purpose, item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis', item.description, item.amount, item.document_name ?? ''])] },
     { name: 'Belegung', rows: [['Wohnung / Belegung (Tage)', ...monthNames, `Jahr ${data.year}`], ...occupancyRows.map(([label, key]) => [`Alle Wohnungen: ${label}`, ...data.occupancy.monthly.map((row) => row[key]), data.occupancy.annual[key]]), ...data.occupancy.properties.flatMap((property) => occupancyRows.map(([label, key]) => [`${property.property_name}: ${label}`, ...property.monthly.map((row) => row[key]), property.annual[key]]))] },
     { name: 'Jahressummen', rows: [
       ['Dimension', 'Posten', 'Wohnung', `Jahr ${data.year}`, 'Einheit'],
@@ -93,13 +100,14 @@ export function taxReportSheets(data: TaxData): WorkbookSheet[] {
   ];
   return sheets.map((sheet, index) => ({
     ...sheet,
-    numericFormat: index === 8 ? undefined : 'money',
-    columnWidths: [0, 3, 5, 6, 8].includes(index) ? [55, ...Array(13).fill(14)]
+    numericFormat: index === 9 ? undefined : 'money',
+    columnWidths: [0, 3, 5, 6, 9].includes(index) ? [55, ...Array(13).fill(14)]
       : index === 1 ? [14, 36, 14, 24, 18, 24, 72]
       : index === 2 ? [36, ...Array(15).fill(18)]
       : index === 4 ? [14, 36, 24, ...Array(5).fill(28)]
-      : index === 7 ? [14, 36, 55, 18, 18, 18, 24, 55]
-      : index === 9 ? [28, 64, 36, 20, 18] : [24, 125],
+      : index === 7 ? [14, 14, 36, 55, 18, 18, 18, 24, 55, 80]
+      : index === 8 ? [14, 36, 14, 14, 55, 18, 80, 18, 55]
+      : index === 10 ? [28, 64, 36, 20, 18] : [24, 125],
   }));
 }
 
@@ -130,7 +138,8 @@ export function taxReportCsv(data: TaxData): string {
     append('AfA', property.property_name, String(data.year), 'Kumuliert', property.cumulative_afa, 'EUR');
     append('AfA', property.property_name, String(data.year), 'Verbleibend', property.remaining_depreciable, 'EUR');
   }
-  for (const trip of data.trips.entries) append('Fahrten Einzelposten', trip.property_name, trip.date, trip.purpose, trip.km, 'km', `${trip.distance_source === 'route' ? 'Google Maps Routes' : 'Manuell'}: ${trip.distance_note}`, trip.outbound_km, trip.return_km);
+  for (const trip of data.trips.entries) append('Fahrten Einzelposten', trip.property_name, trip.date, trip.purpose, trip.reported_km, 'km', `${trip.distance_source === 'route' ? 'Google Maps Routes' : 'Manuell'}: ${trip.distance_note}; Rückfahrt: ${trip.return_date ?? 'keine'}`, trip.reported_outbound_km, trip.reported_return_km);
+  for (const item of data.trips.evidence) append('Fahrtbelege', item.property_name, item.evidence_date, `${item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'}: ${item.description}`, item.amount, item.amount === null ? '' : 'EUR', `${item.document_name ? `Datei: ${item.document_name}; ` : ''}Fahrt: ${item.purpose} (${item.trip_date} – ${item.return_date ?? 'keine Rückfahrt'})`);
   for (const loan of data.loan_entries) {
     for (const [label, key] of [['Rate', 'payment'], ['Zinsen', 'interest'], ['Tilgung gesamt', 'principal'], ['Davon Sondertilgung', 'extra_payment'], ['Restschuld', 'balance']] as const) {
       append('Kreditplan Einzelposten (nicht gebucht)', loan.property_name, loan.date, label, loan[key], 'EUR', loan.bank);

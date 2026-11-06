@@ -55,15 +55,40 @@ if ($path === '/trips' && $method === 'GET') {
     }
     if ($propertyId !== null) require_property_access($db, $user, $propertyId);
     $filter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
-    $query = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note FROM property_trips t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ($filter) AND t.trip_date >= ? AND t.trip_date < ? ORDER BY t.trip_date, t.id");
-    $query->execute([sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)]);
-    respond(['trips' => $query->fetchAll()]);
+    $startDate = sprintf('%04d-01-01', $year);
+    $endDate = sprintf('%04d-01-01', $year + 1);
+    $query = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note
+        FROM property_trips t JOIN properties p ON p.id = t.property_id LEFT JOIN property_trip_returns r ON r.trip_id = t.id
+        WHERE t.property_id IN ($filter) AND ((t.trip_date >= ? AND t.trip_date < ?) OR (r.return_date >= ? AND r.return_date < ?))
+        ORDER BY t.trip_date, t.id");
+    $query->execute([$startDate, $endDate, $startDate, $endDate]);
+    $trips = $query->fetchAll();
+    if ($trips) {
+        $evidenceQuery = $db->prepare("SELECT e.id, e.trip_id, e.document_id, d.original_name AS document_name, e.evidence_type, e.evidence_date, e.description, e.amount
+            FROM property_trip_evidence e JOIN property_trips t ON t.id = e.trip_id LEFT JOIN property_trip_returns r ON r.trip_id = t.id
+            LEFT JOIN documents d ON d.id = e.document_id WHERE t.property_id IN ($filter)
+            AND ((t.trip_date >= ? AND t.trip_date < ?) OR (r.return_date >= ? AND r.return_date < ?))
+            ORDER BY e.evidence_date, e.id");
+        $evidenceQuery->execute([$startDate, $endDate, $startDate, $endDate]);
+        $evidenceByTrip = [];
+        foreach ($evidenceQuery->fetchAll() as $item) {
+            $item['id'] = (int)$item['id'];
+            $item['trip_id'] = (int)$item['trip_id'];
+            $item['document_id'] = $item['document_id'] === null ? null : (int)$item['document_id'];
+            $item['amount'] = $item['amount'] === null ? null : (float)$item['amount'];
+            $evidenceByTrip[$item['trip_id']][] = $item;
+        }
+        foreach ($trips as &$trip) $trip['evidence'] = $evidenceByTrip[(int)$trip['id']] ?? [];
+        unset($trip);
+    }
+    respond(['trips' => $trips]);
 }
 
 if ($path === '/trips' && $method === 'POST') {
     $input = request_data();
     $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
     $date = $input['trip_date'] ?? '';
+    $returnDate = $input['return_date'] ?? '';
     $purpose = trim((string)($input['purpose'] ?? ''));
     $source = $input['distance_source'] ?? '';
     $tripType = $input['trip_type'] ?? null;
@@ -97,9 +122,130 @@ if ($path === '/trips' && $method === 'POST') {
             respond(['error' => 'Manuelle Kilometer benötigen positive Strecken und eine Begründung/Quelle.'], 422);
         }
     }
-    $save = $db->prepare('INSERT INTO property_trips (user_id, property_id, trip_date, purpose, origin_address, destination_address, outbound_km, return_km, distance_source, distance_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-    $save->execute([$userId, $propertyId, $date, $purpose, $addresses['origin_address'], $addresses['address'], round((float)$outbound, 2), round((float)$return, 2), $source, $note]);
+    if ($tripType !== 'outbound' && $returnDate === '') $returnDate = $date;
+    if (($tripType !== 'outbound' && (!valid_date($returnDate) || $returnDate < $date))
+        || ($tripType === 'outbound' && $returnDate !== '' && (!valid_date($returnDate) || $returnDate < $date))) {
+        respond(['error' => 'Bitte ein gültiges Rückfahrtdatum am oder nach dem Datum der Hinfahrt angeben.'], 422);
+    }
+    $db->beginTransaction();
+    try {
+        $save = $db->prepare('INSERT INTO property_trips (user_id, property_id, trip_date, purpose, origin_address, destination_address, outbound_km, return_km, distance_source, distance_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $save->execute([$userId, $propertyId, $date, $purpose, $addresses['origin_address'], $addresses['address'], round((float)$outbound, 2), round((float)$return, 2), $source, $note]);
+        $tripId = (int)$db->lastInsertId();
+        if ($returnDate !== '') {
+            $saveReturnDate = $db->prepare('INSERT INTO property_trip_returns (trip_id, return_date) VALUES (?, ?)');
+            $saveReturnDate->execute([$tripId, $returnDate]);
+        }
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+    respond(['id' => $tripId], 201);
+}
+
+if (preg_match('#^/trips/(\d+)/evidence(?:/(\d+))?$#', $path, $matches) === 1 && in_array($method, ['GET', 'POST', 'PUT', 'DELETE'], true)) {
+    $tripQuery = $db->prepare('SELECT property_id FROM property_trips WHERE id = ?');
+    $tripQuery->execute([$matches[1]]);
+    $propertyId = $tripQuery->fetchColumn();
+    if ($propertyId === false) respond(['error' => 'Fahrt nicht gefunden.'], 404);
+    require_property_access($db, $user, (int)$propertyId, $method === 'GET' ? 'view' : 'edit');
+    $evidenceId = isset($matches[2]) ? (int)$matches[2] : null;
+    if ($method === 'GET') {
+        $query = $db->prepare('SELECT e.id, e.trip_id, e.document_id, d.original_name AS document_name, e.evidence_type, e.evidence_date, e.description, e.amount FROM property_trip_evidence e LEFT JOIN documents d ON d.id = e.document_id WHERE e.trip_id = ? ORDER BY e.evidence_date, e.id');
+        $query->execute([$matches[1]]);
+        respond(['evidence' => $query->fetchAll()]);
+    }
+    if ($method === 'DELETE') {
+        if ($evidenceId === null) respond(['error' => 'Nachweis nicht gefunden.'], 404);
+        $delete = $db->prepare('DELETE FROM property_trip_evidence WHERE id = ? AND trip_id = ?');
+        $delete->execute([$evidenceId, $matches[1]]);
+        if (!$delete->rowCount()) respond(['error' => 'Nachweis nicht gefunden.'], 404);
+        respond(['ok' => true]);
+    }
+    $input = request_data();
+    $type = $input['evidence_type'] ?? '';
+    $date = $input['evidence_date'] ?? '';
+    $description = trim((string)($input['description'] ?? ''));
+    $amountInput = $input['amount'] ?? null;
+    $amount = $amountInput === null || $amountInput === '' ? null : filter_var($amountInput, FILTER_VALIDATE_FLOAT);
+    $documentId = isset($input['document_id']) && $input['document_id'] !== '' ? filter_var($input['document_id'], FILTER_VALIDATE_INT) : null;
+    if (!in_array($type, ['receipt', 'proof'], true) || !valid_date($date) || $description === '' || mb_strlen($description) > 500
+        || ($type === 'receipt' && ($amount === null || $amount === false || !is_finite((float)$amount) || $amount <= 0 || $amount > 10000000))
+        || ($amount !== null && ($amount === false || !is_finite((float)$amount) || $amount <= 0 || $amount > 10000000))
+        || ($documentId !== null && (!$documentId || $documentId < 1))) {
+        respond(['error' => 'Bitte Belegart, Datum, Beschreibung und gegebenenfalls einen gültigen Betrag angeben.'], 422);
+    }
+    if ($documentId !== null) {
+        $documentQuery = $db->prepare('SELECT 1 FROM documents WHERE id = ? AND property_id = ?');
+        $documentQuery->execute([$documentId, $propertyId]);
+        if (!$documentQuery->fetchColumn()) respond(['error' => 'Das Dokument gehört nicht zu dieser Ferienwohnung.'], 422);
+    }
+    if ($evidenceId !== null) {
+        $save = $db->prepare('UPDATE property_trip_evidence SET document_id = ?, evidence_type = ?, evidence_date = ?, description = ?, amount = ? WHERE id = ? AND trip_id = ?');
+        $save->execute([$documentId, $type, $date, $description, $amount, $evidenceId, $matches[1]]);
+        if (!$save->rowCount()) {
+            $exists = $db->prepare('SELECT 1 FROM property_trip_evidence WHERE id = ? AND trip_id = ?');
+            $exists->execute([$evidenceId, $matches[1]]);
+            if (!$exists->fetchColumn()) respond(['error' => 'Nachweis nicht gefunden.'], 404);
+        }
+        respond(['ok' => true]);
+    }
+    $save = $db->prepare('INSERT INTO property_trip_evidence (trip_id, document_id, evidence_type, evidence_date, description, amount) VALUES (?, ?, ?, ?, ?, ?)');
+    $save->execute([$matches[1], $documentId, $type, $date, $description, $amount]);
     respond(['id' => (int)$db->lastInsertId()], 201);
+}
+
+if (preg_match('#^/trips/(\d+)$#', $path, $matches) === 1 && $method === 'PUT') {
+    $tripQuery = $db->prepare('SELECT property_id FROM property_trips WHERE id = ?');
+    $tripQuery->execute([$matches[1]]);
+    $propertyId = $tripQuery->fetchColumn();
+    if ($propertyId === false) respond(['error' => 'Fahrt nicht gefunden.'], 404);
+    require_property_access($db, $user, (int)$propertyId, 'edit');
+    $input = request_data();
+    $date = $input['trip_date'] ?? '';
+    $returnDate = $input['return_date'] ?? '';
+    $purpose = trim((string)($input['purpose'] ?? ''));
+    $tripType = $input['trip_type'] ?? '';
+    $source = $input['distance_source'] ?? '';
+    $note = trim((string)($input['distance_note'] ?? ''));
+    $outbound = $tripType === 'return' ? 0 : filter_var($input['outbound_km'] ?? null, FILTER_VALIDATE_FLOAT);
+    $return = $tripType === 'outbound' ? 0 : filter_var($input['return_km'] ?? null, FILTER_VALIDATE_FLOAT);
+    if (!valid_date($date) || $purpose === '' || mb_strlen($purpose) > 500
+        || !in_array($tripType, ['round_trip', 'outbound', 'return'], true)
+        || !in_array($source, ['route', 'manual'], true) || mb_strlen($note) > 500
+        || ($source === 'manual' && $note === '')
+        || $outbound === false || $return === false || !is_finite((float)$outbound) || !is_finite((float)$return)
+        || ($tripType !== 'return' && (float)$outbound <= 0) || ($tripType !== 'outbound' && (float)$return <= 0)
+        || $outbound < 0 || $outbound > 10000 || $return < 0 || $return > 10000
+        || ($tripType === 'outbound' ? ($returnDate !== '' && (!valid_date($returnDate) || $returnDate < $date))
+            : (!valid_date($returnDate) || $returnDate < $date))) {
+        respond(['error' => 'Bitte Fahrtart, Daten, Zweck und Kilometer prüfen.'], 422);
+    }
+    $db->beginTransaction();
+    try {
+        $save = $db->prepare('UPDATE property_trips SET trip_date = ?, purpose = ?, outbound_km = ?, return_km = ?, distance_source = ?, distance_note = ? WHERE id = ?');
+        $save->execute([$date, $purpose, round((float)$outbound, 2), round((float)$return, 2), $source, $note, $matches[1]]);
+        if ($returnDate === '') {
+            $deleteReturn = $db->prepare('DELETE FROM property_trip_returns WHERE trip_id = ?');
+            $deleteReturn->execute([$matches[1]]);
+        } else {
+            $existingReturn = $db->prepare('SELECT 1 FROM property_trip_returns WHERE trip_id = ?');
+            $existingReturn->execute([$matches[1]]);
+            if ($existingReturn->fetchColumn()) {
+                $saveReturn = $db->prepare('UPDATE property_trip_returns SET return_date = ? WHERE trip_id = ?');
+                $saveReturn->execute([$returnDate, $matches[1]]);
+            } else {
+                $saveReturn = $db->prepare('INSERT INTO property_trip_returns (trip_id, return_date) VALUES (?, ?)');
+                $saveReturn->execute([$matches[1], $returnDate]);
+            }
+        }
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+    respond(['ok' => true]);
 }
 
 if (preg_match('#^/trips/(\d+)$#', $path, $matches) && $method === 'DELETE') {

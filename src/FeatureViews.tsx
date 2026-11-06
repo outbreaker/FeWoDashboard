@@ -42,15 +42,16 @@ const today = () => new Date().toISOString().slice(0, 10);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Die Anfrage ist fehlgeschlagen.';
 const propertyParam = (propertyId: string) => propertyId === 'all' ? '' : `?property_id=${encodeURIComponent(propertyId)}`;
 
-function FeatureViews({ view, properties, selectedProperty, selectedMonth, selectedYear, bookingAction, onBookingActionHandled, onPeriodChange, dataRevision, onError, onRefresh }: {
+function FeatureViews({ view, properties, selectedProperty, selectedMonth, selectedYear, bookingAction, onBookingActionHandled, onPeriodChange, dataRevision, onError, onRefresh, onOpenTrip }: {
   view: View; properties: Property[]; selectedProperty: string; selectedMonth: string; selectedYear: string;
   bookingAction: { type: 'booking' | 'trip'; id: number } | null; onBookingActionHandled: () => void;
   onPeriodChange: (month: string, year: string) => void; dataRevision: number; onError: (message: string) => void; onRefresh: () => void;
+  onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void;
 }) {
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
-  if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} bookingAction={bookingAction} onBookingActionHandled={onBookingActionHandled} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} />;
+  if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} bookingAction={bookingAction} onBookingActionHandled={onBookingActionHandled} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
   if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
-  return <TaxView properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={onError} onRefresh={onRefresh} />;
+  return <TaxView properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
 }
 
 function LoansView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
@@ -125,10 +126,11 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
   </section>;
 }
 
-function BookingsView({ properties, selectedProperty, month, year, bookingAction, onBookingActionHandled, onPeriodChange, onError, onRefresh }: {
+function BookingsView({ properties, selectedProperty, month, year, bookingAction, onBookingActionHandled, onPeriodChange, onError, onRefresh, onOpenTrip }: {
   properties: Property[]; selectedProperty: string; month: string; year: string;
   bookingAction: { type: 'booking' | 'trip'; id: number } | null; onBookingActionHandled: () => void;
   onPeriodChange: (month: string, year: string) => void; onError: (message: string) => void; onRefresh: () => void;
+  onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void;
 }) {
   const editableProperties = properties.filter((property) => property.can_edit);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -232,7 +234,7 @@ function BookingsView({ properties, selectedProperty, month, year, bookingAction
     <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookings.length} Buchungen</h2></div></div><BookingTable bookings={bookings} canDelete={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onDelete={deleteBooking} /></article>
     {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={saveBooking}><label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Buchungsnummer / Referenz<input name="booking_number" required maxLength={160} /></label><div className="form-row"><label>Anreise<input name="arrival" type="date" required /></label><label>Abreise<input name="departure" type="date" required /></label></div><div className="form-row"><label>Gastname<input name="guest_name" maxLength={160} /></label><label>Plattform<input name="platform" defaultValue="Direktbuchung" maxLength={80} /></label></div><div className="form-row"><label>Gesamtbetrag (€)<input name="amount" type="number" min="0.01" step="0.01" required /></label><label>Gebühren (€)<input name="fees" type="number" min="0" step="0.01" defaultValue="0" /></label></div><label>Auszahlung (€), optional<input name="payout" type="number" min="0" step="0.01" /></label><p className="feature-note">Die Buchung wird in der Reservierungsliste erfasst. Eine bezahlte Einnahme muss separat unter „Einnahmen &amp; Ausgaben“ gebucht werden.</p><button className="button button-dark full-width" disabled={loading}>{loading ? 'Speichern …' : 'Buchung speichern'}</button></form></Modal>}
     </section>
-    <TravelPanel openTripRequest={tripFormRequest} properties={properties} selectedProperty={selectedProperty} year={Number(year)} onError={onError} onRefresh={onRefresh} />
+    <TravelPanel openTripRequest={tripFormRequest} properties={properties} selectedProperty={selectedProperty} year={Number(year)} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />
   </>;
 }
 
@@ -431,7 +433,7 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
   </section>;
 }
 
-function TaxView({ properties, selectedProperty, dataRevision, onError, onRefresh }: { properties: Property[]; selectedProperty: string; dataRevision: number; onError: (message: string) => void; onRefresh: () => void }) {
+function TaxView({ properties, selectedProperty, dataRevision, onError, onRefresh, onOpenTrip }: { properties: Property[]; selectedProperty: string; dataRevision: number; onError: (message: string) => void; onRefresh: () => void; onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void }) {
   const writableProperties = properties.filter((property) => property.can_edit && (selectedProperty === 'all' || String(property.id) === selectedProperty));
   const [yearInput, setYearInput] = useState(String(new Date().getFullYear()));
   const year = Number(yearInput);
@@ -495,7 +497,7 @@ function TaxView({ properties, selectedProperty, dataRevision, onError, onRefres
     <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">ERFASSTE ZAHLUNGEN</span><h2>{data.entries.length} Einzelposten {data.year}</h2></div></div><TaxReportTable rows={[sheets[1].rows[0], ...sheets[1].rows.slice(detailPage * 50 + 1, detailPage * 50 + 51)]} /><div className="feature-actions"><button className="button button-light" disabled={detailPage === 0} onClick={() => setDetailPage((page) => page - 1)}>Zurück</button><span>Seite {detailPage + 1} / {Math.max(1, Math.ceil(data.entries.length / 50))}</span><button className="button button-light" disabled={(detailPage + 1) * 50 >= data.entries.length} onClick={() => setDetailPage((page) => page + 1)}>Weiter</button></div><p className="feature-note">Excel und PDF enthalten alle Einzelposten des Jahres, unabhängig von dieser Seitenauswahl. {taxReportNotes[2]}</p></article>
     <article className={`panel feature-card${summaryView === 'monthly' ? ' tax-report' : ''}`}><div className="panel-heading"><div><span className="eyebrow">KREDITE · NUR PLANWERTE</span><h2>Kreditübersicht {data.year}</h2></div></div><TaxReportTable rows={summaryRows(sheets[3].rows)} /><p className="feature-note">{taxReportNotes[4]} Excel, PDF und CSV enthalten immer beide Ansichten und zusätzlich die Einzelposten.</p></article>
     </>}
-    {validYear && <TravelPanel properties={properties} selectedProperty={selectedProperty} year={year} onError={onError} onRefresh={() => { setRefresh((value) => value + 1); onRefresh(); }} />}
+    {validYear && <TravelPanel properties={properties} selectedProperty={selectedProperty} year={year} onError={onError} onRefresh={() => { setRefresh((value) => value + 1); onRefresh(); }} onOpenTrip={onOpenTrip} />}
     <article className="panel feature-card"><h2>AfA-Übersicht</h2><div className="table-scroll"><table><thead><tr><th>Ferienwohnung</th><th>AfA Jahr (EUR)</th><th>Kumuliert (EUR)</th><th>Verbleibend (EUR)</th></tr></thead><tbody>{data?.afa.map((item) => <tr key={item.property_id}><td>{item.property_name}</td><td>{taxMoney(item.year_afa)}</td><td>{taxMoney(item.cumulative_afa)}</td><td>{taxMoney(item.remaining_depreciable)}</td></tr>)}{data?.afa.length === 0 && <tr><td colSpan={4}>Kaufdaten und Gebäudeanteil in den Objektdaten ergänzen.</td></tr>}</tbody></table></div><p className="feature-note">{taxReportNotes[3]} {taxReportNotes[5]} {taxReportNotes[11]}</p></article>
     <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">GRUNDSTEUER</span><h2>Fälligkeiten &amp; Zahlungen</h2></div>{writableProperties.length > 0 && <div className="feature-actions"><button className="button button-light" onClick={() => setShowPayment(true)}>＋ Zahlung</button><button className="button button-dark" onClick={() => setShowSettings(true)}>Fälligkeit einrichten</button></div>}</div>{visibleSettings.map((setting) => <div className="document-row" key={setting.id}><div className="document-copy"><strong>{setting.property_name} · {euro(setting.annual_amount)} / Jahr</strong><small>Alle {setting.interval_months} Monate · nächste Fälligkeit {new Intl.DateTimeFormat('de-DE').format(new Date(`${setting.next_due}T12:00:00`))}</small></div></div>)}{visiblePayments.slice(0, 6).map((payment) => <div className="document-row" key={payment.id}><div className="document-copy"><strong>{payment.description} · {euro(payment.amount)}</strong><small>{payment.payment_date}</small></div></div>)}</article>
     {showSettings && <Modal title="Grundsteuer einrichten" onClose={() => setShowSettings(false)}><form className="modal-form" onSubmit={saveTaxSetting}><label>Ferienwohnung<select name="property_id" required value={writableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{writableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Grundsteuer pro Jahr<input name="annual_amount" type="number" step="0.01" min="0.01" required /></label><div className="form-row"><label>Zahlungsintervall<select name="interval_months"><option value="1">Monatlich</option><option value="3">Vierteljährlich</option><option value="6">Halbjährlich</option><option value="12">Jährlich</option></select></label><label>Nächste Fälligkeit<input name="next_due" type="date" required /></label></div><button className="button button-dark full-width">Speichern</button></form></Modal>}
