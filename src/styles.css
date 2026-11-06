@@ -176,6 +176,8 @@ td { padding: 11px 8px; border-bottom: 1px solid #f1f3f0; color: #69766e; font-s
 .travel-table td { vertical-align: top; }
 .travel-table td:first-child { display: table-cell; }
 .travel-table td ul { margin: 0 0 6px; padding-left: 16px; }
+.travel-file-link { display: inline-flex; width: 15px; height: 15px; vertical-align: middle; color: var(--accent); }
+.travel-file-link svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 tr:last-child td { border-bottom: 0; }
 td:first-child { display: flex; align-items: center; gap: 8px; }
 td:last-child { color: #59685f; font-weight: 700; text-align: right; }
