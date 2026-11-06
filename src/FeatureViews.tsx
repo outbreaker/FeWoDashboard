@@ -42,12 +42,13 @@ const today = () => new Date().toISOString().slice(0, 10);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Die Anfrage ist fehlgeschlagen.';
 const propertyParam = (propertyId: string) => propertyId === 'all' ? '' : `?property_id=${encodeURIComponent(propertyId)}`;
 
-function FeatureViews({ view, properties, selectedProperty, dataRevision, onError, onRefresh }: {
-  view: View; properties: Property[]; selectedProperty: string; dataRevision: number; onError: (message: string) => void; onRefresh: () => void;
+function FeatureViews({ view, properties, selectedProperty, selectedMonth, selectedYear, onPeriodChange, dataRevision, onError, onRefresh }: {
+  view: View; properties: Property[]; selectedProperty: string; selectedMonth: string; selectedYear: string;
+  onPeriodChange: (month: string, year: string) => void; dataRevision: number; onError: (message: string) => void; onRefresh: () => void;
 }) {
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
-  if (view === 'calendar') return <CalendarView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
+  if (view === 'calendar') return <CalendarView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} onPeriodChange={onPeriodChange} onError={onError} />;
   if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
   return <TaxView properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={onError} onRefresh={onRefresh} />;
 }
@@ -220,65 +221,88 @@ function BookingsView({ properties, selectedProperty, onError }: { properties: P
   </section>;
 }
 
-function CalendarView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
-  const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
-  useEffect(() => { setPropertyId(selectedProperty === 'all' ? '' : selectedProperty); }, [selectedProperty]);
-  const [month, setMonth] = useState(new Date().getMonth() + 1);
-  const [year, setYear] = useState(new Date().getFullYear());
-  const [data, setData] = useState<{ bookings: Booking[]; blocks: Array<{ id: number; start_date: string; end_date: string; description: string; usage_type: 'own_use' | 'unavailable' }>; occupied_nights: number; days_in_month: number; occupancy_rate: number } | null>(null);
+type CalendarBlock = { id: number; start_date: string; end_date: string; description: string; usage_type: 'own_use' | 'unavailable' };
+type PropertyCalendarData = { property: Property; bookings: Booking[]; blocks: CalendarBlock[]; occupied_nights: number; days_in_month: number; occupancy_rate: number };
+
+function CalendarView({ properties, selectedProperty, month: selectedMonth, year: selectedYear, onPeriodChange, onError }: {
+  properties: Property[]; selectedProperty: string; month: string; year: string;
+  onPeriodChange: (month: string, year: string) => void; onError: (message: string) => void;
+}) {
+  const month = Number(selectedMonth);
+  const year = Number(selectedYear);
+  const [calendarData, setCalendarData] = useState<PropertyCalendarData[] | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    let active = true; setData(null);
-    if (!propertyId) return;
-    api<typeof data>(`/calendar?property_id=${propertyId}&year=${year}&month=${month}`)
-      .then((result) => { if (active) setData(result); }).catch((error: unknown) => { if (active) onError(errorText(error)); });
+    let active = true;
+    setCalendarData(null);
+    const selectedProperties = selectedProperty === 'all'
+      ? properties
+      : properties.filter((property) => String(property.id) === selectedProperty);
+    Promise.all(selectedProperties.map(async (property) => ({
+      property,
+      ...await api<Omit<PropertyCalendarData, 'property'>>(`/calendar?property_id=${property.id}&year=${year}&month=${month}`),
+    })))
+      .then((result) => { if (active) setCalendarData(result); })
+      .catch((error: unknown) => { if (active) onError(errorText(error)); });
     return () => { active = false; };
-  }, [month, onError, propertyId, refresh, year]);
+  }, [month, onError, properties, refresh, selectedProperty, year]);
   const firstDay = new Date(year, month - 1, 1);
-  const canEditSelected = properties.some((property) => String(property.id) === propertyId && property.can_edit);
+  const selectedData = calendarData?.[0];
+  const canEditSelected = selectedProperty !== 'all' && !!selectedData?.property.can_edit;
   const cells = useMemo(() => {
     const offset = (firstDay.getDay() + 6) % 7;
     return [...Array(offset).fill(null), ...Array.from({ length: new Date(year, month, 0).getDate() }, (_, index) => index + 1)];
   }, [month, year]);
-  const changeMonth = (delta: number) => { const date = new Date(year, month - 1 + delta, 1); setYear(date.getFullYear()); setMonth(date.getMonth() + 1); };
-  const bookingAt = (day: number) => data?.bookings.find((booking) => {
-    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    return booking.arrival <= date && booking.departure > date;
-  });
-  const blockAt = (day: number) => data?.blocks.find((block) => {
-    const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    return block.start_date <= date && block.end_date > date;
-  });
+  const changeMonth = (delta: number) => {
+    const date = new Date(year, month - 1 + delta, 1);
+    onPeriodChange(String(date.getMonth() + 1), String(date.getFullYear()));
+  };
+  const dateAt = (day: number) => `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const bookingAt = (data: PropertyCalendarData, day: number) => data.bookings.find((booking) => booking.arrival <= dateAt(day) && booking.departure > dateAt(day));
+  const blockAt = (data: PropertyCalendarData, day: number) => data.blocks.find((block) => block.start_date <= dateAt(day) && block.end_date > dateAt(day));
   const saveBlock = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     try {
-      await api('/calendar/blocks', 'POST', { property_id: Number(propertyId), start_date: form.get('start_date'), end_date: form.get('end_date'), description: form.get('description'), usage_type: form.get('usage_type') });
+      await api('/calendar/blocks', 'POST', { property_id: Number(selectedProperty), start_date: form.get('start_date'), end_date: form.get('end_date'), description: form.get('description'), usage_type: form.get('usage_type') });
       formElement.reset();
       setRefresh((value) => value + 1);
     } catch (error) { onError(errorText(error)); }
   };
-  const occupiedNights = data?.occupied_nights ?? 0;
+  const occupiedNights = selectedData?.occupied_nights ?? 0;
   const changeBlock = async (id: number, method: 'PUT' | 'DELETE', usageType?: string) => {
     try { await api(`/calendar/blocks/${id}`, method, method === 'PUT' ? { usage_type: usageType } : undefined); setRefresh((value) => value + 1); }
     catch (error) { onError(errorText(error)); }
   };
-  const avgNightlyRate = occupiedNights ? data!.bookings.reduce((sum, booking) => sum + Number(booking.payout || booking.amount), 0) / occupiedNights : 0;
+  const avgNightlyRate = occupiedNights ? selectedData!.bookings.reduce((sum, booking) => sum + Number(booking.payout || booking.amount), 0) / occupiedNights : 0;
   return <section className="feature-stack">
     <FeatureHeading eyebrow="BELEGUNG" title="Belegungskalender" description="Anreise und Abreise aus importierten Reservierungen auf einen Blick." />
-    <article className="panel feature-card"><div className="calendar-toolbar"><label>Ferienwohnung<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="calendar-month"><button className="icon-button" aria-label="Vorheriger Monat" onClick={() => changeMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(firstDay)}</strong><button className="icon-button" aria-label="Nächster Monat" onClick={() => changeMonth(1)}>›</button></div></div>
-      {propertyId ? <>
-        <div className="calendar-kpis"><span><small>Belegte Nächte</small><strong>{occupiedNights} / {data?.days_in_month ?? 0}</strong></span><span><small>Auslastung</small><strong>{(data?.occupancy_rate ?? 0).toLocaleString('de-DE')} %</strong></span><span><small>Ø Erlös pro belegter Nacht</small><strong>{euro(avgNightlyRate)}</strong></span></div>
+    <article className="panel feature-card"><div className="calendar-toolbar"><div className="calendar-month"><button className="icon-button" aria-label="Vorheriger Monat" onClick={() => changeMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(firstDay)}</strong><button className="icon-button" aria-label="Nächster Monat" onClick={() => changeMonth(1)}>›</button></div></div>
+      {calendarData === null ? <EmptyFeature text="Kalender wird geladen …" /> : calendarData.length === 0 ? <EmptyFeature text="Für diese Auswahl sind keine Ferienwohnungen vorhanden." /> : <>
+        {selectedProperty !== 'all' && selectedData && <div className="calendar-kpis"><span><small>Belegte Nächte</small><strong>{occupiedNights} / {selectedData.days_in_month}</strong></span><span><small>Auslastung</small><strong>{selectedData.occupancy_rate.toLocaleString('de-DE')} %</strong></span><span><small>Ø Erlös pro belegter Nacht</small><strong>{euro(avgNightlyRate)}</strong></span></div>}
         <div className="calendar-grid">{['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => {
-          const booking = day ? bookingAt(day) : undefined; const block = day ? blockAt(day) : undefined;
-          return <div key={`${day ?? 'blank'}-${index}`} className={`calendar-day${booking ? ' occupied' : block ? ' blocked' : ''}`} title={booking ? `${booking.guest_name || booking.booking_number} · ${booking.platform}` : block ? `${block.usage_type === 'own_use' ? 'Eigennutzung' : 'Sonstige Sperrung'} · ${block.description}` : 'Frei'}><span>{day}</span>{booking && day && booking.arrival === `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` && <small>{booking.guest_name || booking.platform}</small>}{block && day && block.start_date === `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` && <small>{block.usage_type === 'own_use' ? 'Eigennutzung' : block.description || 'Gesperrt'}</small>}</div>;
+          const events = day ? calendarData.flatMap((entry, propertyIndex) => {
+            const booking = bookingAt(entry, day); const block = blockAt(entry, day);
+            return booking || block ? [{ entry, propertyIndex, booking, block }] : [];
+          }) : [];
+          const booking = selectedProperty !== 'all' ? events[0]?.booking : undefined;
+          const block = selectedProperty !== 'all' ? events[0]?.block : undefined;
+          const title = events.map(({ entry, booking: eventBooking, block: eventBlock }) =>
+            `${entry.property.name}: ${eventBooking ? `${eventBooking.guest_name || eventBooking.booking_number} · ${eventBooking.platform}` : `${eventBlock?.usage_type === 'own_use' ? 'Eigennutzung' : 'Sonstige Sperrung'} · ${eventBlock?.description ?? ''}`}`,
+          ).join('\n') || 'Frei';
+          return <div key={`${day ?? 'blank'}-${index}`} className={`calendar-day${booking ? ' occupied' : block ? ' blocked' : ''}`} title={title}><span>{day}</span>
+            {selectedProperty === 'all' ? <div className="calendar-property-markers">{events.map(({ entry, propertyIndex, booking: eventBooking, block: eventBlock }) => <span key={entry.property.id} className={`calendar-property-marker property-color-${propertyIndex % 6}${eventBlock ? ' blocked' : ''}`} aria-label={`${entry.property.name}: ${eventBooking ? 'Gebucht' : eventBlock?.usage_type === 'own_use' ? 'Eigennutzung' : 'Gesperrt'}`}>{propertyIndex + 1}</span>)}</div>
+              : booking && day && booking.arrival === dateAt(day) ? <small>{booking.guest_name || booking.platform}</small>
+                : block && day && block.start_date === dateAt(day) ? <small>{block.usage_type === 'own_use' ? 'Eigennutzung' : block.description || 'Gesperrt'}</small> : null}
+          </div>;
         })}</div>
-        <div className="calendar-legend"><span><i className="legend-dot income-dot" /> Gebucht</span><span><i className="calendar-blocked-dot" /> Gesperrt / Eigennutzung</span><span><i className="calendar-free-dot" /> Frei</span></div>
+        {selectedProperty === 'all' ? <div className="calendar-legend">{calendarData.map(({ property }, index) => <span key={property.id}><i className={`calendar-property-key property-color-${index % 6}`}>{index + 1}</i>{property.name}</span>)}</div>
+          : <div className="calendar-legend"><span><i className="legend-dot income-dot" /> Gebucht</span><span><i className="calendar-blocked-dot" /> Gesperrt / Eigennutzung</span><span><i className="calendar-free-dot" /> Frei</span></div>}
         {canEditSelected && <form className="calendar-block-form" onSubmit={saveBlock}><label>Von<input name="start_date" type="date" required /></label><label>Bis (exklusiv)<input name="end_date" type="date" required /></label><label>Nutzungsart<select name="usage_type" required><option value="own_use">Eigennutzung</option><option value="unavailable">Sonstige Sperrung / ungeklärt</option></select></label><label>Grund<input name="description" maxLength={255} placeholder="z. B. privater Aufenthalt" /></label><button className="button button-light">Zeitraum speichern</button></form>}
         <p className="feature-note">Bestehende Sperrungen sind nicht automatisch Eigennutzung. Bitte für den Steuerreport zuordnen. Anreise zählt, Abreise nicht; sich überschneidende Vermietungen werden pro Kalendertag nur einmal gezählt.</p>
-        {data?.blocks.map((block) => <div className="document-row" key={block.id}><div className="document-copy"><strong>{block.start_date} bis {block.end_date} (exklusiv)</strong><small>{block.description} · {block.usage_type === 'own_use' ? 'Eigennutzung' : 'Sonstige Sperrung / ungeklärt'}</small></div>{canEditSelected && <><button className="text-button" onClick={() => void changeBlock(block.id, 'PUT', block.usage_type === 'own_use' ? 'unavailable' : 'own_use')}>{block.usage_type === 'own_use' ? 'Als sonstige Sperrung' : 'Als Eigennutzung'}</button><button className="text-button" onClick={() => void changeBlock(block.id, 'DELETE')}>Löschen</button></>}</div>)}
-      </> : <EmptyFeature text="Bitte wähle eine Ferienwohnung für den Kalender." />}
+        {calendarData.flatMap(({ property, blocks }) => blocks.map((block) => <div className="document-row" key={block.id}><div className="document-copy"><strong>{property.name} · {block.start_date} bis {block.end_date} (exklusiv)</strong><small>{block.description} · {block.usage_type === 'own_use' ? 'Eigennutzung' : 'Sonstige Sperrung / ungeklärt'}</small></div>{property.can_edit && <><button className="text-button" onClick={() => void changeBlock(block.id, 'PUT', block.usage_type === 'own_use' ? 'unavailable' : 'own_use')}>{block.usage_type === 'own_use' ? 'Als sonstige Sperrung' : 'Als Eigennutzung'}</button><button className="text-button" onClick={() => void changeBlock(block.id, 'DELETE')}>Löschen</button></>}</div>))}
+      </>}
     </article>
   </section>;
 }
