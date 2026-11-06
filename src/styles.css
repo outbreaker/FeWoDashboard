@@ -143,7 +143,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .recurring-expense-form .button { align-self: end; }
 .recurring-expense-list .document-row { padding: 11px 0; }
 .chart-axis-line { stroke: var(--line); stroke-width: 1; }
-.chart-axis-text { fill: #96a19a; font: 9px 'DM Sans', sans-serif; }
+.chart-axis-text { fill: #243f35; font: 14px Arial, sans-serif; font-weight: 400; text-rendering: geometricPrecision; }
 .chart-income-bar { fill: #83aa8d; }
 .chart-expense-bar { fill: #e6c6ad; }
 .forecast-bar { opacity: .48; stroke: #807aa8; stroke-dasharray: 2 2; stroke-width: 1.5; }
@@ -239,6 +239,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .finance-totals strong { font: 700 15px 'Manrope', sans-serif; }
 
 .feature-stack { display: grid; gap: 14px; }
+.bookings-layout { display: grid; gap: 18px; }
+.bookings-calendar-column, .bookings-column { min-width: 0; }
 .feature-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin: 0 0 2px; }
 .feature-heading h1 { margin: 7px 0 5px; font: 500 27px var(--serif); letter-spacing: -.5px; }
 .feature-heading p { margin: 0; color: #85918a; font-size: 11px; line-height: 1.6; }
@@ -270,12 +272,12 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
 .calendar-weekday, .calendar-day { min-width: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .calendar-weekday { padding: 9px 5px; color: #89958d; font-size: 9px; text-align: center; }
-.calendar-day { min-height: 66px; padding: 7px; color: #69766e; font-size: 10px; }
+.calendar-day { min-height: 33px; padding: 3px 4px; color: #69766e; font-size: 10px; }
 .calendar-day.occupied { background: #edf4ee; color: #315d49; }
 .calendar-day.blocked { background: #f5eee5; color: #8a6040; }
-.calendar-day small { display: block; overflow: hidden; margin-top: 6px; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
-.calendar-property-markers { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 5px; }
-.calendar-property-marker, .calendar-property-key { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: var(--calendar-property-color); color: #fff; font-size: 8px; font-style: normal; font-weight: 700; }
+.calendar-day small { display: block; overflow: hidden; margin-top: 2px; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-property-markers { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.calendar-property-marker, .calendar-property-key { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 12px; height: 12px; border-radius: 50%; background: var(--calendar-property-color); color: #fff; font-size: 8px; font-style: normal; font-weight: 700; }
 .calendar-property-marker.blocked { border: 1px solid var(--calendar-property-color); border-radius: 3px; background: transparent; color: var(--calendar-property-color); }
 .property-color-0 { --calendar-property-color: #42865f; }
 .property-color-1 { --calendar-property-color: #477da8; }
@@ -382,6 +384,16 @@ input::placeholder { color: #aeb7b0; }
 .dark .calendar-day.blocked { background: #49392c; color: #e4c2a4; }
 .dark .document-icon { background: #304337; color: #bedac4; }
 .dark .document-booked { background: #304337; color: #bedac4; }
+
+@media (min-width: 761px) {
+  .main-content { zoom: 1.15; }
+}
+
+@media (min-width: 1200px) {
+  .bookings-layout { grid-template: "bookings calendar" / minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .bookings-calendar-column { grid-area: calendar; }
+  .bookings-column { grid-area: bookings; }
+}
 
 @media (max-width: 1050px) {
   .sidebar { width: 220px; flex-basis: 220px; }
