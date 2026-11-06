@@ -57,11 +57,15 @@ if ($path === '/trips' && $method === 'GET') {
     $filter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
     $startDate = sprintf('%04d-01-01', $year);
     $endDate = sprintf('%04d-01-01', $year + 1);
-    $query = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note
-        FROM property_trips t JOIN properties p ON p.id = t.property_id LEFT JOIN property_trip_returns r ON r.trip_id = t.id
+    $query = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note,
+            CASE WHEN m.role IN ('owner', 'user') AND t.user_id = ? THEN t.origin_address END AS origin_address,
+            CASE WHEN m.role IN ('owner', 'user') THEN t.destination_address END AS destination_address
+        FROM property_trips t JOIN properties p ON p.id = t.property_id
+        JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = ?
+        LEFT JOIN property_trip_returns r ON r.trip_id = t.id
         WHERE t.property_id IN ($filter) AND ((t.trip_date >= ? AND t.trip_date < ?) OR (r.return_date >= ? AND r.return_date < ?))
         ORDER BY t.trip_date, t.id");
-    $query->execute([$startDate, $endDate, $startDate, $endDate]);
+    $query->execute([$userId, $userId, $startDate, $endDate, $startDate, $endDate]);
     $trips = $query->fetchAll();
     if ($trips) {
         $evidenceQuery = $db->prepare("SELECT e.id, e.trip_id, e.document_id, d.original_name AS document_name, e.evidence_type, e.evidence_date, e.description, e.amount
@@ -97,22 +101,41 @@ if ($path === '/trips' && $method === 'POST') {
         $tripType = $roundTrip === null ? null : ($roundTrip ? 'round_trip' : 'outbound');
     }
     $note = trim((string)($input['distance_note'] ?? ''));
+    $copyTripId = isset($input['copy_trip_id']) ? filter_var($input['copy_trip_id'], FILTER_VALIDATE_INT) : null;
     if (!$propertyId || $propertyId < 1 || !valid_date($date) || $purpose === '' || mb_strlen($purpose) > 500
-        || !in_array($source, ['route', 'manual'], true) || !in_array($tripType, ['round_trip', 'outbound', 'return'], true) || mb_strlen($note) > 500) {
+        || !in_array($source, ['route', 'manual'], true) || !in_array($tripType, ['round_trip', 'outbound', 'return'], true) || mb_strlen($note) > 500
+        || ($copyTripId !== null && ($copyTripId === false || $copyTripId < 1))) {
         respond(['error' => 'Bitte Wohnung, Datum, Zweck und Streckenquelle prüfen.'], 422);
     }
     require_property_access($db, $user, $propertyId, 'edit');
-    $query = $db->prepare('SELECT p.address, o.origin_address FROM properties p LEFT JOIN property_travel_origins o ON o.property_id = p.id AND o.user_id = ? WHERE p.id = ?');
-    $query->execute([$userId, $propertyId]);
-    $addresses = $query->fetch();
-    if (!$addresses['address'] || !$addresses['origin_address']) respond(['error' => 'Wohnungsadresse und persönliche Startadresse fehlen.'], 422);
+    $sourceTrip = null;
+    if ($copyTripId !== null) {
+        $sourceQuery = $db->prepare('SELECT origin_address, destination_address, outbound_km, return_km, distance_source FROM property_trips WHERE id = ? AND property_id = ? AND user_id = ?');
+        $sourceQuery->execute([$copyTripId, $propertyId, $userId]);
+        $sourceTrip = $sourceQuery->fetch();
+        if (!$sourceTrip) respond(['error' => 'Ausgangsfahrt nicht gefunden.'], 404);
+        if ($sourceTrip['distance_source'] !== $source) respond(['error' => 'Die Streckenquelle der Ausgangsfahrt kann nicht geändert werden.'], 422);
+        $addresses = ['origin_address' => $sourceTrip['origin_address'], 'address' => $sourceTrip['destination_address']];
+    } else {
+        $query = $db->prepare('SELECT p.address, o.origin_address FROM properties p LEFT JOIN property_travel_origins o ON o.property_id = p.id AND o.user_id = ? WHERE p.id = ?');
+        $query->execute([$userId, $propertyId]);
+        $addresses = $query->fetch();
+        if (!$addresses['address'] || !$addresses['origin_address']) respond(['error' => 'Wohnungsadresse und persönliche Startadresse fehlen.'], 422);
+    }
     if ($source === 'route') {
-        $route = $_SESSION['travel_routes'][$propertyId] ?? null;
-        if (!$route || $route['expires'] < time() || $route['origin_address'] !== $addresses['origin_address'] || $route['address'] !== $addresses['address']) {
-            respond(['error' => 'Bitte die Strecke für die aktuellen Adressen neu berechnen.'], 422);
+        if ($sourceTrip !== null) {
+            $route = ['outbound_km' => (float)$sourceTrip['outbound_km'], 'return_km' => (float)$sourceTrip['return_km']];
+        } else {
+            $route = $_SESSION['travel_routes'][$propertyId] ?? null;
+            if (!$route || $route['expires'] < time() || $route['origin_address'] !== $addresses['origin_address'] || $route['address'] !== $addresses['address']) {
+                respond(['error' => 'Bitte die Strecke für die aktuellen Adressen neu berechnen.'], 422);
+            }
         }
         $outbound = $tripType === 'return' ? 0 : $route['outbound_km'];
         $return = $tripType === 'outbound' ? 0 : $route['return_km'];
+        if (($tripType !== 'return' && (float)$outbound <= 0) || ($tripType !== 'outbound' && (float)$return <= 0)) {
+            respond(['error' => 'Die Ausgangsfahrt enthält keine gültige Strecke für diese Fahrtart.'], 422);
+        }
     } else {
         $outbound = $tripType === 'return' ? 0 : filter_var($input['outbound_km'] ?? null, FILTER_VALIDATE_FLOAT);
         $return = $tripType === 'outbound' ? 0 : filter_var($input['return_km'] ?? null, FILTER_VALIDATE_FLOAT);

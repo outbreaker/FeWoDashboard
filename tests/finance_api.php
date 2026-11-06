@@ -18,9 +18,11 @@ try {
     }
     $month = date('Y-m');
     $date = $month . '-01';
-    $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES (1, 'fixture@example.test', '', 'Fixture', 'active'), (2, 'other@example.test', '', 'Other', 'active')");
+    $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES
+        (1, 'fixture@example.test', '', 'Fixture', 'active'), (2, 'other@example.test', '', 'Other', 'active'),
+        (3, 'editor@example.test', '', 'Editor', 'active')");
     $db->exec("INSERT INTO tenants (id, name, created_by) VALUES (1, 'Fixture tenant', 1), (2, 'Private tenant', 2)");
-    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 1, 'owner'), (2, 2, 'owner')");
+    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 1, 'owner'), (2, 2, 'owner'), (1, 3, 'user')");
     $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (1, 1, 1, 'First'), (2, 1, 1, 'Second'), (3, 2, 2, 'Private')");
     $db->exec("INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (1, 1, 'Fixture bank', 100000, 0, 0, 120, 1400, '$date'), (2, 3, 'Private bank', 100000, 0, 0, 120, 9999, '$date')");
     $db->exec("INSERT INTO recurring_expenses (user_id, property_id, category, amount, interval_months, start_date) VALUES (1, 1, 'Electricity', 50, 1, '$date')");
@@ -30,6 +32,11 @@ try {
     session_id('finance-regression');
     session_start();
     $_SESSION['user'] = ['id' => 1];
+    $_SESSION['csrf'] = 'fixture-csrf';
+    session_write_close();
+    session_id('finance-editor');
+    session_start();
+    $_SESSION['user'] = ['id' => 3];
     $_SESSION['csrf'] = 'fixture-csrf';
     session_write_close();
 
@@ -244,6 +251,20 @@ try {
     $equal('Trip date/purpose preserved', $trips['entries'][0]['purpose'], 'Property maintenance');
     $equal('Trip February grouping', $trips['monthly'][1]['km'], 251.75);
     $equal('Trip snapshots do not leak home address in reports', isset($trips['entries'][0]['origin_address']), false);
+    $listedTrip = array_values(array_filter($request('/trips?property_id=6&year=2024')['trips'], static fn(array $entry): bool => $entry['id'] === $trip['id']))[0];
+    $equal('Editable trip list includes saved addresses', [$listedTrip['origin_address'], $listedTrip['destination_address']], ['Origin fixture', 'Destination fixture']);
+    $editorTrip = array_values(array_filter($request('/trips?property_id=6&year=2024', session: 'finance-editor')['trips'], static fn(array $entry): bool => $entry['id'] === $trip['id']))[0];
+    $equal('Other editors cannot see a trip owner’s private origin', $editorTrip['origin_address'], null);
+    $request('/trips', 404, 'POST', [...$tripInput, 'copy_trip_id' => $trip['id']], 'finance-editor');
+    $copiedTrip = $request('/trips', 201, 'POST', [
+        ...$tripInput, 'trip_date' => '2024-06-05', 'purpose' => 'Copied maintenance', 'copy_trip_id' => $trip['id'],
+    ]);
+    $copiedEntry = array_values(array_filter($request('/trips?property_id=6&year=2024')['trips'], static fn(array $entry): bool => $entry['id'] === $copiedTrip['id']))[0];
+    $equal('Copied trip reuses saved addresses and prefilled details', [
+        $copiedEntry['origin_address'], $copiedEntry['destination_address'], $copiedEntry['purpose'],
+        (float)$copiedEntry['outbound_km'], (float)$copiedEntry['return_km'], $copiedEntry['distance_note'],
+    ], ['Origin fixture', 'Destination fixture', 'Copied maintenance', 125.25, 126.5, 'Odometer fixture']);
+    $request('/trips/' . $copiedTrip['id'], 200, 'DELETE');
     $returnOnlyTrip = $request('/trips', 201, 'POST', [...$tripInput, 'trip_type' => 'return', 'outbound_km' => 0, 'return_km' => 50.75]);
     $returnOnly = $request('/tax/euer?property_id=6&year=2024')['trips']['entries'];
     $returnOnlyEntry = array_values(array_filter($returnOnly, static fn(array $entry): bool => $entry['id'] === $returnOnlyTrip['id']))[0];
@@ -342,6 +363,15 @@ try {
     $routed = $request('/tax/euer?property_id=6&year=2024')['trips'];
     $equal('Route distance uses server result not forged client km', $routed['annual']['km'], 200.25);
     $equal('One-way trip excludes return km', $routed['entries'][0]['return_km'], 0);
+    $copiedRouteTrip = $request('/trips', 201, 'POST', [
+        ...$tripInput, 'trip_date' => '2024-07-07', 'distance_source' => 'route', 'round_trip' => false,
+        'outbound_km' => 9999, 'return_km' => 9999, 'copy_trip_id' => $routedTrip['id'],
+    ]);
+    $copiedRouteEntry = array_values(array_filter($request('/tax/euer?property_id=6&year=2024')['trips']['entries'], static fn(array $entry): bool => $entry['id'] === $copiedRouteTrip['id']))[0];
+    $equal('Copied Google Maps trip reuses saved route kilometers', [(float)$copiedRouteEntry['outbound_km'], (float)$copiedRouteEntry['return_km']], [200.25, 0.0]);
+    $copiedRouteListEntry = array_values(array_filter($request('/trips?property_id=6&year=2024')['trips'], static fn(array $entry): bool => $entry['id'] === $copiedRouteTrip['id']))[0];
+    $equal('Copied Google Maps trip reuses saved addresses', [$copiedRouteListEntry['origin_address'], $copiedRouteListEntry['destination_address']], ['Changed fixture', 'Destination fixture']);
+    $request('/trips/' . $copiedRouteTrip['id'], 200, 'DELETE');
     $returnRouteTrip = $request('/trips', 201, 'POST', [...$tripInput, 'trip_type' => 'return', 'distance_source' => 'route', 'outbound_km' => 9999, 'return_km' => 9999]);
     $returnRoute = $request('/tax/euer?property_id=6&year=2024')['trips']['entries'];
     $returnRouteEntry = array_values(array_filter($returnRoute, static fn(array $entry): bool => $entry['id'] === $returnRouteTrip['id']))[0];
