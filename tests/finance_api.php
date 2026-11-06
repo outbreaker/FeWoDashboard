@@ -244,6 +244,12 @@ try {
     $equal('Trip date/purpose preserved', $trips['entries'][0]['purpose'], 'Property maintenance');
     $equal('Trip February grouping', $trips['monthly'][1]['km'], 251.75);
     $equal('Trip snapshots do not leak home address in reports', isset($trips['entries'][0]['origin_address']), false);
+    $returnOnlyTrip = $request('/trips', 201, 'POST', [...$tripInput, 'trip_type' => 'return', 'outbound_km' => 0, 'return_km' => 50.75]);
+    $returnOnly = $request('/tax/euer?property_id=6&year=2024')['trips']['entries'];
+    $returnOnlyEntry = array_values(array_filter($returnOnly, static fn(array $entry): bool => $entry['id'] === $returnOnlyTrip['id']))[0];
+    $equal('Manual return-only trip stores no outbound distance', $returnOnlyEntry['outbound_km'], 0.0);
+    $equal('Manual return-only trip stores return distance', $returnOnlyEntry['return_km'], 50.75);
+    $request('/trips/' . $returnOnlyTrip['id'], 200, 'DELETE');
     $request('/trips', 422, 'POST', [...$tripInput, 'distance_note' => '']);
     $request('/trips', 422, 'POST', [...$tripInput, 'outbound_km' => -1]);
     $request('/trips', 422, 'POST', [...$tripInput, 'trip_date' => '2024-02-30']);
@@ -275,6 +281,12 @@ try {
     $routed = $request('/tax/euer?property_id=6&year=2024')['trips'];
     $equal('Route distance uses server result not forged client km', $routed['annual']['km'], 200.25);
     $equal('One-way trip excludes return km', $routed['entries'][0]['return_km'], 0);
+    $returnRouteTrip = $request('/trips', 201, 'POST', [...$tripInput, 'trip_type' => 'return', 'distance_source' => 'route', 'outbound_km' => 9999, 'return_km' => 9999]);
+    $returnRoute = $request('/tax/euer?property_id=6&year=2024')['trips']['entries'];
+    $returnRouteEntry = array_values(array_filter($returnRoute, static fn(array $entry): bool => $entry['id'] === $returnRouteTrip['id']))[0];
+    $equal('Route-only return stores no outbound distance', $returnRouteEntry['outbound_km'], 0.0);
+    $equal('Route-only return uses server return distance', $returnRouteEntry['return_km'], 202.5);
+    $request('/trips/' . $returnRouteTrip['id'], 200, 'DELETE');
     $db->exec("UPDATE properties SET address = 'Changed destination' WHERE id = 6");
     $request('/trips', 422, 'POST', [...$tripInput, 'distance_source' => 'route']);
     $request('/trips/' . $routedTrip['id'], 200, 'DELETE');
