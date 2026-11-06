@@ -1039,13 +1039,17 @@ try {
             respond(['error' => 'Erlaubt sind PDF, JPG, PNG, XLSX und DOCX.'], 422);
         }
         $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
-        $directory = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'documents';
+        $documentsDirectory = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'documents';
+        $tenantQuery = $db->prepare('SELECT tenant_id FROM properties WHERE id = ?');
+        $tenantQuery->execute([$propertyId]);
+        $tenantId = (int)$tenantQuery->fetchColumn();
+        $directory = $documentsDirectory . DIRECTORY_SEPARATOR . 'tenant-' . $tenantId . DIRECTORY_SEPARATOR . 'property-' . $propertyId;
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             respond(['error' => 'Dokumentenspeicher ist nicht verfügbar.'], 500);
         }
         chmod($directory, 0700);
-        $key = bin2hex(random_bytes(24)) . '.' . $extension;
-        $file = $directory . DIRECTORY_SEPARATOR . $key;
+        $key = 'tenant-' . $tenantId . '/property-' . $propertyId . '/' . bin2hex(random_bytes(24)) . '.' . $extension;
+        $file = $documentsDirectory . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $key);
         $hash = hash_file('sha256', (string)$upload['tmp_name']);
         if ($hash === false) {
             throw new RuntimeException('Could not hash uploaded document');
@@ -1059,7 +1063,7 @@ try {
             $existing = $db->prepare('SELECT d.id, d.storage_key, h.content_hash FROM documents d LEFT JOIN document_file_hashes h ON h.document_id = d.id WHERE d.property_id = ? AND (h.content_hash = ? OR h.content_hash IS NULL)');
             $existing->execute([$propertyId, $hash]);
             foreach ($existing->fetchAll() as $document) {
-                $oldFile = $directory . DIRECTORY_SEPARATOR . $document['storage_key'];
+                $oldFile = $documentsDirectory . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $document['storage_key']);
                 if ($document['content_hash'] === $hash || (is_file($oldFile) && hash_file('sha256', $oldFile) === $hash)) {
                     $db->commit();
                     respond(['id' => (int)$document['id'], 'duplicate' => true]);

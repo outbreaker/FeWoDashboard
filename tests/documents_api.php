@@ -80,11 +80,13 @@ try {
     $pdf = "%PDF-1.4\nFixture invoice\n%%EOF\n";
     $document = $upload($pdf);
     $id = $document['id'];
+    $key = $db->query("SELECT storage_key FROM documents WHERE id = $id")->fetchColumn();
     $equal('New upload is not duplicate', $document['duplicate'], false);
+    $equal('New file is stored in tenant/property directories', str_starts_with($key, 'tenant-1/property-1/'), true);
     $equal('Uploaded document can be downloaded', $request("/documents/$id/download", json: false), $pdf);
     $equal('No marker before booking', $request('/documents')['documents'][0]['transaction_kind'], null);
     $equal('Repeated and renamed upload returns existing ID', $upload($pdf, 'renamed.pdf', status: 200)['id'], $id);
-    $equal('Only one file after duplicate upload', count(glob($directory . '/documents/*')), 1);
+    $equal('Only one file after duplicate upload', count(glob($directory . '/documents/tenant-1/property-1/*')), 1);
     $equal('Only one document after duplicate upload', count($request('/documents')['documents']), 1);
     $other = $upload($pdf, property: 2);
     $equal('Same content is allowed for another property', $other['id'] !== $id, true);
@@ -108,9 +110,8 @@ try {
     $equal('Repeated booking does not insert another transaction', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), 1);
     $request('/transactions', 201, 'POST', json_encode(array_merge($transaction, ['property_id' => 2, 'document_id' => $other['id'], 'kind' => 'income'])));
     $equal('Income marker persists', $request('/documents?property_id=2')['documents'][0]['transaction_kind'], 'income');
-    $key = $db->query("SELECT storage_key FROM documents WHERE id = $id")->fetchColumn();
     $request("/documents/$id", 200, 'DELETE');
-    $equal('Deleted document file is removed', is_file($directory . '/documents/' . $key), false);
+    $equal('Deleted document file is removed', is_file($directory . '/documents/' . str_replace('/', DIRECTORY_SEPARATOR, $key)), false);
     $equal('Deletion preserves transactions', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), 2);
     $equal('Deletion removes document links', (int)$db->query("SELECT COUNT(*) FROM document_transactions WHERE document_id = $id")->fetchColumn(), 0);
     $equal('Deletion removes document hash', (int)$db->query("SELECT COUNT(*) FROM document_file_hashes WHERE document_id = $id")->fetchColumn(), 0);
@@ -145,14 +146,14 @@ try {
     $upload(str_pad($pdf, 11 * 1024 * 1024 + 1, 'x'), status: 413);
     $upload(str_pad($pdf, 12 * 1024 * 1024 + 1, 'x'), status: 413);
     $db->exec("CREATE TRIGGER fail_document_insert BEFORE INSERT ON documents BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
-    $beforeFiles = glob($directory . '/documents/*');
+    $beforeFiles = glob($directory . '/documents/tenant-1/property-1/*');
     $upload("%PDF-1.4\nDB failure\n", status: 500);
-    $equal('Database failure cleans up uploaded file', glob($directory . '/documents/*'), $beforeFiles);
+    $equal('Database failure cleans up uploaded file', glob($directory . '/documents/tenant-1/property-1/*'), $beforeFiles);
     $db->exec('DROP TRIGGER fail_document_insert');
     $db->exec("CREATE TRIGGER fail_document_delete BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
     $request("/documents/{$large['id']}", 500, 'DELETE');
     $equal('Failed deletion restores original file', $request("/documents/{$large['id']}/download", json: false), $exactLimit);
-    $equal('Failed deletion leaves no staged files', glob($directory . '/documents/*.deleting-*'), []);
+    $equal('Failed deletion leaves no staged files', glob($directory . '/documents/tenant-1/property-1/*.deleting-*'), []);
     fwrite(STDOUT, "$checks document API regression checks passed.\n");
 } finally {
     if (is_resource($server)) {
@@ -160,7 +161,13 @@ try {
         proc_close($server);
     }
     $db = null;
-    foreach (glob($directory . '/documents/*') as $file) unlink($file);
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($directory . '/documents', FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+    }
     rmdir($directory . '/documents');
     foreach (glob($directory . '/*') as $file) unlink($file);
     rmdir($directory);

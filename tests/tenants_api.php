@@ -222,9 +222,12 @@ try {
     $request('/recurring-expenses', 201, 'POST', $recurring);
     $request('/recurring-expenses', 201, 'POST', [...$recurring, 'property_id' => $propertyB, 'description' => 'BETA-RECURRING'], 'foreign');
     $insertDocument = $db->prepare("INSERT INTO documents (user_id, property_id, document_type, storage_key, original_name, mime_type) VALUES (?, ?, 'Rechnung', ?, ?, 'application/pdf')");
-    foreach ([[$owner['id'], $propertyA, 'alpha.pdf'], [$foreign['id'], $propertyB, 'beta.pdf']] as [$userId, $propertyId, $filename]) {
-        file_put_contents($directory . '/documents/' . $filename, "%PDF-1.4\n$filename\n%%EOF\n");
-        $insertDocument->execute([$userId, $propertyId, $filename, $filename]);
+    foreach ([[$owner['id'], $alpha, $propertyA, 'alpha.pdf'], [$foreign['id'], $beta, $propertyB, 'beta.pdf']] as [$userId, $tenantId, $propertyId, $filename]) {
+        $storageKey = "tenant-$tenantId/property-$propertyId/$filename";
+        $documentDirectory = $directory . '/documents/tenant-' . $tenantId . '/property-' . $propertyId;
+        mkdir($documentDirectory, 0700, true);
+        file_put_contents($documentDirectory . '/' . $filename, "%PDF-1.4\n$filename\n%%EOF\n");
+        $insertDocument->execute([$userId, $propertyId, $storageKey, $filename]);
         if ($propertyId === $propertyA) $documentA = (int)$db->lastInsertId();
         else $documentB = (int)$db->lastInsertId();
     }
@@ -395,8 +398,8 @@ try {
     foreach (['tenants' => "id = $alpha", 'tenant_memberships' => "tenant_id = $alpha", 'tenant_invitations' => "tenant_id = $alpha", 'properties' => "id = $propertyA", 'transactions' => "property_id = $propertyA", 'documents' => "property_id = $propertyA", 'document_file_hashes' => "property_id = $propertyA", 'document_transactions' => "document_id = $documentA", 'loans' => "property_id = $propertyA", 'calendar_blocks' => "property_id = $propertyA", 'property_trips' => "property_id = $propertyA", 'recurring_expenses' => "property_id = $propertyA"] as $table => $where) {
         $equal("Tenant deletion cascades $table", (int)$db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn(), 0);
     }
-    $equal('Tenant deletion removes physical documents', is_file($directory . '/documents/alpha.pdf'), false);
-    $equal('Tenant deletion preserves other document files', is_file($directory . '/documents/beta.pdf'), true);
+    $equal('Tenant deletion removes physical documents', is_file($directory . "/documents/tenant-$alpha/property-$propertyA/alpha.pdf"), false);
+    $equal('Tenant deletion preserves other document files', is_file($directory . "/documents/tenant-$beta/property-$propertyB/beta.pdf"), true);
     $equal('Tenant deletion preserves other property', (int)$db->query("SELECT COUNT(*) FROM properties WHERE id = $propertyB")->fetchColumn(), 1);
     $equal('Tenant deletion preserves user accounts', (int)$db->query('SELECT COUNT(*) FROM users WHERE id = ' . (int)$owner['id'])->fetchColumn(), 1);
     $equal('Deleted tenant disappears from membership list', $request('/tenants')['tenants'], []);
@@ -415,7 +418,13 @@ try {
         proc_close($server);
     }
     $db = null;
-    foreach (glob($directory . '/documents/*') as $file) unlink($file);
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($directory . '/documents', FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+    }
     rmdir($directory . '/documents');
     foreach (glob($directory . '/*') as $file) unlink($file);
     rmdir($directory);
