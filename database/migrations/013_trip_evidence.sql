@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS property_trip_returns (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 INSERT INTO property_trip_returns (trip_id, return_date)
     SELECT id, trip_date FROM property_trips WHERE return_km > 0
-    ON DUPLICATE KEY UPDATE return_date = VALUES(return_date);
+    ON DUPLICATE KEY UPDATE trip_id = trip_id;
 
 CREATE TABLE IF NOT EXISTS property_trip_evidence (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
