@@ -1,6 +1,36 @@
 <?php
 declare(strict_types=1);
 
+function google_route_failure_message(mixed $body, array $headers, string $key): string
+{
+    $message = 'Google Maps hat die Routenanfrage abgelehnt oder ist nicht erreichbar. Bitte Routes API, API-Schlüssel, Abrechnung und Kontingent prüfen.';
+    $details = [];
+    if (preg_match('#^HTTP/\S+\s+(\d{3})\b#', $headers[0] ?? '', $matches) === 1) {
+        $details[] = 'HTTP ' . $matches[1];
+    }
+
+    $response = is_string($body) ? json_decode($body, true) : null;
+    $error = is_array($response) && is_array($response['error'] ?? null) ? $response['error'] : [];
+    $status = $error['status'] ?? null;
+    if (is_string($status) && preg_match('/^[A-Z][A-Z0-9_]{0,63}$/D', $status) === 1) {
+        $details[] = $status;
+    }
+    $description = $error['message'] ?? null;
+    if (is_string($description)) {
+        if ($key !== '') {
+            $description = str_replace($key, '[geschwärzt]', $description);
+        }
+        $description = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $description) ?? '';
+        $description = trim(preg_replace('/\s+/', ' ', $description) ?? '');
+        $description = mb_substr($description, 0, 300);
+        if ($description !== '') {
+            $details[] = $description;
+        }
+    }
+
+    return $details ? $message . ' Details: ' . implode(' · ', $details) : $message;
+}
+
 function google_route_request(array $payload, string $key): array
 {
     $context = stream_context_create(['http' => [
@@ -17,7 +47,7 @@ function google_route_request(array $payload, string $key): array
     }
     $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : ($http_response_header ?? []);
     if ($body === false || $warning !== null || !preg_match('#^HTTP/\S+ 200\b#', $headers[0] ?? '')) {
-        throw new RuntimeException('Google Maps hat die Routenanfrage abgelehnt oder ist nicht erreichbar. Bitte Routes API, API-Schlüssel, Abrechnung und Kontingent prüfen.');
+        throw new RuntimeException(google_route_failure_message($body, $headers, $key));
     }
     try {
         $result = json_decode($body, true, 512, JSON_THROW_ON_ERROR);

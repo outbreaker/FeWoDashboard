@@ -459,6 +459,14 @@ try {
     $equal('Prior route entries survive destination update until deletion', $request('/trips?property_id=6&year=2024')['trips'], []);
 
     putenv('GOOGLE_MAPS_API_KEY=test-fixture-not-a-real-key');
+    $diagnostic = google_route_failure_message(
+        json_encode(['error' => ['status' => 'PERMISSION_DENIED', 'message' => 'Key test-fixture-not-a-real-key rejected.']]),
+        ['HTTP/1.1 403 Forbidden'],
+        'test-fixture-not-a-real-key'
+    );
+    $equal('Google route error includes HTTP status and API status', str_contains($diagnostic, 'HTTP 403 · PERMISSION_DENIED'), true);
+    $equal('Google route error includes redacted provider detail', str_contains($diagnostic, 'Key [geschwärzt] rejected.'), true);
+    $equal('Google route error never returns API key', str_contains($diagnostic, 'test-fixture-not-a-real-key'), false);
     $payloads = [];
     $route = calculate_property_route('Origin fixture', 'Destination fixture', static function (array $payload, string $key) use (&$payloads): array {
         $payloads[] = $payload;
