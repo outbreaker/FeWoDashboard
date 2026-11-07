@@ -125,18 +125,36 @@ function fixed_costs_by_month(PDO $db, string $propertyFilter, string $fromMonth
     return $months;
 }
 
+function scheduled_weekday_date(string $startDate, int $weekday): DateTimeImmutable
+{
+    $start = new DateTimeImmutable($startDate);
+    $daysUntilWeekday = ($weekday - (int)$start->format('N') + 7) % 7;
+    return $start->modify("+{$daysUntilWeekday} days");
+}
+
 /** Planned costs are reporting entries only; they do not create paid transactions. */
 function fixed_expense_rows(PDO $db, string $propertyFilter, string $from, string $to): array
 {
     $rows = [];
-    $recurringRows = $db->query("SELECT interval_months, amount, start_date, end_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})")->fetchAll();
+    $recurringRows = $db->query("SELECT interval_months, interval_type, weekday, amount, start_date, end_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})")->fetchAll();
     foreach ($recurringRows as $recurring) {
+        $end = min($to, $recurring['end_date'] ?: $to);
+        if ($recurring['interval_type'] === 'weekly') {
+            $date = scheduled_weekday_date((string)$recurring['start_date'], (int)$recurring['weekday']);
+            if ($date->format('Y-m-d') < $from) {
+                $daysElapsed = (int)$date->diff(new DateTimeImmutable($from))->format('%a');
+                $date = $date->modify('+' . (int)(ceil($daysElapsed / 7) * 7) . ' days');
+            }
+            for (; $date->format('Y-m-d') <= $end; $date = $date->modify('+7 days')) {
+                $rows[] = ['transaction_date' => $date->format('Y-m-d'), 'kind' => 'expense', 'total' => (float)$recurring['amount'], 'source' => 'recurring'];
+            }
+            continue;
+        }
         $start = new DateTimeImmutable((string)$recurring['start_date']);
         $first = new DateTimeImmutable($from);
         $elapsed = ((int)$first->format('Y') - (int)$start->format('Y')) * 12 + (int)$first->format('n') - (int)$start->format('n');
         $interval = (int)$recurring['interval_months'];
         $offset = max(0, intdiv($elapsed, $interval) * $interval);
-        $end = min($to, $recurring['end_date'] ?: $to);
         for (; ; $offset += $interval) {
             $date = scheduled_month_date((string)$recurring['start_date'], $offset)->format('Y-m-d');
             if ($date > $end) {
