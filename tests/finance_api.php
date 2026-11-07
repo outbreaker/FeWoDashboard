@@ -56,7 +56,7 @@ try {
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes,
         null,
-        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'XDEBUG_MODE' => 'off', 'GOOGLE_MAPS_API_KEY' => ''])
+        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'XDEBUG_MODE' => 'off', 'FEWODASHBOARD_CONFIG' => $directory . '/missing-config.php', 'GOOGLE_MAPS_API_KEY' => '', 'OPENROUTESERVICE_API_KEY' => ''])
     );
     if (!is_resource($server)) {
         throw new RuntimeException('Could not start API server');
@@ -394,7 +394,9 @@ try {
     $request('/trips', 422, 'POST', [...$tripInput, 'trip_date' => '2024-02-30']);
     $request('/trips', 403, 'POST', [...$tripInput, 'property_id' => 3]);
     $request('/trips', 422, 'POST', [...$tripInput, 'distance_source' => 'route']);
-    $request('/trips/route', 502, 'POST', ['property_id' => 6]);
+    $equal('Route providers require configured server keys', $request('/trips/route/providers')['providers'], ['google' => false, 'openrouteservice' => false]);
+    $request('/trips/route', 422, 'POST', ['property_id' => 6, 'provider' => 'google']);
+    $request('/trips/route', 422, 'POST', ['property_id' => 6, 'provider' => 'openrouteservice']);
     $request('/trips?property_id=3', 403);
     $request('/trips?year=invalid', 422);
     $equal('Trips are not paid expense transactions', $request('/tax/euer?property_id=6&year=2024')['expenses'], 0);
@@ -432,33 +434,55 @@ try {
     $request('/trips/' . $crossYearTrip['id'], 200, 'DELETE');
     $request('/trips', 422, 'POST', [...$tripInput, 'outbound_km' => 0.001]);
     session_id('finance-regression'); session_start();
-    $_SESSION['travel_routes'][6] = ['outbound_km' => 200.25, 'return_km' => 202.5, 'origin_address' => 'Changed fixture', 'address' => 'Destination fixture', 'expires' => time() + 600];
+    $_SESSION['travel_routes'][6] = ['outbound_km' => 200.25, 'return_km' => 202.5, 'origin_address' => 'Changed fixture', 'address' => 'Destination fixture', 'provider' => 'google', 'expires' => time() + 600];
     session_write_close();
-    $routedTrip = $request('/trips', 201, 'POST', [...$tripInput, 'distance_source' => 'route', 'round_trip' => false, 'outbound_km' => 9999, 'return_km' => 9999]);
+    $routedTrip = $request('/trips', 201, 'POST', [...$tripInput, 'distance_source' => 'route', 'route_provider' => 'google', 'round_trip' => false, 'outbound_km' => 9999, 'return_km' => 9999]);
     $routed = $request('/tax/euer?property_id=6&year=2024')['trips'];
     $equal('Route distance uses server result not forged client km', $routed['annual']['km'], 200.25);
+    $equal('Trip records selected routing provider', $routed['entries'][0]['route_provider'], 'google');
     $equal('One-way trip excludes return km', $routed['entries'][0]['return_km'], 0);
     $copiedRouteTrip = $request('/trips', 201, 'POST', [
-        ...$tripInput, 'trip_date' => '2024-07-07', 'distance_source' => 'route', 'round_trip' => false,
+        ...$tripInput, 'trip_date' => '2024-07-07', 'distance_source' => 'route', 'route_provider' => 'google', 'round_trip' => false,
         'outbound_km' => 9999, 'return_km' => 9999, 'copy_trip_id' => $routedTrip['id'],
     ]);
     $copiedRouteEntry = array_values(array_filter($request('/tax/euer?property_id=6&year=2024')['trips']['entries'], static fn(array $entry): bool => $entry['id'] === $copiedRouteTrip['id']))[0];
     $equal('Copied Google Maps trip reuses saved route kilometers', [(float)$copiedRouteEntry['outbound_km'], (float)$copiedRouteEntry['return_km']], [200.25, 0.0]);
     $copiedRouteListEntry = array_values(array_filter($request('/trips?property_id=6&year=2024')['trips'], static fn(array $entry): bool => $entry['id'] === $copiedRouteTrip['id']))[0];
     $equal('Copied Google Maps trip reuses saved addresses', [$copiedRouteListEntry['origin_address'], $copiedRouteListEntry['destination_address']], ['Changed fixture', 'Destination fixture']);
+    $equal('Copied trip preserves route provider', $copiedRouteListEntry['route_provider'], 'google');
     $request('/trips/' . $copiedRouteTrip['id'], 200, 'DELETE');
-    $returnRouteTrip = $request('/trips', 201, 'POST', [...$tripInput, 'trip_type' => 'return', 'distance_source' => 'route', 'outbound_km' => 9999, 'return_km' => 9999]);
+    $returnRouteTrip = $request('/trips', 201, 'POST', [...$tripInput, 'trip_type' => 'return', 'distance_source' => 'route', 'route_provider' => 'google', 'outbound_km' => 9999, 'return_km' => 9999]);
     $returnRoute = $request('/tax/euer?property_id=6&year=2024')['trips']['entries'];
     $returnRouteEntry = array_values(array_filter($returnRoute, static fn(array $entry): bool => $entry['id'] === $returnRouteTrip['id']))[0];
     $equal('Route-only return stores no outbound distance', $returnRouteEntry['outbound_km'], 0.0);
     $equal('Route-only return uses server return distance', $returnRouteEntry['return_km'], 202.5);
     $request('/trips/' . $returnRouteTrip['id'], 200, 'DELETE');
+    session_id('finance-regression'); session_start();
+    $_SESSION['travel_routes'][6] = ['outbound_km' => 80.5, 'return_km' => 81.25, 'origin_address' => 'Changed fixture', 'address' => 'Destination fixture', 'provider' => 'openrouteservice', 'expires' => time() + 600];
+    session_write_close();
+    $orsTrip = $request('/trips', 201, 'POST', [...$tripInput, 'trip_date' => '2024-07-08', 'distance_source' => 'route', 'route_provider' => 'openrouteservice']);
+    $orsListedTrips = $request('/trips?property_id=6&year=2024')['trips'];
+    $orsListedTrip = array_values(array_filter($orsListedTrips, static fn(array $entry): bool => $entry['id'] === $orsTrip['id']))[0];
+    $equal('OpenRouteService provider is persisted in trip history', $orsListedTrip['route_provider'], 'openrouteservice');
+    $orsTaxTrips = $request('/tax/euer?property_id=6&year=2024')['trips']['entries'];
+    $orsTaxTrip = array_values(array_filter($orsTaxTrips, static fn(array $entry): bool => $entry['id'] === $orsTrip['id']))[0];
+    $equal('OpenRouteService provider is preserved in tax report', $orsTaxTrip['route_provider'], 'openrouteservice');
+    $request('/trips/' . $orsTrip['id'], 200, 'DELETE');
     $db->exec("UPDATE properties SET address = 'Changed destination' WHERE id = 6");
     $request('/trips', 422, 'POST', [...$tripInput, 'distance_source' => 'route']);
     $request('/trips/' . $routedTrip['id'], 200, 'DELETE');
     $equal('Prior route entries survive destination update until deletion', $request('/trips?property_id=6&year=2024')['trips'], []);
 
     putenv('GOOGLE_MAPS_API_KEY=test-fixture-not-a-real-key');
+    $equal('Google Maps availability follows configured key', configured_route_providers()['google'], true);
+    $diagnostic = google_route_failure_message(
+        json_encode(['error' => ['status' => 'PERMISSION_DENIED', 'message' => 'Key test-fixture-not-a-real-key rejected.']]),
+        ['HTTP/1.1 403 Forbidden'],
+        'test-fixture-not-a-real-key'
+    );
+    $equal('Google route error includes HTTP status and API status', str_contains($diagnostic, 'HTTP 403 · PERMISSION_DENIED'), true);
+    $equal('Google route error includes redacted provider detail', str_contains($diagnostic, 'Key [geschwärzt] rejected.'), true);
+    $equal('Google route error never returns API key', str_contains($diagnostic, 'test-fixture-not-a-real-key'), false);
     $payloads = [];
     $route = calculate_property_route('Origin fixture', 'Destination fixture', static function (array $payload, string $key) use (&$payloads): array {
         $payloads[] = $payload;
@@ -473,6 +497,27 @@ try {
     } catch (RuntimeException $error) {
         $equal('Google no-route is explicit error', str_contains($error->getMessage(), 'keine gültige'), true);
     }
+    putenv('OPENROUTESERVICE_API_KEY=test-ors-fixture-key');
+    $equal('OpenRouteService availability follows configured key', configured_route_providers()['openrouteservice'], true);
+    $equal('Both route providers are available when both keys are configured', configured_route_providers(), ['google' => true, 'openrouteservice' => true]);
+    $orsCalls = [];
+    $orsRoute = calculate_openrouteservice_route('Origin fixture', 'Destination fixture', static function (string $origin, string $destination, string $key) use (&$orsCalls): array {
+        $orsCalls = [$origin, $destination, $key];
+        return ['outbound_km' => 120.126, 'return_km' => 121.254];
+    });
+    $equal('OpenRouteService route rounds server distances', $orsRoute, ['outbound_km' => 120.13, 'return_km' => 121.25]);
+    $equal('OpenRouteService receives the private key only server-side', $orsCalls, ['Origin fixture', 'Destination fixture', 'test-ors-fixture-key']);
+    $geocodeUrl = '';
+    $geocoded = openrouteservice_geocode('Badeweg 8, 18181 Graal-Müritz', 'test-ors-fixture-key', static function (string $url, string $key) use (&$geocodeUrl): array {
+        $geocodeUrl = $url;
+        return ['features' => [['geometry' => ['coordinates' => [12.35, 54.25]]]]];
+    });
+    parse_str((string)parse_url($geocodeUrl, PHP_URL_QUERY), $geocodeQuery);
+    $equal('OpenRouteService geocoding is constrained to Germany', $geocodeQuery['boundary_country'] ?? null, 'DE');
+    $equal('OpenRouteService geocoding preserves longitude/latitude coordinates', $geocoded, [12.35, 54.25]);
+    $distanceError = openrouteservice_failure_message(400, ['error' => ['message' => 'Request parameters exceed the server configuration limits. The approximated route distance must not be greater than 6000000.0 meters.']], 'test-ors-fixture-key');
+    $equal('OpenRouteService route limit explains likely geocoding mismatch', str_contains($distanceError, 'Adressen vermutlich einem falschen Ort'), true);
+    putenv('OPENROUTESERVICE_API_KEY');
     putenv('GOOGLE_MAPS_API_KEY');
     echo "$checks finance API regression checks passed.\n";
 } finally {

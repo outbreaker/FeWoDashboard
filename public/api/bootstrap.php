@@ -10,7 +10,8 @@ if (is_file($configFile)) {
     $runtimeConfig = require $configFile;
     if (is_array($runtimeConfig)) {
         foreach ($runtimeConfig as $key => $value) {
-            if (is_string($key) && is_string($value) && getenv($key) === false) {
+            $environmentValue = is_string($key) ? getenv($key) : false;
+            if (is_string($key) && is_string($value) && ($environmentValue === false || $environmentValue === '')) {
                 putenv($key . '=' . $value);
             }
         }
