@@ -150,6 +150,16 @@ try {
     $equal('Second property excludes first loan', $request('/dashboard?property_id=2')['totals']['expense_month'], 100);
     $customExpense = ['property_id' => 2, 'category' => 'Custom interval', 'amount' => 33.33, 'interval_months' => 4, 'start_date' => '2026-01-15'];
     $customExpenseId = $request('/recurring-expenses', 201, 'POST', $customExpense)['id'];
+    $utilityExpense = ['property_id' => 2, 'category' => 'Strom & Gas', 'amount' => 45, 'interval_months' => 1, 'start_date' => '2026-01-15'];
+    $utilityExpenseId = $request('/recurring-expenses', 201, 'POST', $utilityExpense)['id'];
+    $gasExpense = [...$utilityExpense, 'category' => 'Gas'];
+    $gasExpenseId = $request('/recurring-expenses', 201, 'POST', $gasExpense)['id'];
+    $customCategoryExpense = [...$utilityExpense, 'category' => 'Wartung Wärmepumpe'];
+    $customCategoryExpenseId = $request('/recurring-expenses', 201, 'POST', $customCategoryExpense)['id'];
+    $expenseCategories = array_column($request('/recurring-expenses?property_id=2')['recurring_expenses'], 'category', 'id');
+    $equal('Combined utility category is stored', $expenseCategories[$utilityExpenseId], 'Strom & Gas');
+    $equal('Gas category is stored', $expenseCategories[$gasExpenseId], 'Gas');
+    $equal('Custom recurring category is stored', $expenseCategories[$customCategoryExpenseId], 'Wartung Wärmepumpe');
     $request('/recurring-expenses', 422, 'POST', [...$customExpense, 'interval_months' => 0]);
     $request('/recurring-expenses', 422, 'POST', [...$customExpense, 'interval_months' => 65536]);
     $equal('Custom recurring interval is returned', (int)array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $customExpenseId))[0]['interval_months'], 4);
