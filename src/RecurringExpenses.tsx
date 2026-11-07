@@ -16,7 +16,7 @@ interface RecurringExpense {
   end_date: string | null;
 }
 
-const categories = ['Telefon', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
+const categories = ['Telefon', 'Strom', 'Gas', 'Strom & Gas', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
 const intervals: Record<number, string> = { 1: 'Monatlich', 3: 'Vierteljährlich', 6: 'Halbjährlich', 12: 'Jährlich' };
 const weekdays: Record<number, string> = { 1: 'Montag', 2: 'Dienstag', 3: 'Mittwoch', 4: 'Donnerstag', 5: 'Freitag', 6: 'Samstag', 7: 'Sonntag' };
 
@@ -30,6 +30,8 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
   const [refresh, setRefresh] = useState(0);
   const [intervalPreset, setIntervalPreset] = useState('1');
   const [editingExpense, setEditingExpense] = useState<RecurringExpense | null>(null);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [customCategory, setCustomCategory] = useState('');
   const editableProperties = properties.filter((property) => property.can_edit);
   const propertyQuery = selectedProperty === 'all' ? '' : `?property_id=${encodeURIComponent(selectedProperty)}`;
 
@@ -45,10 +47,15 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
     const intervalPreset = form.get('interval_preset');
     const weekly = intervalPreset === 'weekly';
     const interval = intervalPreset === 'custom' ? form.get('interval_months') : weekly ? 1 : intervalPreset;
+    const category = [...selectedCategories, customCategory.trim()].filter(Boolean).join(' & ');
+    if (!category || category.length > 80) {
+      onError('Bitte wählen Sie mindestens eine Kategorie und prüfen Sie, dass sie höchstens 80 Zeichen lang ist.');
+      return;
+    }
     try {
       await api(editingExpense ? `/recurring-expenses/${editingExpense.id}` : '/recurring-expenses', editingExpense ? 'PUT' : 'POST', {
         property_id: Number(form.get('property_id')),
-        category: form.get('category'),
+        category,
         amount: Number(form.get('amount')),
         description: form.get('description'),
         interval_type: weekly ? 'weekly' : 'monthly',
@@ -76,6 +83,10 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
 
   const edit = (expense: RecurringExpense) => {
     setEditingExpense(expense);
+    const categoryParts = expense.category.split(' & ');
+    const knownCategories = categoryParts.filter((category) => categories.includes(category));
+    setSelectedCategories(knownCategories);
+    setCustomCategory(categoryParts.filter((category) => !categories.includes(category)).join(' & '));
     setIntervalPreset(expense.interval_type === 'weekly'
       ? 'weekly'
       : Object.hasOwn(intervals, expense.interval_months) ? String(expense.interval_months) : 'custom');
@@ -95,6 +106,8 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
           cancelForm();
         } else {
           setEditingExpense(null);
+          setSelectedCategories([]);
+          setCustomCategory('');
           setIntervalPreset('1');
           setShowForm(true);
         }
@@ -103,7 +116,7 @@ export default function RecurringExpenses({ properties, selectedProperty, onErro
     <p className="feature-note">Telefon, Strom, Hausgeld und weitere laufende Kosten fließen in die Prognose ein. Sie werden nicht automatisch als gebuchte Zahlung verbucht.</p>
     {showForm && <form key={editingExpense?.id ?? 'new'} className="recurring-expense-form" onSubmit={save}>
       <label>Ferienwohnung<select name="property_id" required defaultValue={editingExpense ? String(editingExpense.property_id) : editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>
-      <label>Kategorie<select name="category" defaultValue={editingExpense?.category ?? categories[0]}>{categories.map((category) => <option key={category}>{category}</option>)}{editingExpense && !categories.includes(editingExpense.category) && <option>{editingExpense.category}</option>}</select></label>
+      <div className="recurring-category-field"><span>Kategorie</span><details className="recurring-category-picker"><summary>{selectedCategories.length > 0 ? selectedCategories.join(', ') : 'Kategorien wählen'}</summary><div className="recurring-category-options">{categories.map((category) => <label key={category}><input type="checkbox" checked={selectedCategories.includes(category)} onChange={(event) => setSelectedCategories((current) => event.target.checked ? [...current, category] : current.filter((value) => value !== category))} />{category}</label>)}</div></details><input aria-label="Freie Kategorie" maxLength={80} onChange={(event) => setCustomCategory(event.target.value)} placeholder="Weitere Kategorie (Freitext)" value={customCategory} /></div>
       <label>Betrag pro Zahlung<CurrencyInput key={editingExpense?.id ?? 'new'} name="amount" min="0.01" required defaultValue={editingExpense?.amount} /></label>
       <label>Intervall<select name="interval_preset" value={intervalPreset} onChange={(event) => setIntervalPreset(event.target.value)}>{Object.entries(intervals).map(([months, label]) => <option key={months} value={months}>{label}</option>)}<option value="custom">Individuell in Monaten</option><option value="weekly">Wöchentlich</option></select></label>
       {intervalPreset === 'custom' && <label>Intervall in Monaten<input name="interval_months" type="number" min="1" max="65535" step="1" defaultValue={editingExpense && editingExpense.interval_type === 'monthly' ? editingExpense.interval_months : 2} required /></label>}
