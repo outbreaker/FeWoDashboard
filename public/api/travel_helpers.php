@@ -91,6 +91,24 @@ function configured_route_providers(): array
     ];
 }
 
+function openrouteservice_failure_message(int $status, array $result, string $key): string
+{
+    $providerMessage = $result['error']['message'] ?? $result['message'] ?? null;
+    if (!is_string($providerMessage)) {
+        return 'OpenRouteService hat die Anfrage abgelehnt (HTTP ' . $status . '). API-Schlüssel, Kontingent und Adressen prüfen.';
+    }
+    if (str_contains(strtolower($providerMessage), 'approximated route distance must not be greater than 6000000')) {
+        return 'OpenRouteService konnte die Adressen vermutlich einem falschen Ort zuordnen (Routenlimit 6.000 km). Bitte Straße, Hausnummer, Postleitzahl und Ort prüfen.';
+    }
+    if ($key !== '') {
+        $providerMessage = str_replace($key, '[geschwärzt]', $providerMessage);
+    }
+    $providerMessage = trim(preg_replace('/\s+/', ' ', preg_replace('/[\x00-\x1F\x7F]+/', ' ', $providerMessage) ?? '') ?? '');
+    $providerMessage = mb_substr($providerMessage, 0, 240);
+    return 'OpenRouteService hat die Anfrage abgelehnt (HTTP ' . $status . ').'
+        . ($providerMessage !== '' ? ' ' . $providerMessage : ' API-Schlüssel, Kontingent und Adressen prüfen.');
+}
+
 function openrouteservice_api_request(string $url, string $key, ?array $payload = null): array
 {
     if (!function_exists('curl_init')) {
@@ -123,22 +141,17 @@ function openrouteservice_api_request(string $url, string $key, ?array $payload 
         throw new RuntimeException('OpenRouteService hat ungültige Routendaten geliefert.', 0, $error);
     }
     if ($status < 200 || $status >= 300 || !is_array($result)) {
-        $providerMessage = $result['error']['message'] ?? $result['message'] ?? null;
-        if (is_string($providerMessage)) {
-            $providerMessage = str_replace($key, '[geschwärzt]', $providerMessage);
-            $providerMessage = trim(preg_replace('/\s+/', ' ', preg_replace('/[\x00-\x1F\x7F]+/', ' ', $providerMessage) ?? '') ?? '');
-            $providerMessage = mb_substr($providerMessage, 0, 240);
-        }
-        throw new RuntimeException('OpenRouteService hat die Anfrage abgelehnt (HTTP ' . $status . ').'
-            . ($providerMessage ? ' ' . $providerMessage : ' API-Schlüssel, Kontingent und Adressen prüfen.'));
+        throw new RuntimeException(openrouteservice_failure_message($status, $result, $key));
     }
     return $result;
 }
 
-function openrouteservice_geocode(string $address, string $key): array
+function openrouteservice_geocode(string $address, string $key, ?callable $request = null): array
 {
-    $url = 'https://api.openrouteservice.org/geocode/search?' . http_build_query(['api_key' => $key, 'text' => $address, 'size' => 1]);
-    $result = openrouteservice_api_request($url, $key);
+    $url = 'https://api.openrouteservice.org/geocode/search?' . http_build_query([
+        'api_key' => $key, 'text' => $address, 'size' => 1, 'boundary.country' => 'DE',
+    ]);
+    $result = $request === null ? openrouteservice_api_request($url, $key) : $request($url, $key);
     $coordinates = $result['features'][0]['geometry']['coordinates'] ?? null;
     if (!is_array($coordinates) || count($coordinates) < 2
         || !is_numeric($coordinates[0]) || !is_numeric($coordinates[1])

@@ -507,6 +507,16 @@ try {
     });
     $equal('OpenRouteService route rounds server distances', $orsRoute, ['outbound_km' => 120.13, 'return_km' => 121.25]);
     $equal('OpenRouteService receives the private key only server-side', $orsCalls, ['Origin fixture', 'Destination fixture', 'test-ors-fixture-key']);
+    $geocodeUrl = '';
+    $geocoded = openrouteservice_geocode('Badeweg 8, 18181 Graal-Müritz', 'test-ors-fixture-key', static function (string $url, string $key) use (&$geocodeUrl): array {
+        $geocodeUrl = $url;
+        return ['features' => [['geometry' => ['coordinates' => [12.35, 54.25]]]]];
+    });
+    parse_str((string)parse_url($geocodeUrl, PHP_URL_QUERY), $geocodeQuery);
+    $equal('OpenRouteService geocoding is constrained to Germany', $geocodeQuery['boundary_country'] ?? null, 'DE');
+    $equal('OpenRouteService geocoding preserves longitude/latitude coordinates', $geocoded, [12.35, 54.25]);
+    $distanceError = openrouteservice_failure_message(400, ['error' => ['message' => 'Request parameters exceed the server configuration limits. The approximated route distance must not be greater than 6000000.0 meters.']], 'test-ors-fixture-key');
+    $equal('OpenRouteService route limit explains likely geocoding mismatch', str_contains($distanceError, 'Adressen vermutlich einem falschen Ort'), true);
     putenv('OPENROUTESERVICE_API_KEY');
     putenv('GOOGLE_MAPS_API_KEY');
     echo "$checks finance API regression checks passed.\n";
