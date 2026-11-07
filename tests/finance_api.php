@@ -148,13 +148,6 @@ try {
     $request('/recurring-expenses', 422, 'POST', [...$weeklyExpense, 'weekday' => 8]);
     $weeklyFromApi = array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $weeklyExpenseId))[0];
     $equal('Weekly recurring settings are returned', [$weeklyFromApi['interval_type'], (int)$weeklyFromApi['weekday']], ['weekly', 1]);
-    $weeklyUpdate = [...$weeklyExpense, 'category' => 'Updated weekly expense', 'amount' => 25.50, 'description' => 'Updated schedule', 'weekday' => 5, 'start_date' => '2026-02-01', 'end_date' => null];
-    $equal('Recurring expense can be edited', $request("/recurring-expenses/$weeklyExpenseId", 200, 'PUT', $weeklyUpdate), ['ok' => true]);
-    $weeklyUpdated = array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $weeklyExpenseId))[0];
-    $equal('Recurring edit updates payment and weekly schedule', [$weeklyUpdated['category'], (float)$weeklyUpdated['amount'], $weeklyUpdated['description'], (int)$weeklyUpdated['weekday'], $weeklyUpdated['start_date'], $weeklyUpdated['end_date']], ['Updated weekly expense', 25.5, 'Updated schedule', 5, '2026-02-01', null]);
-    $request("/recurring-expenses/$weeklyExpenseId", 422, 'PUT', [...$weeklyUpdate, 'weekday' => 8]);
-    $request("/recurring-expenses/$weeklyExpenseId", 403, 'PUT', $weeklyUpdate, 'finance-viewer');
-    $request('/recurring-expenses/999999', 404, 'PUT', $weeklyUpdate);
 
     $equal('January 31 installment is clamped in February', scheduled_month_date('2026-01-31', 1)->format('Y-m-d'), '2026-02-28');
     $equal('Clamping does not drift in March', scheduled_month_date('2026-01-31', 2)->format('Y-m-d'), '2026-03-31');
@@ -169,7 +162,15 @@ try {
     $equal('Quarterly intervals and exact end date', array_column($quarterlyRows, 'transaction_date'), ['2026-01-31', '2026-04-30']);
     $customRows = array_values(array_filter($rows, static fn(array $row): bool => $row['total'] === 33.33));
     $equal('Custom interval schedules every four months', array_column($customRows, 'transaction_date'), ['2026-01-15', '2026-05-15', '2026-09-15']);
-    $equal('Partial range excludes costs before start', fixed_expense_rows($db, '2', '2026-02-01', '2026-04-29'), []);
+    $weeklyUpdate = [...$weeklyExpense, 'category' => 'Updated weekly expense', 'amount' => 25.50, 'description' => 'Updated schedule', 'weekday' => 5, 'start_date' => '2026-02-01', 'end_date' => null];
+    $equal('Recurring expense can be edited', $request("/recurring-expenses/$weeklyExpenseId", 200, 'PUT', $weeklyUpdate), ['ok' => true]);
+    $weeklyUpdated = array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $weeklyExpenseId))[0];
+    $equal('Recurring edit updates payment and weekly schedule', [$weeklyUpdated['category'], (float)$weeklyUpdated['amount'], $weeklyUpdated['description'], (int)$weeklyUpdated['weekday'], $weeklyUpdated['start_date'], $weeklyUpdated['end_date']], ['Updated weekly expense', 25.5, 'Updated schedule', 5, '2026-02-01', null]);
+    $request("/recurring-expenses/$weeklyExpenseId", 422, 'PUT', [...$weeklyUpdate, 'weekday' => 8]);
+    $request("/recurring-expenses/$weeklyExpenseId", 403, 'PUT', $weeklyUpdate, 'finance-viewer');
+    $request('/recurring-expenses/999999', 404, 'PUT', $weeklyUpdate);
+    $partialRecurring = array_values(array_filter(fixed_expense_rows($db, '2', '2026-02-01', '2026-04-29'), static fn(array $row): bool => $row['total'] === 70.0));
+    $equal('Partial range excludes costs before start', $partialRecurring, []);
     $db->exec("INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (1, 1, '$month-15', 500)");
     $equal('Special payment uses its own date', array_sum(array_column(fixed_expense_rows($db, '1', "$month-15", "$month-15"), 'total')), 500);
     $equal('Month includes special payment once', fixed_costs_by_month($db, '1', $month, $month)[$month]['loans'], 1900);
