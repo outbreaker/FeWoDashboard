@@ -26,6 +26,10 @@ if (preg_match('#^/properties/(\d+)/travel-origin$#', $path, $matches) && in_arr
     respond(['origin_address' => $query->fetchColumn() ?: '']);
 }
 
+if ($path === '/trips/route/providers' && $method === 'GET') {
+    respond(['providers' => configured_route_providers()]);
+}
+
 if ($path === '/trips/route' && $method === 'POST') {
     $input = request_data();
     $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
@@ -37,13 +41,20 @@ if ($path === '/trips/route' && $method === 'POST') {
     if (!$addresses['address'] || !$addresses['origin_address']) {
         respond(['error' => 'Bitte Wohnungsadresse und persönliche Startadresse in den Wohnungseinstellungen hinterlegen.'], 422);
     }
+    $provider = $input['provider'] ?? '';
+    $providers = configured_route_providers();
+    if (!is_string($provider) || !in_array($provider, ['google', 'openrouteservice'], true) || !$providers[$provider]) {
+        respond(['error' => 'Der ausgewählte Routenanbieter ist nicht konfiguriert. Bitte Anbieter auswählen oder manuelle Kilometer erfassen.'], 422);
+    }
     unset($_SESSION['travel_routes'][$propertyId]);
     try {
-        $route = calculate_property_route($addresses['origin_address'], $addresses['address']);
+        $route = $provider === 'google'
+            ? calculate_property_route($addresses['origin_address'], $addresses['address'])
+            : calculate_openrouteservice_route($addresses['origin_address'], $addresses['address']);
     } catch (RuntimeException $error) {
         respond(['error' => $error->getMessage()], 502);
     }
-    $_SESSION['travel_routes'][$propertyId] = [...$route, ...$addresses, 'expires' => time() + 1800];
+    $_SESSION['travel_routes'][$propertyId] = [...$route, ...$addresses, 'provider' => $provider, 'expires' => time() + 1800];
     respond($route);
 }
 
@@ -57,7 +68,7 @@ if ($path === '/trips' && $method === 'GET') {
     $filter = $propertyId === null ? $visiblePropertySql : (string)$propertyId;
     $startDate = sprintf('%04d-01-01', $year);
     $endDate = sprintf('%04d-01-01', $year + 1);
-    $query = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note,
+    $query = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.route_provider, t.distance_note,
             CASE WHEN m.role IN ('owner', 'user') AND t.user_id = ? THEN t.origin_address END AS origin_address,
             CASE WHEN m.role IN ('owner', 'user') THEN t.destination_address END AS destination_address
         FROM property_trips t JOIN properties p ON p.id = t.property_id
@@ -95,6 +106,7 @@ if ($path === '/trips' && $method === 'POST') {
     $returnDate = $input['return_date'] ?? '';
     $purpose = trim((string)($input['purpose'] ?? ''));
     $source = $input['distance_source'] ?? '';
+    $routeProvider = $input['route_provider'] ?? null;
     $tripType = $input['trip_type'] ?? null;
     if ($tripType === null) {
         $roundTrip = filter_var($input['round_trip'] ?? true, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
@@ -104,17 +116,20 @@ if ($path === '/trips' && $method === 'POST') {
     $copyTripId = isset($input['copy_trip_id']) ? filter_var($input['copy_trip_id'], FILTER_VALIDATE_INT) : null;
     if (!$propertyId || $propertyId < 1 || !valid_date($date) || $purpose === '' || mb_strlen($purpose) > 500
         || !in_array($source, ['route', 'manual'], true) || !in_array($tripType, ['round_trip', 'outbound', 'return'], true) || mb_strlen($note) > 500
+        || ($source === 'route' && !in_array($routeProvider, ['google', 'openrouteservice'], true))
+        || ($source === 'manual' && $routeProvider !== null && $routeProvider !== '')
         || ($copyTripId !== null && ($copyTripId === false || $copyTripId < 1))) {
         respond(['error' => 'Bitte Wohnung, Datum, Zweck und Streckenquelle prüfen.'], 422);
     }
     require_property_access($db, $user, $propertyId, 'edit');
     $sourceTrip = null;
     if ($copyTripId !== null) {
-        $sourceQuery = $db->prepare('SELECT origin_address, destination_address, outbound_km, return_km, distance_source FROM property_trips WHERE id = ? AND property_id = ? AND user_id = ?');
+        $sourceQuery = $db->prepare('SELECT origin_address, destination_address, outbound_km, return_km, distance_source, route_provider FROM property_trips WHERE id = ? AND property_id = ? AND user_id = ?');
         $sourceQuery->execute([$copyTripId, $propertyId, $userId]);
         $sourceTrip = $sourceQuery->fetch();
         if (!$sourceTrip) respond(['error' => 'Ausgangsfahrt nicht gefunden.'], 404);
         if ($sourceTrip['distance_source'] !== $source) respond(['error' => 'Die Streckenquelle der Ausgangsfahrt kann nicht geändert werden.'], 422);
+        if ($source === 'route' && ($sourceTrip['route_provider'] ?: 'google') !== $routeProvider) respond(['error' => 'Der Routenanbieter der Ausgangsfahrt kann nicht geändert werden.'], 422);
         $addresses = ['origin_address' => $sourceTrip['origin_address'], 'address' => $sourceTrip['destination_address']];
     } else {
         $query = $db->prepare('SELECT p.address, o.origin_address FROM properties p LEFT JOIN property_travel_origins o ON o.property_id = p.id AND o.user_id = ? WHERE p.id = ?');
@@ -127,7 +142,7 @@ if ($path === '/trips' && $method === 'POST') {
             $route = ['outbound_km' => (float)$sourceTrip['outbound_km'], 'return_km' => (float)$sourceTrip['return_km']];
         } else {
             $route = $_SESSION['travel_routes'][$propertyId] ?? null;
-            if (!$route || $route['expires'] < time() || $route['origin_address'] !== $addresses['origin_address'] || $route['address'] !== $addresses['address']) {
+            if (!$route || $route['expires'] < time() || $route['origin_address'] !== $addresses['origin_address'] || $route['address'] !== $addresses['address'] || $route['provider'] !== $routeProvider) {
                 respond(['error' => 'Bitte die Strecke für die aktuellen Adressen neu berechnen.'], 422);
             }
         }
@@ -152,8 +167,8 @@ if ($path === '/trips' && $method === 'POST') {
     }
     $db->beginTransaction();
     try {
-        $save = $db->prepare('INSERT INTO property_trips (user_id, property_id, trip_date, purpose, origin_address, destination_address, outbound_km, return_km, distance_source, distance_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $save->execute([$userId, $propertyId, $date, $purpose, $addresses['origin_address'], $addresses['address'], round((float)$outbound, 2), round((float)$return, 2), $source, $note]);
+        $save = $db->prepare('INSERT INTO property_trips (user_id, property_id, trip_date, purpose, origin_address, destination_address, outbound_km, return_km, distance_source, route_provider, distance_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $save->execute([$userId, $propertyId, $date, $purpose, $addresses['origin_address'], $addresses['address'], round((float)$outbound, 2), round((float)$return, 2), $source, $source === 'route' ? $routeProvider : null, $note]);
         $tripId = (int)$db->lastInsertId();
         if ($returnDate !== '') {
             $saveReturnDate = $db->prepare('INSERT INTO property_trip_returns (trip_id, return_date) VALUES (?, ?)');
@@ -247,7 +262,7 @@ if (preg_match('#^/trips/(\d+)$#', $path, $matches) === 1 && $method === 'PUT') 
     }
     $db->beginTransaction();
     try {
-        $save = $db->prepare('UPDATE property_trips SET trip_date = ?, purpose = ?, outbound_km = ?, return_km = ?, distance_source = ?, distance_note = ? WHERE id = ?');
+        $save = $db->prepare('UPDATE property_trips SET trip_date = ?, purpose = ?, outbound_km = ?, return_km = ?, distance_source = ?, route_provider = NULL, distance_note = ? WHERE id = ?');
         $save->execute([$date, $purpose, round((float)$outbound, 2), round((float)$return, 2), $source, $note, $matches[1]]);
         if ($returnDate === '') {
             $deleteReturn = $db->prepare('DELETE FROM property_trip_returns WHERE trip_id = ?');

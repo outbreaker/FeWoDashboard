@@ -80,3 +80,110 @@ function calculate_property_route(string $origin, string $destination, ?callable
     }
     return ['outbound_km' => $distances[0], 'return_km' => $distances[1]];
 }
+
+function configured_route_providers(): array
+{
+    $googleKey = getenv('GOOGLE_MAPS_API_KEY') ?: '';
+    $openRouteServiceKey = getenv('OPENROUTESERVICE_API_KEY') ?: '';
+    return [
+        'google' => $googleKey !== '' && preg_match('/[\r\n]/', $googleKey) !== 1,
+        'openrouteservice' => $openRouteServiceKey !== '' && preg_match('/[\r\n]/', $openRouteServiceKey) !== 1,
+    ];
+}
+
+function openrouteservice_api_request(string $url, string $key, ?array $payload = null): array
+{
+    if (!function_exists('curl_init')) {
+        throw new RuntimeException('OpenRouteService benötigt die PHP-cURL-Erweiterung.');
+    }
+    $curl = curl_init($url);
+    if ($curl === false) {
+        throw new RuntimeException('OpenRouteService-Anfrage konnte nicht vorbereitet werden.');
+    }
+    curl_setopt_array($curl, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_HTTPHEADER => ['Authorization: ' . $key, 'Accept: application/json', 'Content-Type: application/json'],
+    ]);
+    if ($payload !== null) {
+        curl_setopt($curl, CURLOPT_POST, true);
+        curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($payload, JSON_THROW_ON_ERROR));
+    }
+    $body = curl_exec($curl);
+    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $curlError = curl_error($curl);
+    curl_close($curl);
+    if (!is_string($body)) {
+        throw new RuntimeException('OpenRouteService ist nicht erreichbar.' . ($curlError !== '' ? ' ' . mb_substr($curlError, 0, 180) : ''));
+    }
+    try {
+        $result = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    } catch (JsonException $error) {
+        throw new RuntimeException('OpenRouteService hat ungültige Routendaten geliefert.', 0, $error);
+    }
+    if ($status < 200 || $status >= 300 || !is_array($result)) {
+        $providerMessage = $result['error']['message'] ?? $result['message'] ?? null;
+        if (is_string($providerMessage)) {
+            $providerMessage = str_replace($key, '[geschwärzt]', $providerMessage);
+            $providerMessage = trim(preg_replace('/\s+/', ' ', preg_replace('/[\x00-\x1F\x7F]+/', ' ', $providerMessage) ?? '') ?? '');
+            $providerMessage = mb_substr($providerMessage, 0, 240);
+        }
+        throw new RuntimeException('OpenRouteService hat die Anfrage abgelehnt (HTTP ' . $status . ').'
+            . ($providerMessage ? ' ' . $providerMessage : ' API-Schlüssel, Kontingent und Adressen prüfen.'));
+    }
+    return $result;
+}
+
+function openrouteservice_geocode(string $address, string $key): array
+{
+    $url = 'https://api.openrouteservice.org/geocode/search?' . http_build_query(['api_key' => $key, 'text' => $address, 'size' => 1]);
+    $result = openrouteservice_api_request($url, $key);
+    $coordinates = $result['features'][0]['geometry']['coordinates'] ?? null;
+    if (!is_array($coordinates) || count($coordinates) < 2
+        || !is_numeric($coordinates[0]) || !is_numeric($coordinates[1])
+        || !is_finite((float)$coordinates[0]) || !is_finite((float)$coordinates[1])
+        || abs((float)$coordinates[0]) > 180 || abs((float)$coordinates[1]) > 90) {
+        throw new RuntimeException('OpenRouteService konnte die Adresse nicht eindeutig geocodieren. Bitte Start- und Zieladresse prüfen.');
+    }
+    return [(float)$coordinates[0], (float)$coordinates[1]];
+}
+
+function openrouteservice_distance(array $origin, array $destination, string $key): float
+{
+    $result = openrouteservice_api_request(
+        'https://api.openrouteservice.org/v2/directions/driving-car/json',
+        $key,
+        ['coordinates' => [$origin, $destination]]
+    );
+    $meters = $result['routes'][0]['summary']['distance'] ?? null;
+    if (!is_numeric($meters) || !is_finite((float)$meters) || round((float)$meters / 1000, 2) <= 0 || $meters > 10000000) {
+        throw new RuntimeException('OpenRouteService hat keine gültige Straßenstrecke gefunden. Bitte Start- und Zieladresse prüfen.');
+    }
+    return round((float)$meters / 1000, 2);
+}
+
+function calculate_openrouteservice_route(string $origin, string $destination, ?callable $request = null): array
+{
+    $key = getenv('OPENROUTESERVICE_API_KEY') ?: '';
+    if ($key === '' || preg_match('/[\r\n]/', $key)) {
+        throw new RuntimeException('OpenRouteService benötigt den serverseitigen OPENROUTESERVICE_API_KEY. Alternativ tatsächliche Kilometer mit Quelle manuell erfassen.');
+    }
+    if ($request !== null) {
+        $route = $request($origin, $destination, $key);
+        $outbound = $route['outbound_km'] ?? null;
+        $return = $route['return_km'] ?? null;
+        foreach ([$outbound, $return] as $distance) {
+            if (!is_numeric($distance) || !is_finite((float)$distance) || round((float)$distance, 2) <= 0 || $distance > 10000) {
+                throw new RuntimeException('OpenRouteService hat keine gültige Straßenstrecke gefunden. Bitte Start- und Zieladresse prüfen.');
+            }
+        }
+        return ['outbound_km' => round((float)$outbound, 2), 'return_km' => round((float)$return, 2)];
+    }
+    $originCoordinates = openrouteservice_geocode($origin, $key);
+    $destinationCoordinates = openrouteservice_geocode($destination, $key);
+    return [
+        'outbound_km' => openrouteservice_distance($originCoordinates, $destinationCoordinates, $key),
+        'return_km' => openrouteservice_distance($destinationCoordinates, $originCoordinates, $key),
+    ];
+}

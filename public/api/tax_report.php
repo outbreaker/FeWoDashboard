@@ -187,7 +187,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     }
     $taxTotals = $db->prepare("SELECT property_id, SUM(amount) AS total FROM property_tax_payments WHERE property_id IN ({$propertyFilter}) AND payment_date >= ? AND payment_date < ? GROUP BY property_id");
     $taxTotals->execute([$start, $end]);
-    $tripsQuery = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date AS date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.distance_note
+    $tripsQuery = $db->prepare("SELECT t.id, t.property_id, p.name AS property_name, t.trip_date AS date, r.return_date, t.purpose, t.outbound_km, t.return_km, t.distance_source, t.route_provider, t.distance_note
         FROM property_trips t JOIN properties p ON p.id = t.property_id LEFT JOIN property_trip_returns r ON r.trip_id = t.id
         WHERE t.property_id IN ($propertyFilter)
         AND ((t.trip_date >= ? AND t.trip_date < ?) OR (r.return_date >= ? AND r.return_date < ?))

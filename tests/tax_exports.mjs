@@ -43,7 +43,7 @@ try {
     trips: {
       monthly: monthly.map(({ month }, index) => ({ month, count: index === 0 ? 1 : 0, km: index === 0 ? 120.25 : index === 1 ? 115.5 : 0 })),
       annual: { count: 1, km: 235.75 },
-      entries: [{ id: 1, property_id: 4, property_name: 'Dünenblick & Meer', date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', outbound_km: 120.25, return_km: 115.5, km: 235.75, reported_outbound_km: 120.25, reported_return_km: 115.5, reported_km: 235.75, distance_source: 'route', distance_note: '', evidence: [{ id: 2, trip_id: 1, document_id: 3, document_name: 'receipt.pdf', evidence_type: 'receipt', evidence_date: '2026-01-31', description: 'Trip purchase', amount: 12.34, trip_date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', property_name: 'Dünenblick & Meer' }] }],
+      entries: [{ id: 1, property_id: 4, property_name: 'Dünenblick & Meer', date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', outbound_km: 120.25, return_km: 115.5, km: 235.75, reported_outbound_km: 120.25, reported_return_km: 115.5, reported_km: 235.75, distance_source: 'route', route_provider: 'openrouteservice', distance_note: '', evidence: [{ id: 2, trip_id: 1, document_id: 3, document_name: 'receipt.pdf', evidence_type: 'receipt', evidence_date: '2026-01-31', description: 'Trip purchase', amount: 12.34, trip_date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', property_name: 'Dünenblick & Meer' }] }],
       evidence: [{ id: 2, trip_id: 1, document_id: 3, document_name: 'receipt.pdf', evidence_type: 'receipt', evidence_date: '2026-01-31', description: 'Trip purchase', amount: 12.34, trip_date: '2026-01-30', return_date: '2026-02-01', purpose: 'TRIP-PURPOSE', property_name: 'Dünenblick & Meer' }],
     },
     occupancy: {
@@ -87,6 +87,7 @@ try {
   assert.ok(csv.startsWith('\uFEFF'));
   assert.ok(csv.includes('"Steuerjahr";"Bereich";"Wohnung";"Zeitraum/Datum"'));
   assert.ok(csv.includes('"2026";"Fahrten Einzelposten";"Dünenblick & Meer";"2026-01-30";"TRIP-PURPOSE";"235,75";"km";"120,25";"115,5"'));
+  assert.ok(csv.includes('OpenRouteService'));
   assert.ok(csv.includes('"2026";"Fahrtbelege";"Dünenblick & Meer";"2026-01-31";"Rechnung: Trip purchase";"12,34";"EUR"'));
   for (const expected of ['TRIP-PURPOSE', 'Belegung', 'Mieteinnahmen', 'Reinigungspauschalen', '235,75', 'LAST-ANNUAL-ITEM', 'receipt.pdf']) assert.ok(csv.includes(expected));
   assert.ok(taxReportCsv({ ...data, trips: { ...data.trips, entries: [{ ...data.trips.entries[0], purpose: '=DANGEROUS()' }] } }).includes("'=DANGEROUS()"));

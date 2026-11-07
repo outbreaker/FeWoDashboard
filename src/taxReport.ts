@@ -20,7 +20,7 @@ export interface TaxData {
     properties: Array<{ property_id: number; property_name: string; monthly: OccupancyMonth[]; annual: OccupancyTotals }>;
   };
   trips: {
-    entries: Array<{ id: number; property_id: number; property_name: string; date: string; return_date: string | null; purpose: string; outbound_km: number; return_km: number; km: number; reported_outbound_km: number; reported_return_km: number; reported_km: number; distance_source: string; distance_note: string; evidence: TaxTripEvidence[] }>;
+    entries: Array<{ id: number; property_id: number; property_name: string; date: string; return_date: string | null; purpose: string; outbound_km: number; return_km: number; km: number; reported_outbound_km: number; reported_return_km: number; reported_km: number; distance_source: string; route_provider?: string | null; distance_note: string; evidence: TaxTripEvidence[] }>;
     evidence: TaxTripEvidence[];
     monthly: Array<{ month: string; count: number; km: number }>; annual: { count: number; km: number };
   };
@@ -36,6 +36,10 @@ export interface OccupancyTotals {
 export interface OccupancyMonth extends OccupancyTotals { month: string }
 
 export const taxMoney = (value: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+function routeSourceLabel(source: string, provider?: string | null): string {
+  if (source !== 'route') return 'Manuell';
+  return provider === 'openrouteservice' ? 'OpenRouteService' : 'Google Maps Routes';
+}
 export const monthNames = Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('de-DE', { month: 'short' }).format(new Date(2026, index, 1)));
 export const taxReportNotes = [
   'Alle Beträge in EUR. Nur erfasste Einnahmen, Ausgaben und Grundsteuerzahlungen; regelmäßige Kosten und Kreditpläne sind keine bezahlten Buchungen.',
@@ -83,7 +87,7 @@ export function taxReportSheets(data: TaxData): WorkbookSheet[] {
     { name: 'Kreditplan Einzelposten', rows: [['Datum laut Plan', 'Ferienwohnung', 'Bank', 'Rate inkl. Sondertilgung (EUR)', 'Zinsen (EUR)', 'Tilgung gesamt (EUR)', 'Davon Sondertilgung (EUR)', 'Restschuld laut Plan (EUR)'], ...data.loan_entries.map((row) => [row.date, row.property_name, row.bank, row.payment, row.interest, row.principal, row.extra_payment, row.balance])] },
     { name: 'Einnahmen-Ausgabengruppen', rows: [['Gruppe (EUR)', ...monthNames, `Jahr ${data.year}`], ...data.groups.map((row) => [`${row.kind === 'income' ? 'Einnahmen' : 'Ausgaben'}: ${row.group}`, ...row.months, row.total])] },
     { name: 'Fahrten Monatswerte', rows: [['Fahrten', ...monthNames, `Jahr ${data.year}`], ['Anzahl Fahrten', ...data.trips.monthly.map((row) => row.count), data.trips.annual.count], ['Kilometer gesamt (km)', ...data.trips.monthly.map((row) => row.km), data.trips.annual.km]] },
-    { name: 'Fahrten Einzelposten', rows: [['Hinfahrt', 'Rückfahrt', 'Ferienwohnung', 'Zweck', 'Hin (km im Steuerjahr)', 'Zurück (km im Steuerjahr)', 'Gesamt (km im Steuerjahr)', 'Streckenquelle', 'Nachweis / Anmerkung', 'Belege / Nachweise'], ...data.trips.entries.map((row) => [row.date, row.return_date ?? '', row.property_name, row.purpose, row.reported_outbound_km, row.reported_return_km, row.reported_km, row.distance_source === 'route' ? 'Google Maps Routes' : 'Manuell', row.distance_note, row.evidence.map((item) => `${item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'}: ${item.description}${item.document_name ? ` (${item.document_name})` : ''}`).join('; ')])] },
+    { name: 'Fahrten Einzelposten', rows: [['Hinfahrt', 'Rückfahrt', 'Ferienwohnung', 'Zweck', 'Hin (km im Steuerjahr)', 'Zurück (km im Steuerjahr)', 'Gesamt (km im Steuerjahr)', 'Streckenquelle', 'Nachweis / Anmerkung', 'Belege / Nachweise'], ...data.trips.entries.map((row) => [row.date, row.return_date ?? '', row.property_name, row.purpose, row.reported_outbound_km, row.reported_return_km, row.reported_km, routeSourceLabel(row.distance_source, row.route_provider), row.distance_note, row.evidence.map((item) => `${item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'}: ${item.description}${item.document_name ? ` (${item.document_name})` : ''}`).join('; ')])] },
     { name: 'Fahrtbelege', rows: [['Datum', 'Ferienwohnung', 'Hinfahrt', 'Rückfahrt', 'Reisegrund', 'Art', 'Beschreibung', 'Betrag (EUR)', 'Datei'], ...data.trips.evidence.map((item) => [item.evidence_date, item.property_name, item.trip_date, item.return_date ?? '', item.purpose, item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis', item.description, item.amount, item.document_name ?? ''])] },
     { name: 'Belegung', rows: [['Wohnung / Belegung (Tage)', ...monthNames, `Jahr ${data.year}`], ...occupancyRows.map(([label, key]) => [`Alle Wohnungen: ${label}`, ...data.occupancy.monthly.map((row) => row[key]), data.occupancy.annual[key]]), ...data.occupancy.properties.flatMap((property) => occupancyRows.map(([label, key]) => [`${property.property_name}: ${label}`, ...property.monthly.map((row) => row[key]), property.annual[key]]))] },
     { name: 'Jahressummen', rows: [
@@ -138,7 +142,7 @@ export function taxReportCsv(data: TaxData): string {
     append('AfA', property.property_name, String(data.year), 'Kumuliert', property.cumulative_afa, 'EUR');
     append('AfA', property.property_name, String(data.year), 'Verbleibend', property.remaining_depreciable, 'EUR');
   }
-  for (const trip of data.trips.entries) append('Fahrten Einzelposten', trip.property_name, trip.date, trip.purpose, trip.reported_km, 'km', `${trip.distance_source === 'route' ? 'Google Maps Routes' : 'Manuell'}: ${trip.distance_note}; Rückfahrt: ${trip.return_date ?? 'keine'}`, trip.reported_outbound_km, trip.reported_return_km);
+  for (const trip of data.trips.entries) append('Fahrten Einzelposten', trip.property_name, trip.date, trip.purpose, trip.reported_km, 'km', `${routeSourceLabel(trip.distance_source, trip.route_provider)}: ${trip.distance_note}; Rückfahrt: ${trip.return_date ?? 'keine'}`, trip.reported_outbound_km, trip.reported_return_km);
   for (const item of data.trips.evidence) append('Fahrtbelege', item.property_name, item.evidence_date, `${item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'}: ${item.description}`, item.amount, item.amount === null ? '' : 'EUR', `${item.document_name ? `Datei: ${item.document_name}; ` : ''}Fahrt: ${item.purpose} (${item.trip_date} – ${item.return_date ?? 'keine Rückfahrt'})`);
   for (const loan of data.loan_entries) {
     for (const [label, key] of [['Rate', 'payment'], ['Zinsen', 'interest'], ['Tilgung gesamt', 'principal'], ['Davon Sondertilgung', 'extra_payment'], ['Restschuld', 'balance']] as const) {
