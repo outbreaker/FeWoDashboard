@@ -608,7 +608,7 @@ try {
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
-        $query = "SELECT r.id, r.property_id, p.name AS property_name, r.category, r.amount, r.description, r.interval_months, r.start_date, r.end_date FROM recurring_expenses r JOIN properties p ON p.id = r.property_id WHERE r.active = 1 AND r.property_id IN ({$visiblePropertySql})";
+        $query = "SELECT r.id, r.property_id, p.name AS property_name, r.category, r.amount, r.description, r.interval_months, r.interval_type, r.weekday, r.start_date, r.end_date FROM recurring_expenses r JOIN properties p ON p.id = r.property_id WHERE r.active = 1 AND r.property_id IN ({$visiblePropertySql})";
         $params = [];
         if ($propertyId !== null) {
             $query .= ' AND r.property_id = ?';
@@ -626,17 +626,22 @@ try {
         $category = trim((string)($input['category'] ?? ''));
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $description = trim((string)($input['description'] ?? ''));
-        $interval = filter_var($input['interval_months'] ?? null, FILTER_VALIDATE_INT);
+        $intervalType = $input['interval_type'] ?? 'monthly';
+        $weekly = $intervalType === 'weekly';
+        $interval = $weekly ? 1 : filter_var($input['interval_months'] ?? null, FILTER_VALIDATE_INT);
+        $weekday = $weekly ? filter_var($input['weekday'] ?? null, FILTER_VALIDATE_INT) : null;
         $startDate = $input['start_date'] ?? '';
         $endDate = $input['end_date'] ?? null;
         if (!$propertyId || $category === '' || mb_strlen($category) > 80 || $amount === false || $amount <= 0
-            || mb_strlen($description) > 500 || $interval === false || $interval < 1 || $interval > 65535
+            || mb_strlen($description) > 500 || !in_array($intervalType, ['monthly', 'weekly'], true)
+            || $interval === false || $interval < 1 || $interval > 65535
+            || ($weekly && ($weekday === false || $weekday < 1 || $weekday > 7))
             || !valid_date($startDate) || ($endDate !== null && $endDate !== '' && (!valid_date($endDate) || $endDate < $startDate))) {
             respond(['error' => 'Bitte prüfen Sie Kategorie, Betrag, Intervall und Zeitraum der regelmäßigen Ausgabe.'], 422);
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
-        $insert = $db->prepare('INSERT INTO recurring_expenses (user_id, property_id, category, amount, description, interval_months, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-        $insert->execute([$userId, $propertyId, $category, $amount, $description, $interval, $startDate, $endDate ?: null]);
+        $insert = $db->prepare('INSERT INTO recurring_expenses (user_id, property_id, category, amount, description, interval_months, interval_type, weekday, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert->execute([$userId, $propertyId, $category, $amount, $description, $interval, $intervalType, $weekday, $startDate, $endDate ?: null]);
         respond(['id' => (int)$db->lastInsertId()], 201);
     }
 
@@ -1359,23 +1364,11 @@ try {
                 $history[$period][$row['kind']] = (float)$row['total'];
             }
         }
-        $recurringQuery = "SELECT interval_months, amount, start_date, end_date FROM recurring_expenses WHERE active = 1 AND property_id IN ({$propertyFilter})";
-        $recurringStatement = $db->query($recurringQuery);
-        $recurringRows = $recurringStatement->fetchAll();
-        foreach ($history as $period => $monthData) {
-            $monthDate = new DateTimeImmutable($period . '-01');
-            $recurringAmount = 0.0;
-            foreach ($recurringRows as $recurring) {
-                $recurringStart = new DateTimeImmutable(substr((string)$recurring['start_date'], 0, 7) . '-01');
-                $monthsElapsed = ((int)$monthDate->format('Y') - (int)$recurringStart->format('Y')) * 12
-                    + (int)$monthDate->format('n') - (int)$recurringStart->format('n');
-                $endMonth = $recurring['end_date'] ? substr((string)$recurring['end_date'], 0, 7) : null;
-                if ($monthsElapsed >= 0 && $monthsElapsed % (int)$recurring['interval_months'] === 0
-                    && ($endMonth === null || $period <= $endMonth)) {
-                    $recurringAmount += (float)$recurring['amount'];
-                }
+        foreach (fixed_expense_rows($db, $propertyFilter, $since, $historyEnd->modify('-1 day')->format('Y-m-d')) as $row) {
+            if ($row['source'] === 'recurring') {
+                $period = substr($row['transaction_date'], 0, 7);
+                $history[$period]['expense'] = max(0, $history[$period]['expense'] - $row['total']);
             }
-            $history[$period]['expense'] = max(0, $monthData['expense'] - $recurringAmount);
         }
         $average = ['income' => 0.0, 'expense' => 0.0];
         $seasonal = [];

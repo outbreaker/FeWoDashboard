@@ -142,11 +142,22 @@ try {
     $request('/recurring-expenses', 422, 'POST', [...$customExpense, 'interval_months' => 0]);
     $request('/recurring-expenses', 422, 'POST', [...$customExpense, 'interval_months' => 65536]);
     $equal('Custom recurring interval is returned', (int)array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $customExpenseId))[0]['interval_months'], 4);
+    $weeklyExpense = ['property_id' => 2, 'category' => 'Weekly expense', 'amount' => 21.25, 'interval_type' => 'weekly', 'weekday' => 1, 'start_date' => '2026-01-15', 'end_date' => '2026-01-30'];
+    $weeklyExpenseId = $request('/recurring-expenses', 201, 'POST', $weeklyExpense)['id'];
+    $request('/recurring-expenses', 422, 'POST', [...$weeklyExpense, 'weekday' => 0]);
+    $request('/recurring-expenses', 422, 'POST', [...$weeklyExpense, 'weekday' => 8]);
+    $weeklyFromApi = array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $weeklyExpenseId))[0];
+    $equal('Weekly recurring settings are returned', [$weeklyFromApi['interval_type'], (int)$weeklyFromApi['weekday']], ['weekly', 1]);
 
     $equal('January 31 installment is clamped in February', scheduled_month_date('2026-01-31', 1)->format('Y-m-d'), '2026-02-28');
     $equal('Clamping does not drift in March', scheduled_month_date('2026-01-31', 2)->format('Y-m-d'), '2026-03-31');
+    $equal('Weekly payment starts on selected weekday on or after start date', scheduled_weekday_date('2026-01-15', 1)->format('Y-m-d'), '2026-01-19');
     $db->exec("INSERT INTO recurring_expenses (user_id, property_id, category, amount, interval_months, start_date, end_date) VALUES (1, 2, 'Quarterly', 70, 3, '2026-01-31', '2026-07-30')");
     $rows = fixed_expense_rows($db, '2', '2026-01-01', '2026-12-31');
+    $weeklyRows = array_values(array_filter($rows, static fn(array $row): bool => $row['total'] === 21.25));
+    $equal('Weekly payments use selected weekday and end date', array_column($weeklyRows, 'transaction_date'), ['2026-01-19', '2026-01-26']);
+    $partialWeeklyRows = array_values(array_filter(fixed_expense_rows($db, '2', '2026-01-21', '2026-01-30'), static fn(array $row): bool => $row['total'] === 21.25));
+    $equal('Weekly range begins at next selected weekday', array_column($partialWeeklyRows, 'transaction_date'), ['2026-01-26']);
     $quarterlyRows = array_values(array_filter($rows, static fn(array $row): bool => $row['total'] === 70.0));
     $equal('Quarterly intervals and exact end date', array_column($quarterlyRows, 'transaction_date'), ['2026-01-31', '2026-04-30']);
     $customRows = array_values(array_filter($rows, static fn(array $row): bool => $row['total'] === 33.33));
