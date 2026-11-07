@@ -112,6 +112,17 @@ try {
     $request('/loans/1/close', 409, 'POST', ['closed_on' => $closureDate, 'close_reason' => 'special_cancellation', 'amount' => 500]);
     $request('/loans/1', 409, 'PUT', $loanInput);
     $replacementId = $request('/loans', 201, 'POST', ['property_id' => 1, ...$loanInput, 'bank' => 'Replacement bank'])['id'];
+    $extraPaymentId = $request("/loans/$replacementId/extra-payments", 201, 'POST', ['payment_date' => $date, 'amount' => 100])['id'];
+    $extraPaymentInput = ['payment_date' => $date, 'amount' => 250];
+    $equal('Loan extra payment can be edited', $request("/loans/$replacementId/extra-payments/$extraPaymentId", 200, 'PUT', $extraPaymentInput), ['ok' => true]);
+    $updatedExtraPayment = array_values(array_filter($request('/loans?property_id=1')['loans'], static fn(array $loan): bool => (int)$loan['id'] === $replacementId))[0]['extra_payments'][0];
+    $equal('Loan extra payment edit updates date and amount', [$updatedExtraPayment['payment_date'], (float)$updatedExtraPayment['amount']], [$date, 250.0]);
+    $request("/loans/$replacementId/extra-payments/$extraPaymentId", 422, 'PUT', ['payment_date' => 'invalid', 'amount' => 0]);
+    $request("/loans/$replacementId/extra-payments/$extraPaymentId", 403, 'PUT', $extraPaymentInput, 'finance-viewer');
+    $request("/loans/1/extra-payments/$extraPaymentId", 404, 'PUT', $extraPaymentInput);
+    $request("/loans/$replacementId/extra-payments/$extraPaymentId", 403, 'DELETE', session: 'finance-viewer');
+    $equal('Loan extra payment can be deleted', $request("/loans/$replacementId/extra-payments/$extraPaymentId", 200, 'DELETE'), ['ok' => true]);
+    $request("/loans/$replacementId/extra-payments/$extraPaymentId", 404, 'DELETE');
     $request("/loans/$replacementId/extra-payments", 201, 'POST', ['payment_date' => $date, 'amount' => 100]);
     $equal('Loan can be closed for special cancellation', $request("/loans/$replacementId/close", 200, 'POST', ['closed_on' => $closureDate, 'close_reason' => 'special_cancellation', 'amount' => 500]), ['ok' => true]);
     $replacement = array_values(array_filter($request('/loans?property_id=1')['loans'], static fn(array $loan): bool => (int)$loan['id'] === $replacementId))[0];
