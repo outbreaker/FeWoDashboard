@@ -620,7 +620,8 @@ try {
         respond(['recurring_expenses' => $statement->fetchAll()]);
     }
 
-    if ($path === '/recurring-expenses' && $method === 'POST') {
+    $updatingRecurringExpense = preg_match('#^/recurring-expenses/(\\d+)$#', $path, $recurringMatches) === 1 && $method === 'PUT';
+    if (($path === '/recurring-expenses' && $method === 'POST') || $updatingRecurringExpense) {
         $input = request_data();
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
         $category = trim((string)($input['category'] ?? ''));
@@ -640,6 +641,19 @@ try {
             respond(['error' => 'Bitte prüfen Sie Kategorie, Betrag, Intervall und Zeitraum der regelmäßigen Ausgabe.'], 422);
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
+        if ($updatingRecurringExpense) {
+            $recurringId = (int)$recurringMatches[1];
+            $lookup = $db->prepare('SELECT property_id FROM recurring_expenses WHERE id = ? AND active = 1');
+            $lookup->execute([$recurringId]);
+            $existingPropertyId = $lookup->fetchColumn();
+            if ($existingPropertyId === false) {
+                respond(['error' => 'Regelmäßige Ausgabe nicht gefunden.'], 404);
+            }
+            require_property_access($db, $user, (int)$existingPropertyId, 'edit');
+            $update = $db->prepare('UPDATE recurring_expenses SET property_id = ?, category = ?, amount = ?, description = ?, interval_months = ?, interval_type = ?, weekday = ?, start_date = ?, end_date = ? WHERE id = ? AND active = 1');
+            $update->execute([$propertyId, $category, $amount, $description, $interval, $intervalType, $weekday, $startDate, $endDate ?: null, $recurringId]);
+            respond(['ok' => true]);
+        }
         $insert = $db->prepare('INSERT INTO recurring_expenses (user_id, property_id, category, amount, description, interval_months, interval_type, weekday, start_date, end_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $insert->execute([$userId, $propertyId, $category, $amount, $description, $interval, $intervalType, $weekday, $startDate, $endDate ?: null]);
         respond(['id' => (int)$db->lastInsertId()], 201);

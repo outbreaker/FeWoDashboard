@@ -148,6 +148,13 @@ try {
     $request('/recurring-expenses', 422, 'POST', [...$weeklyExpense, 'weekday' => 8]);
     $weeklyFromApi = array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $weeklyExpenseId))[0];
     $equal('Weekly recurring settings are returned', [$weeklyFromApi['interval_type'], (int)$weeklyFromApi['weekday']], ['weekly', 1]);
+    $weeklyUpdate = [...$weeklyExpense, 'category' => 'Updated weekly expense', 'amount' => 25.50, 'description' => 'Updated schedule', 'weekday' => 5, 'start_date' => '2026-02-01', 'end_date' => null];
+    $equal('Recurring expense can be edited', $request("/recurring-expenses/$weeklyExpenseId", 200, 'PUT', $weeklyUpdate), ['ok' => true]);
+    $weeklyUpdated = array_values(array_filter($request('/recurring-expenses?property_id=2')['recurring_expenses'], static fn(array $expense): bool => (int)$expense['id'] === $weeklyExpenseId))[0];
+    $equal('Recurring edit updates payment and weekly schedule', [$weeklyUpdated['category'], (float)$weeklyUpdated['amount'], $weeklyUpdated['description'], (int)$weeklyUpdated['weekday'], $weeklyUpdated['start_date'], $weeklyUpdated['end_date']], ['Updated weekly expense', 25.5, 'Updated schedule', 5, '2026-02-01', null]);
+    $request("/recurring-expenses/$weeklyExpenseId", 422, 'PUT', [...$weeklyUpdate, 'weekday' => 8]);
+    $request("/recurring-expenses/$weeklyExpenseId", 403, 'PUT', $weeklyUpdate, 'finance-viewer');
+    $request('/recurring-expenses/999999', 404, 'PUT', $weeklyUpdate);
 
     $equal('January 31 installment is clamped in February', scheduled_month_date('2026-01-31', 1)->format('Y-m-d'), '2026-02-28');
     $equal('Clamping does not drift in March', scheduled_month_date('2026-01-31', 2)->format('Y-m-d'), '2026-03-31');
