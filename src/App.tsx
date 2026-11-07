@@ -12,7 +12,6 @@ import logo from './logo.svg';
 import DeploymentTimestamp from './DeploymentTimestamp';
 import TenantPanel from './TenantPanel';
 import CurrencyInput from './CurrencyInput';
-import PasswordInput from './PasswordInput';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
 
@@ -75,19 +74,14 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError('');
-    const form = new FormData(event.currentTarget);
-    const password = String(form.get('password') ?? '');
-    if ((isRegister || mode === 'reset') && password !== form.get('password_confirmation')) {
-      setError('Die Passwörter stimmen nicht überein.');
-      return;
-    }
     setBusy(true);
+    const form = new FormData(event.currentTarget);
     try {
       if (mode === 'forgot') {
         const result = await api<{ message: string }>('/password-reset', 'POST', { email: form.get('email') });
         setMessage(result.message);
       } else if (mode === 'reset') {
-        const result = await api<{ message: string }>('/password-reset/confirm', 'POST', { token: resetToken, password, password_confirmation: form.get('password_confirmation') });
+        const result = await api<{ message: string }>('/password-reset/confirm', 'POST', { token: resetToken, password: form.get('password') });
         setMessage(result.message);
         setMode('login');
         window.history.replaceState({}, '', window.location.pathname);
@@ -96,8 +90,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           ...(isRegister ? { name: form.get('name'), tenant_name: form.get('tenant_name') ?? '', invitation_code: form.get('invitation_code') ?? '' } : {}),
           ...(isRegister && authConfig?.admin_setup_required ? { registration_code: form.get('registration_code') } : {}),
           email: form.get('email'),
-          password,
-          ...(isRegister ? { password_confirmation: form.get('password_confirmation') } : {}),
+          password: form.get('password'),
         });
         onLogin(result.user);
       }
@@ -131,8 +124,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           {isRegister && authConfig?.admin_setup_required && authConfig.admin_registration_available && <label>Admin-Registrierungscode<input name="registration_code" type="password" autoComplete="off" required /></label>}
           {isRegister && authConfig?.admin_setup_required && !authConfig.admin_registration_available && <p className="form-error" role="alert">Die Admin-Ersteinrichtung ist noch nicht konfiguriert. Bitte den Betreiber kontaktieren.</p>}
           {mode !== 'reset' && <label>E-Mail-Adresse<input type="email" name="email" autoComplete="email" required /></label>}
-          {mode !== 'forgot' && <label>{mode === 'reset' ? 'Neues Passwort' : 'Passwort'}<PasswordInput name="password" autoComplete={isRegister || mode === 'reset' ? 'new-password' : 'current-password'} minLength={isRegister || mode === 'reset' ? 12 : 1} maxLength={isRegister || mode === 'reset' ? 200 : undefined} required />{(isRegister || mode === 'reset') && <small>Mindestens 12 Zeichen</small>}</label>}
-          {(isRegister || mode === 'reset') && <label>Neues Passwort bestätigen<PasswordInput name="password_confirmation" autoComplete="new-password" minLength={12} required /></label>}
+          {mode !== 'forgot' && <label>{mode === 'reset' ? 'Neues Passwort' : 'Passwort'}<input type="password" name="password" autoComplete={isRegister || mode === 'reset' ? 'new-password' : 'current-password'} minLength={isRegister || mode === 'reset' ? 12 : 1} required />{(isRegister || mode === 'reset') && <small>Mindestens 12 Zeichen</small>}</label>}
           {error && <p className="form-error" role="alert">{error}</p>}
           {oauthError && <p className="form-error" role="alert">{oauthError}</p>}
           {message && <p className="success-message" role="status">{message}</p>}

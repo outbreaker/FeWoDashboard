@@ -113,33 +113,19 @@ try {
     $equal('Google cannot bootstrap admin', $oauth($profile('admin@example.test', 'admin'))['location'], $base . '/?oauth=failed&reason=admin_setup_required');
     $equal('Bootstrap failure creates no account', (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn(), 0);
     $password = 'DashboardPassword123!';
-    $registration = ['name' => 'Admin', 'email' => 'admin@example.test', 'password' => $password, 'password_confirmation' => $password, 'registration_code' => 'test-admin-code'];
-    $equal('Password registration confirmation required', $request('/register', 'POST', array_diff_key($registration, ['password_confirmation' => true]))['status'], 422);
-    $equal('Mismatched registration passwords rejected', $request('/register', 'POST', array_replace($registration, ['password_confirmation' => 'AnotherPassword123!']))['status'], 422);
+    $registration = ['name' => 'Admin', 'email' => 'admin@example.test', 'password' => $password, 'registration_code' => 'test-admin-code'];
     $equal('Password registration requires bootstrap code', $request('/register', 'POST', array_replace($registration, ['registration_code' => 'wrong']))['status'], 403);
     $admin = $request('/register', 'POST', $registration);
     $equal('Password admin registration preserved', $admin['status'], 201);
     $adminId = $admin['data']['user']['id'];
     $request('/session');
-    $changePassword = [
-        'current_password' => $password,
-        'password' => 'NewDashboardPassword123!',
-        'password_confirmation' => 'NewDashboardPassword123!',
-    ];
-    $equal('Password change requires matching new passwords', $request('/account/password', 'PUT', array_replace($changePassword, ['password_confirmation' => 'DifferentPassword123!']))['status'], 422);
-    $equal('Password change verifies current password', $request('/account/password', 'PUT', array_replace($changePassword, ['current_password' => 'wrong']))['status'], 403);
-    $equal('Password change succeeds', $request('/account/password', 'PUT', $changePassword)['status'], 200);
-    $changedHash = $db->query('SELECT password_hash FROM users WHERE id = ' . (int)$adminId)->fetchColumn();
-    $equal('New password stored', password_verify($changePassword['password'], $changedHash), true);
-    $equal('Old password removed', password_verify($password, $changedHash), false);
-    $password = $changePassword['password'];
     $alias = ['google_login_email' => 'Extra@Googlemail.com', 'password' => $password];
     $equal('Alias update requires CSRF', $request('/account/google-email', 'PUT', $alias, false)['status'], 403);
     $equal('Alias update requires password', $request('/account/google-email', 'PUT', array_replace($alias, ['password' => 'wrong']))['status'], 403);
     $equal('Invalid email rejected', $request('/account/google-email', 'PUT', array_replace($alias, ['google_login_email' => 'invalid']))['status'], 422);
     $equal('Alias saved and normalized', $request('/account/google-email', 'PUT', $alias)['data']['google_login_email'], 'extra@googlemail.com');
     $equal('Own alias returned', $request('/account/google-email')['data']['google_login_email'], 'extra@googlemail.com');
-    $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password, 'password_confirmation' => $password])['status'], 409);
+    $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password])['status'], 409);
     $request('/logout', 'POST', []);
     $cookies = [];
     $request('/session');
@@ -178,8 +164,7 @@ try {
     $equal('Google password is not the other account password', password_verify($password, $hash), false);
     $token = str_repeat('a', 43);
     $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')->execute([$pending['id'], hash('sha256', $token), date('Y-m-d H:i:s', time() + 3600)]);
-    $equal('Password reset requires matching passwords', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password, 'password_confirmation' => 'DifferentPassword123!'])['status'], 422);
-    $equal('Google account can set a password via reset', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password, 'password_confirmation' => $password])['status'], 200);
+    $equal('Google account can set a password via reset', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password])['status'], 200);
     $equal('Google account password login remains active', $request('/login', 'POST', ['email' => 'extra@googlemail.com', 'password' => $password])['data']['user']['account_status'], 'active');
     $request('/session');
     $equal('Unverified email rejected', $oauth(array_replace($profile('unverified@example.test', 'unverified'), ['email_verified' => false]))['location'], $base . '/?oauth=failed&reason=profile_invalid');
@@ -196,7 +181,7 @@ try {
     $cookies = [];
     $request('/session');
     $equal('Anonymous alias lookup rejected', $request('/account/google-email')['status'], 401);
-    $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password, 'password_confirmation' => $password]);
+    $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password]);
     $equal('Normal registration is active', $regular['data']['user']['account_status'], 'active');
     $equal('Normal registration has no implicit tenant', $request('/tenants')['data']['tenants'], []);
     $regularId = $regular['data']['user']['id'];

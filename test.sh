@@ -89,7 +89,7 @@ admin_cookies="$temp_dir/admin-cookies"
 admin_session="$(curl --fail --silent --cookie-jar "$admin_cookies" "$base_url/api/session")"
 admin_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$admin_session")"
 api_request_status POST "$admin_cookies" "$admin_csrf" /api/register \
-  '{"name":"Erster Admin","email":"admin@fewodashboard.local","password":"AdminPass12345!","password_confirmation":"AdminPass12345!","registration_code":"smoke-admin-code"}' 201
+  '{"name":"Erster Admin","email":"admin@fewodashboard.local","password":"AdminPass12345!","registration_code":"smoke-admin-code"}' 201
 shared_cookies="$temp_dir/shared-cookies"
 shared_session="$(curl --fail --silent --cookie-jar "$shared_cookies" "$base_url/api/session")"
 shared_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$shared_session")"
@@ -97,7 +97,7 @@ api_request_status POST "$admin_cookies" "$admin_csrf" "/api/tenants/$tenant_id/
   '{"role":"viewer"}' 201
 invitation_code="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["code"] ?? "";' <"$temp_dir/response.json")"
 api_request_status POST "$shared_cookies" "$shared_csrf" /api/register \
-  "{\"name\":\"Geteilter Benutzer\",\"email\":\"shared@fewodashboard.local\",\"password\":\"SharedPass12345!\",\"password_confirmation\":\"SharedPass12345!\",\"invitation_code\":\"$invitation_code\"}" 201
+  "{\"name\":\"Geteilter Benutzer\",\"email\":\"shared@fewodashboard.local\",\"password\":\"SharedPass12345!\",\"invitation_code\":\"$invitation_code\"}" 201
 shared_id="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["user"]["id"] ?? "";' <"$temp_dir/response.json")"
 if ! grep -q '"account_status":"active"' "$temp_dir/response.json"; then
   echo "Ein neu registriertes Konto ist nicht aktiv." >&2
@@ -140,11 +140,11 @@ post_json() {
 }
 
 docker exec --env "TEST_USER_ID=$shared_id" "$container" php -r '$db=new PDO("sqlite:/var/lib/fewodashboard/database.sqlite"); $user=(int)getenv("TEST_USER_ID"); $insert=$db->prepare("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, datetime(\"now\", \"+1 hour\"))"); foreach (["smoke-reset-token-1-123456789012345678901234", "smoke-reset-token-2-123456789012345678901234"] as $token) $insert->execute([$user, hash("sha256", $token)]);'
-post_json /api/password-reset/confirm '{"token":"smoke-reset-token-1-123456789012345678901234","password":"ChangedDemoPass1234!","password_confirmation":"ChangedDemoPass1234!"}' >"$temp_dir/password-reset.json"
+post_json /api/password-reset/confirm '{"token":"smoke-reset-token-1-123456789012345678901234","password":"ChangedDemoPass1234!"}' >"$temp_dir/password-reset.json"
 reset_status="$(curl --silent --output "$temp_dir/invalidated-reset.json" --write-out '%{http_code}' \
   --cookie "$temp_dir/cookies" --cookie-jar "$temp_dir/cookies" \
   --header "X-CSRF-Token: $csrf" --header 'Content-Type: application/json' \
-  --data '{"token":"smoke-reset-token-2-123456789012345678901234","password":"ChangedDemoPass5678!","password_confirmation":"ChangedDemoPass5678!"}' \
+  --data '{"token":"smoke-reset-token-2-123456789012345678901234","password":"ChangedDemoPass5678!"}' \
   "$base_url/api/password-reset/confirm")"
 if [[ "$reset_status" != 422 ]]; then
   echo "Ein zweiter Passwort-Reset-Link blieb nach dem Zurücksetzen gültig." >&2

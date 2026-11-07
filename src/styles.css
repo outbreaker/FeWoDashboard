@@ -336,11 +336,6 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .modal-form, .auth-form { display: grid; gap: 14px; }
 label { display: grid; gap: 6px; color: #59685f; font-size: 10px; font-weight: 600; }
 input, .modal-form select, .auth-form select { width: 100%; height: 39px; padding: 0 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
-.password-input { position: relative; display: block; }
-.password-input input { padding-right: 40px; }
-.password-visibility { position: absolute; top: 50%; right: 7px; display: grid; width: 30px; height: 30px; place-items: center; padding: 5px; transform: translateY(-50%); border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }
-.password-visibility:hover { background: var(--line); }
-.password-visibility svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 input::placeholder { color: #aeb7b0; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .segmented-control { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 7px; background: #f0f3ef; }
