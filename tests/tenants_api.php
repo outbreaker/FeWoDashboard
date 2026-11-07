@@ -122,6 +122,7 @@ try {
         $request('/session', actor: $actor);
         $data = $request('/register', $status, 'POST', array_merge([
             'name' => ucfirst($actor), 'email' => "$actor@example.test", 'password' => 'TenantPassword123!',
+            'password_confirmation' => 'TenantPassword123!',
         ], $extra), $actor);
         $request('/session', actor: $actor);
         return $data['user'] ?? [];

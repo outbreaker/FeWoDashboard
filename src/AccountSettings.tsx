@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from './api';
+import PasswordInput from './PasswordInput';
 
 interface AccountData {
   email: string;
@@ -10,8 +11,13 @@ export default function AccountSettings({ onError }: { onError: (message: string
   const [data, setData] = useState<AccountData | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordConfirmation, setPasswordConfirmation] = useState('');
   const [saving, setSaving] = useState(false);
+  const [passwordSaving, setPasswordSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [passwordMessage, setPasswordMessage] = useState('');
 
   useEffect(() => {
     api<AccountData>('/account/google-email')
@@ -31,18 +37,53 @@ export default function AccountSettings({ onError }: { onError: (message: string
     } finally { setSaving(false); }
   };
 
-  return <section className="panel feature-card">
-    <div className="panel-heading"><div><span className="eyebrow">MEIN KONTO</span><h2>Google-Anmeldung</h2></div></div>
-    {!data ? <p className="muted">Lädt …</p> : <>
-      <p className="settings-intro">Deine Hauptadresse <strong>{data.email}</strong> bleibt unverändert. Hinterlege die genaue Adresse, die Google bei der Anmeldung verwendet.</p>
-      <form className="settings-form" onSubmit={(event) => void save(event)}>
-        <label>Zusätzliche Google-E-Mail-Adresse<input type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /><small>Leer lassen, um die zusätzliche Adresse zu entfernen.</small></label>
-        <label>Aktuelles Dashboard-Passwort<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
-        <div className="settings-actions"><button className="button button-dark" disabled={saving}>{saving ? 'Speichert …' : 'Speichern'}</button></div>
+  const changePassword = async (event: FormEvent) => {
+    event.preventDefault();
+    setPasswordMessage('');
+    if (newPassword !== passwordConfirmation) {
+      setPasswordMessage('Die neuen Passwörter stimmen nicht überein.');
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      await api('/account/password', 'PUT', {
+        current_password: currentPassword,
+        password: newPassword,
+        password_confirmation: passwordConfirmation,
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setPasswordConfirmation('');
+      setPasswordMessage('Dein Passwort wurde geändert.');
+    } catch (issue) {
+      onError(issue instanceof Error ? issue.message : 'Passwort konnte nicht geändert werden.');
+    } finally { setPasswordSaving(false); }
+  };
+
+  return <>
+    <section className="panel feature-card">
+      <div className="panel-heading"><div><span className="eyebrow">MEIN KONTO</span><h2>Google-Anmeldung</h2></div></div>
+      {!data ? <p className="muted">Lädt …</p> : <>
+        <p className="settings-intro">Deine Hauptadresse <strong>{data.email}</strong> bleibt unverändert. Hinterlege die genaue Adresse, die Google bei der Anmeldung verwendet.</p>
+        <form className="settings-form" onSubmit={(event) => void save(event)}>
+          <label>Zusätzliche Google-E-Mail-Adresse<input type="email" autoComplete="email" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} /><small>Leer lassen, um die zusätzliche Adresse zu entfernen.</small></label>
+          <label>Aktuelles Dashboard-Passwort<PasswordInput autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
+          <div className="settings-actions"><button className="button button-dark" disabled={saving}>{saving ? 'Speichert …' : 'Speichern'}</button></div>
+        </form>
+        {message && <p className="success-message" role="status">{message}</p>}
+        <p className="feature-note">Beim Ändern oder Entfernen werden bisherige Google-Verknüpfungen aufgehoben. Danach kannst du dich mit deiner Hauptadresse oder der neuen zusätzlichen Adresse über Google anmelden. Dein Dashboard-Passwort funktioniert weiterhin.</p>
+        <p className="feature-note">Ein über Google neu erstelltes Konto hat zunächst kein bekanntes Dashboard-Passwort. Über „Passwort vergessen?“ auf dem Anmeldebildschirm kannst du eines setzen, sofern der Mailversand eingerichtet ist.</p>
+      </>}
+    </section>
+    <section className="panel feature-card">
+      <div className="panel-heading"><div><span className="eyebrow">SICHERHEIT</span><h2>Dashboard-Passwort ändern</h2></div></div>
+      <form className="settings-form" onSubmit={(event) => void changePassword(event)}>
+        <label>Aktuelles Passwort<PasswordInput autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label>
+        <label>Neues Passwort<PasswordInput autoComplete="new-password" minLength={12} maxLength={200} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /><small>Mindestens 12 Zeichen</small></label>
+        <label>Neues Passwort bestätigen<PasswordInput autoComplete="new-password" minLength={12} maxLength={200} required value={passwordConfirmation} onChange={(event) => setPasswordConfirmation(event.target.value)} /></label>
+        <div className="settings-actions"><button className="button button-dark" disabled={passwordSaving}>{passwordSaving ? 'Speichert …' : 'Passwort ändern'}</button></div>
       </form>
-      {message && <p className="success-message" role="status">{message}</p>}
-      <p className="feature-note">Beim Ändern oder Entfernen werden bisherige Google-Verknüpfungen aufgehoben. Danach kannst du dich mit deiner Hauptadresse oder der neuen zusätzlichen Adresse über Google anmelden. Dein Dashboard-Passwort funktioniert weiterhin.</p>
-      <p className="feature-note">Ein über Google neu erstelltes Konto hat zunächst kein bekanntes Dashboard-Passwort. Über „Passwort vergessen?“ auf dem Anmeldebildschirm kannst du eines setzen, sofern der Mailversand eingerichtet ist.</p>
-    </>}
-  </section>;
+      {passwordMessage && <p className={passwordMessage.startsWith('Die neuen') ? 'form-error' : 'success-message'} role={passwordMessage.startsWith('Die neuen') ? 'alert' : 'status'}>{passwordMessage}</p>}
+    </section>
+  </>;
 }
