@@ -863,6 +863,34 @@ try {
         respond(['id' => (int)$db->lastInsertId()], 201);
     }
 
+    if (preg_match('#^/loans/(\d+)/extra-payments/(\d+)$#', $path, $matches) === 1 && in_array($method, ['PUT', 'DELETE'], true)) {
+        $loanId = (int)$matches[1];
+        $paymentId = (int)$matches[2];
+        if ($method === 'PUT') {
+            $input = request_data();
+            $date = $input['payment_date'] ?? '';
+            $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+            if (!valid_date($date) || $amount === false || $amount <= 0) {
+                respond(['error' => 'Bitte prüfen Sie Datum und Sondertilgungsbetrag.'], 422);
+            }
+        }
+        $lookup = $db->prepare('SELECT l.property_id FROM loans l JOIN loan_extra_payments p ON p.loan_id = l.id WHERE l.id = ? AND p.id = ?');
+        $lookup->execute([$loanId, $paymentId]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) {
+            respond(['error' => 'Sondertilgung nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        if ($method === 'PUT') {
+            $update = $db->prepare('UPDATE loan_extra_payments SET payment_date = ?, amount = ? WHERE id = ? AND loan_id = ?');
+            $update->execute([$date, $amount, $paymentId, $loanId]);
+        } else {
+            $delete = $db->prepare('DELETE FROM loan_extra_payments WHERE id = ? AND loan_id = ?');
+            $delete->execute([$paymentId, $loanId]);
+        }
+        respond(['ok' => true]);
+    }
+
     if ($path === '/bookings' && $method === 'GET') {
         $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
         if ($propertyId !== null) {
