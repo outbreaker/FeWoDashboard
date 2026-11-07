@@ -253,9 +253,11 @@ try {
         $name = trim((string)($input['name'] ?? ''));
         $email = strtolower(trim((string)($input['email'] ?? '')));
         $password = (string)($input['password'] ?? '');
+        $passwordConfirmation = $input['password_confirmation'] ?? null;
         if ($name === '' || mb_strlen($name) > 120 || !filter_var($email, FILTER_VALIDATE_EMAIL)
-            || strlen($password) < 12 || strlen($password) > 200) {
-            respond(['error' => 'Bitte geben Sie einen Namen, eine gültige E-Mail-Adresse und ein Passwort mit mindestens 12 Zeichen ein.'], 422);
+            || strlen($password) < 12 || strlen($password) > 200
+            || !is_string($passwordConfirmation) || !hash_equals($password, $passwordConfirmation)) {
+            respond(['error' => 'Bitte geben Sie einen Namen, eine gültige E-Mail-Adresse sowie zwei übereinstimmende Passworteingaben mit mindestens 12 Zeichen ein.'], 422);
         }
         $db->beginTransaction();
         try {
@@ -371,7 +373,9 @@ try {
         $input = request_data();
         $token = (string)($input['token'] ?? '');
         $password = (string)($input['password'] ?? '');
-        if (strlen($token) < 40 || strlen($token) > 60 || strlen($password) < 12 || strlen($password) > 200) {
+        $passwordConfirmation = $input['password_confirmation'] ?? null;
+        if (strlen($token) < 40 || strlen($token) > 60 || strlen($password) < 12 || strlen($password) > 200
+            || !is_string($passwordConfirmation) || !hash_equals($password, $passwordConfirmation)) {
             respond(['error' => 'Der Link ist ungültig oder das Passwort erfüllt die Anforderungen nicht.'], 422);
         }
         $tokenHash = hash('sha256', $token);
@@ -418,6 +422,40 @@ try {
     $_SESSION['user'] = $user;
     if ($user['account_status'] === 'pending' && $path !== '/logout') {
         respond(['error' => 'Dein Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
+    }
+
+    if ($path === '/account/password' && $method === 'PUT') {
+        $input = request_data();
+        if (!isset($input['current_password'], $input['password'], $input['password_confirmation'])
+            || !is_string($input['current_password']) || !is_string($input['password'])
+            || !is_string($input['password_confirmation'])) {
+            respond(['error' => 'Bitte gib dein aktuelles und dein neues Passwort zweimal ein.'], 422);
+        }
+        $currentPassword = $input['current_password'];
+        $newPassword = $input['password'];
+        if (strlen($newPassword) < 12 || strlen($newPassword) > 200
+            || !hash_equals($newPassword, $input['password_confirmation'])) {
+            respond(['error' => 'Das neue Passwort muss mindestens 12 Zeichen lang sein und beide Eingaben müssen übereinstimmen.'], 422);
+        }
+        $passwordQuery = $db->prepare('SELECT password_hash FROM users WHERE id = ?');
+        $passwordQuery->execute([$userId]);
+        if (!password_verify($currentPassword, (string)$passwordQuery->fetchColumn())) {
+            respond(['error' => 'Das aktuelle Passwort ist nicht korrekt.'], 403);
+        }
+        $now = (new DateTimeImmutable())->format('Y-m-d H:i:s');
+        $db->beginTransaction();
+        try {
+            $updatePassword = $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+            $updatePassword->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
+            $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
+            $invalidate->execute([$now, $userId]);
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        session_regenerate_id(true);
+        respond(['message' => 'Dein Passwort wurde geändert.']);
     }
 
     if ($path === '/account/google-email' && $method === 'GET') {
