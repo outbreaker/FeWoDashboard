@@ -38,7 +38,7 @@ export interface OccupancyMonth extends OccupancyTotals { month: string }
 export const taxMoney = (value: number) => new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 function routeSourceLabel(source: string, provider?: string | null): string {
   if (source !== 'route') return 'Manuell';
-  return provider === 'openrouteservice' ? 'OpenRouteService' : 'Google Maps Routes';
+  return provider === 'openrouteservice' ? 'OpenRouteService (© OpenStreetMap contributors)' : 'Google Maps Routes';
 }
 export const monthNames = Array.from({ length: 12 }, (_, index) => new Intl.DateTimeFormat('de-DE', { month: 'short' }).format(new Date(2026, index, 1)));
 export const taxReportNotes = [

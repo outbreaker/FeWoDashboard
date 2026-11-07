@@ -474,6 +474,7 @@ try {
     $equal('Prior route entries survive destination update until deletion', $request('/trips?property_id=6&year=2024')['trips'], []);
 
     putenv('GOOGLE_MAPS_API_KEY=test-fixture-not-a-real-key');
+    $equal('Google Maps availability follows configured key', configured_route_providers()['google'], true);
     $diagnostic = google_route_failure_message(
         json_encode(['error' => ['status' => 'PERMISSION_DENIED', 'message' => 'Key test-fixture-not-a-real-key rejected.']]),
         ['HTTP/1.1 403 Forbidden'],
@@ -497,6 +498,8 @@ try {
         $equal('Google no-route is explicit error', str_contains($error->getMessage(), 'keine gültige'), true);
     }
     putenv('OPENROUTESERVICE_API_KEY=test-ors-fixture-key');
+    $equal('OpenRouteService availability follows configured key', configured_route_providers()['openrouteservice'], true);
+    $equal('Both route providers are available when both keys are configured', configured_route_providers(), ['google' => true, 'openrouteservice' => true]);
     $orsCalls = [];
     $orsRoute = calculate_openrouteservice_route('Origin fixture', 'Destination fixture', static function (string $origin, string $destination, string $key) use (&$orsCalls): array {
         $orsCalls = [$origin, $destination, $key];
