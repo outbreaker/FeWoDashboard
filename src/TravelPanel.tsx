@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { DragEvent, FormEvent, useEffect, useState } from 'react';
 import { api, apiUrl, Property } from './api';
 import { taxMoney } from './taxReport';
 import CurrencyInput from './CurrencyInput';
@@ -45,6 +45,8 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [evidenceFor, setEvidenceFor] = useState<Trip | null>(null);
   const [editingEvidence, setEditingEvidence] = useState<TripEvidence | null>(null);
   const [evidenceDocuments, setEvidenceDocuments] = useState<TripDocument[]>([]);
+  const [droppedEvidenceFile, setDroppedEvidenceFile] = useState<File | null>(null);
+  const [evidenceDragging, setEvidenceDragging] = useState(false);
   const editableProperties = properties.filter((item) => item.can_edit);
   const property = properties.find((item) => String(item.id) === propertyId);
   const selectedTrip = trips.find((trip) => trip.id === selectedTripId) ?? null;
@@ -149,16 +151,21 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     event.preventDefault();
     if (!evidenceFor) return;
     const form = new FormData(event.currentTarget);
-    const file = form.get('new_document');
-    if (file instanceof File && file.size > 10 * 1024 * 1024) {
+    const selectedFile = form.get('new_document');
+    const file = selectedFile instanceof File && selectedFile.size > 0 ? selectedFile : droppedEvidenceFile;
+    if (file && file.size > 10 * 1024 * 1024) {
       onError('Die Datei ist zu groß. Erlaubt sind maximal 10 MB.');
+      return;
+    }
+    if (file && !/\.(pdf|jpe?g|png|xlsx|docx)$/i.test(file.name)) {
+      onError('Erlaubt sind PDF, JPG, PNG, XLSX und DOCX.');
       return;
     }
     setBusy(true);
     try {
       const selectedDocument = form.get('document_id');
       let documentId: string | number | null = typeof selectedDocument === 'string' && selectedDocument !== '' ? selectedDocument : null;
-      if (file instanceof File && file.size > 0) {
+      if (file) {
         const upload = new FormData();
         upload.set('property_id', String(evidenceFor.property_id));
         upload.set('document_type', form.get('evidence_type') === 'receipt' ? 'Rechnung' : 'Sonstiges');
@@ -176,9 +183,28 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         document_id: documentId,
       };
       await api(`/trips/${evidenceFor.id}/evidence${editingEvidence ? `/${editingEvidence.id}` : ''}`, editingEvidence ? 'PUT' : 'POST', input);
-      setEvidenceFor(null); setEditingEvidence(null); setRevision((value) => value + 1); onRefresh();
+      setEvidenceFor(null); setEditingEvidence(null); setDroppedEvidenceFile(null); setRevision((value) => value + 1); onRefresh();
     } catch (error) { onError(message(error)); }
     finally { setBusy(false); }
+  };
+  const closeEvidence = () => { setEvidenceFor(null); setEditingEvidence(null); setDroppedEvidenceFile(null); };
+  const handleEvidenceDrop = (event: DragEvent<HTMLDivElement>, trip: Trip) => {
+    event.preventDefault();
+    setEvidenceDragging(false);
+    if (busy) return;
+    const file = event.dataTransfer.files[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      onError('Die Datei ist zu groß. Erlaubt sind maximal 10 MB.');
+      return;
+    }
+    if (!/\.(pdf|jpe?g|png|xlsx|docx)$/i.test(file.name)) {
+      onError('Erlaubt sind PDF, JPG, PNG, XLSX und DOCX.');
+      return;
+    }
+    setDroppedEvidenceFile(file);
+    setEvidenceFor(trip);
+    setEditingEvidence(null);
   };
   const removeEvidence = async (trip: Trip, evidence: TripEvidence) => {
     setBusy(true);
@@ -212,9 +238,13 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     {selectedTrip ? <>
       <div className="panel-heading"><div><span className="eyebrow">VERWALTUNGSREISE</span><h2>{selectedTrip.purpose}</h2></div><button className="button button-light" onClick={() => { setSelectedTripId(null); setEditingTrip(false); if (focusedOnly) onBack?.(); }}>← Alle Fahrten</button></div>
       <p className="feature-note">{selectedTrip.property_name} · Hinfahrt {selectedTrip.trip_date} · Rückfahrt {selectedTrip.return_date || 'keine'} · {selectedTrip.distance_source === 'route' ? routeProviderName(selectedTrip.route_provider) : selectedTrip.distance_note}</p>
+      {!editingTrip && canEditTrip(selectedTrip) && <div className={`trip-evidence-dropzone${evidenceDragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setEvidenceDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setEvidenceDragging(false); }} onDrop={(event) => handleEvidenceDrop(event, selectedTrip)}>
+      <strong>{evidenceDragging ? 'Datei hier ablegen' : 'Beleg oder Nachweis hier ablegen'}</strong>
+      <span>PDF, JPG, PNG, XLSX oder DOCX · maximal 10 MB</span>
+      </div>}
       {!editingTrip ? <>
         <div className="finance-totals"><span><small>Hin (km)</small><strong>{taxMoney(Number(selectedTrip.outbound_km))}</strong></span><span><small>Zurück (km)</small><strong>{taxMoney(Number(selectedTrip.return_km))}</strong></span><span><small>Gesamt (km)</small><strong>{taxMoney(Number(selectedTrip.outbound_km) + Number(selectedTrip.return_km))}</strong></span></div>
-        <div className="panel-heading"><div><span className="eyebrow">REISEUNTERLAGEN</span><h3>{selectedTrip.evidence.length} Belege / Nachweise</h3></div>{canEditTrip(selectedTrip) && <button className="button button-dark" disabled={busy} onClick={() => { setEvidenceFor(selectedTrip); setEditingEvidence(null); }}>+ Beleg/Nachweis</button>}</div>
+        <div className="panel-heading"><div><span className="eyebrow">REISEUNTERLAGEN</span><h3>{selectedTrip.evidence.length} Belege / Nachweise</h3></div>{canEditTrip(selectedTrip) && <button className="button button-dark" disabled={busy} onClick={() => { setDroppedEvidenceFile(null); setEvidenceFor(selectedTrip); setEditingEvidence(null); }}>+ Beleg/Nachweis</button>}</div>
         {selectedTrip.evidence.length === 0 ? <p className="feature-note">Zu dieser Verwaltungsreise gibt es noch keine Belege oder Nachweise.</p> : <div className="document-list">{selectedTrip.evidence.map((item) => <div className="document-row" key={item.id}>
           <span className="document-icon">{item.evidence_type === 'receipt' ? 'EUR' : 'INFO'}</span>
           <div className="document-copy"><strong>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {item.description}</strong><small>{item.evidence_date}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name ? ` · ${item.document_name}` : ''}</small></div>
@@ -274,11 +304,12 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         {!property?.can_edit && <p className="feature-note">Für diese Wohnung hast du keine Bearbeitungsrechte.</p>}
       </section>
     </div>}
-    {evidenceFor && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) { setEvidenceFor(null); setEditingEvidence(null); } }}>
+    {evidenceFor && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEvidence(); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="evidence-modal-title">
-        <button type="button" className="modal-close" onClick={() => { setEvidenceFor(null); setEditingEvidence(null); }} aria-label="Schließen">×</button>
+        <button type="button" className="modal-close" onClick={closeEvidence} aria-label="Schließen">×</button>
         <span className="eyebrow">FAHRTBELEGE</span><h2 id="evidence-modal-title">{editingEvidence ? 'Beleg/Nachweis bearbeiten' : 'Beleg/Nachweis hinzufügen'}</h2>
         <p className="feature-note">{evidenceFor.trip_date}{evidenceFor.return_date ? ` – ${evidenceFor.return_date}` : ''} · {evidenceFor.purpose}</p>
+        {droppedEvidenceFile && <p className="success-message" role="status">Datei ausgewählt: {droppedEvidenceFile.name}</p>}
         <form className="modal-form" onSubmit={saveEvidence}>
           <div className="form-row"><label>Art<select name="evidence_type" defaultValue={editingEvidence?.evidence_type ?? 'receipt'}><option value="receipt">Rechnung / Kostenpunkt</option><option value="proof">Nachweis / Begründung</option></select></label><label>Datum<input name="evidence_date" type="date" defaultValue={editingEvidence?.evidence_date ?? evidenceFor.trip_date} required /></label></div>
           <label>Beschreibung<input name="description" maxLength={500} defaultValue={editingEvidence?.description ?? ''} required placeholder="z. B. Baumarktbeleg, Handwerkertermin" /></label>
