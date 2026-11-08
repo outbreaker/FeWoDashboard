@@ -55,6 +55,13 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .avatar-settings-controls input[type='file'] { max-width: 100%; color: var(--muted); font-size: 10px; }
 .avatar-settings-controls > small { color: var(--muted); font-size: 10px; }
 .avatar-settings-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.avatar-crop-help { margin: 0; color: var(--muted); font-size: 10px; }
+.avatar-crop-frame { position: relative; width: min(240px, calc(100vw - 72px)); aspect-ratio: 1; overflow: hidden; border: 2px solid var(--green); border-radius: 50%; background: #e8eee4; cursor: grab; touch-action: none; }
+.avatar-crop-frame:active { cursor: grabbing; }
+.avatar-crop-frame:focus-visible { outline: 3px solid #9cc9ae; outline-offset: 3px; }
+.avatar-crop-frame img { position: absolute; max-width: none; user-select: none; pointer-events: none; }
+.avatar-crop-zoom { display: grid; max-width: 240px; gap: 5px; color: var(--muted); font-size: 10px; }
+.avatar-crop-zoom input { width: 100%; accent-color: var(--green); }
 
 .main-content { min-width: 0; flex: 1; }
 .topbar { height: 68px; display: flex; align-items: center; justify-content: space-between; padding: 0 43px; border-bottom: 1px solid var(--line); background: var(--surface); }
@@ -488,6 +495,10 @@ input::placeholder { color: #aeb7b0; }
   .settings-form { grid-template-columns: minmax(0, 1fr); }
   .settings-actions { flex-direction: column-reverse; }
   .settings-actions .button { width: 100%; }
+  .avatar-settings { align-items: flex-start; flex-direction: column; }
+  .avatar-settings-controls { width: 100%; }
+  .avatar-settings-actions { width: 100%; }
+  .avatar-settings-actions .button { flex: 1; }
   .document-row { gap: 7px; }
   .document-row .text-button { padding: 4px; font-size: 8px; white-space: nowrap; }
   .property-grid { grid-template-columns: 1fr; gap: 11px; }
