@@ -45,12 +45,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .help-icon { width: 22px; height: 22px; display: grid; place-items: center; margin-bottom: 12px; border-radius: 50%; background: #e6efe7; color: #477159; font-size: 12px; font-weight: 700; }
 .help-card strong { display: block; font-size: 11px; }
 .help-card p { margin: 5px 0 0; color: #88938c; font-size: 10px; line-height: 1.55; }
-.profile-button { display: flex; width: 100%; align-items: center; gap: 9px; padding: 11px 2px 0; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; color: var(--ink); }
 .avatar { width: 32px; height: 32px; display: inline-grid; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #dce8df; color: #315d49; font-weight: 700; }
-.profile-copy { display: grid; flex: 1; gap: 3px; min-width: 0; }
-.profile-copy strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.profile-copy small { overflow: hidden; color: var(--muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.profile-button svg { width: 15px; color: #859088; }
 
 .main-content { min-width: 0; flex: 1; }
 .topbar { height: 68px; display: flex; align-items: center; justify-content: space-between; padding: 0 43px; border-bottom: 1px solid var(--line); background: var(--surface); }
@@ -58,6 +53,20 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .breadcrumb span { margin: 0 9px; color: #c3cac5; }
 .breadcrumb strong { color: #506058; font-weight: 600; }
 .topbar-actions { display: flex; align-items: center; gap: 18px; }
+.account-menu { position: relative; }
+.account-menu-trigger { display: flex; align-items: center; gap: 4px; padding: 3px; border: 0; border-radius: 20px; background: transparent; color: var(--muted); }
+.account-menu-trigger:hover, .account-menu-trigger[aria-expanded='true'] { background: var(--soft-green); }
+.account-menu-chevron { font-size: 13px; line-height: 1; }
+.account-menu-panel { position: absolute; z-index: 8; top: calc(100% + 10px); right: 0; display: grid; width: min(280px, calc(100vw - 24px)); gap: 3px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 32px #243f3526; }
+.account-menu-identity { display: grid; gap: 4px; min-width: 0; padding: 10px 11px 12px; border-bottom: 1px solid var(--line); }
+.account-menu-identity strong, .account-menu-identity small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu-identity strong { font-size: 12px; }
+.account-menu-identity small { color: var(--muted); font-size: 10px; }
+.account-menu-panel button { display: flex; min-height: 40px; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); text-align: left; font-size: 11px; }
+.account-menu-panel button:hover { background: var(--soft-green); }
+.account-menu-panel button svg { width: 16px; height: 16px; color: var(--muted); }
+.account-menu-panel .account-menu-logout { margin-top: 3px; border-top: 1px solid var(--line); border-radius: 0 0 7px 7px; color: #a64d46; }
+.account-menu-panel .account-menu-logout svg { color: inherit; }
 .tenant-selector { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; }
 .tenant-selector select { max-width: min(45vw, 360px); padding: 5px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
 .tenant-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 24px; margin-top: 24px; }
@@ -386,7 +395,8 @@ input::placeholder { color: #aeb7b0; }
 
 .dark { --page: #1e2823; --surface: #26332c; --ink: #e7ece8; --muted: #a8b1aa; --line: #3a4840; --soft-green: #304337; color: var(--ink); }
 .dark .sidebar, .dark .topbar, .dark .panel, .dark .metric-card, .dark .property-card, .dark .modal { background: var(--surface); }
-.dark .main-nav button, .dark .breadcrumb strong, .dark .profile-button, .dark .transaction-copy strong, .dark td:last-child, .dark .property-card-title h2 { color: var(--ink); }
+.dark .main-nav button, .dark .breadcrumb strong, .dark .transaction-copy strong, .dark td:last-child, .dark .property-card-title h2 { color: var(--ink); }
+.dark .account-menu-panel { background: var(--surface); }
 .dark .main-nav button.active, .dark .help-card, .dark .finance-totals, .dark .property-add-card { background: #304137; }
 .dark .main-nav button.active { color: #b8d7c0; }
 .dark .metric-highlight { background: #315d49; }
