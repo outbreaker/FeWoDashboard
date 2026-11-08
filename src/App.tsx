@@ -117,7 +117,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           <h1>Deine Ferienwohnungen.<br /><em>Alles im Blick.</em></h1>
           <p>Finanzen, Auslastung und Entwicklung an einem Ort – damit aus guten Gastgebern gute Gastgeber mit Überblick werden.</p>
         </div>
-        <div className="auth-landscape"><span>OSTSEE · SEIT 2026</span></div>
+        <div className="auth-landscape"><span>FEWO MANAGEMENT</span></div>
       </div>
       <section className="auth-form-wrap">
         <form className="auth-form" onSubmit={submit}>
@@ -329,7 +329,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   return (
     <div className={`app-shell${darkMode ? ' dark' : ''}`}>
       <aside className="sidebar">
-        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>GRAAL-MÜRITZ · OSTSEE</small></span></a>
+        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>FEWO MANAGEMENT</small></span></a>
         <div className="workspace-label">DEIN ARBEITSBEREICH</div>
         <nav className="main-nav" aria-label="Hauptnavigation">
           {canAccessTenantData && <>

@@ -1,4 +1,4 @@
-# Salz & Kiefer – Ferienwohnungs-Dashboard
+# Salz & Kiefer – FeWo Management
 
 Responsive Finanzübersicht für Ferienwohnungen. Das Frontend wird als statische React-/TypeScript-Anwendung gebaut; die REST-API läuft mit PHP 8 und MySQL, sodass auf dem Webspace kein Node.js-Backend benötigt wird.
 

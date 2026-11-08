@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "php tests/run.php && php tests/finance_api.php && php tests/documents_api.php && php tests/bookings_api.php && php tests/oauth_api.php && php tests/tenants_api.php",
     "test:exports": "node tests/tax_exports.mjs",
-    "test:deployment": "node tests/deployment_timestamp.mjs"
+    "test:deployment": "node tests/deployment_timestamp.mjs",
+    "test:branding": "node tests/branding.mjs"
   },
   "dependencies": {
     "fflate": "^0.8.3",
