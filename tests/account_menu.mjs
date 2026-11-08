@@ -25,6 +25,7 @@ assert.match(settings, /onPointerDown=\{beginCropDrag\} onPointerMove=\{moveCrop
 assert.match(settings, /type="range" min="1" max="3"/);
 assert.match(settings, /context\.drawImage\(/);
 assert.match(settings, /canvas\.toBlob\(/);
+assert.match(settings, /createImageBitmap\(file\)/);
 assert.match(settings, /api<\{ avatar_key: string \}>\('\/account\/avatar', 'POST', form\)/);
 assert.match(settings, /api<\{ avatar_key: null \}>\('\/account\/avatar', 'DELETE'\)/);
 assert.match(styles, /\.account-menu-panel \{ position: absolute/);

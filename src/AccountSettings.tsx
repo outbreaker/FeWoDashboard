@@ -18,15 +18,16 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
   onAvatarChange: (avatarKey: string | null) => void;
 }) {
   const [data, setData] = useState<AccountData | null>(null);
-  const [cropSource, setCropSource] = useState<string | null>(null);
+  const [cropBitmap, setCropBitmap] = useState<ImageBitmap | null>(null);
   const [cropDimensions, setCropDimensions] = useState<{ width: number; height: number } | null>(null);
   const [cropZoom, setCropZoom] = useState(1);
   const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
   const [avatarSaving, setAvatarSaving] = useState(false);
   const [avatarMessage, setAvatarMessage] = useState('');
   const avatarInput = useRef<HTMLInputElement>(null);
-  const cropImage = useRef<HTMLImageElement>(null);
+  const cropPreview = useRef<HTMLCanvasElement>(null);
   const dragStart = useRef<{ pointerId: number; x: number; y: number; offsetX: number; offsetY: number } | null>(null);
+  const bitmapRequest = useRef(0);
   const cropScale = cropDimensions
     ? Math.max(CROP_SIZE / cropDimensions.width, CROP_SIZE / cropDimensions.height) * cropZoom
     : 1;
@@ -35,10 +36,20 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
   const cropX = clamp(cropOffset.x, CROP_SIZE - cropImageWidth, 0);
   const cropY = clamp(cropOffset.y, CROP_SIZE - cropImageHeight, 0);
 
+  useEffect(() => () => cropBitmap?.close(), [cropBitmap]);
+
   useEffect(() => {
-    if (!cropSource) return;
-    return () => URL.revokeObjectURL(cropSource);
-  }, [cropSource]);
+    const canvas = cropPreview.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context || !cropBitmap) return;
+    context.clearRect(0, 0, CROP_SIZE, CROP_SIZE);
+    context.save();
+    context.beginPath();
+    context.arc(CROP_SIZE / 2, CROP_SIZE / 2, CROP_SIZE / 2, 0, Math.PI * 2);
+    context.clip();
+    context.drawImage(cropBitmap, cropX, cropY, cropImageWidth, cropImageHeight);
+    context.restore();
+  }, [cropBitmap, cropImageHeight, cropImageWidth, cropX, cropY]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -91,8 +102,7 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
   };
 
   const saveAvatar = async () => {
-    const image = cropImage.current;
-    if (!image || !cropDimensions) return;
+    if (!cropBitmap || !cropDimensions) return;
     setAvatarSaving(true);
     setAvatarMessage('');
     try {
@@ -103,7 +113,7 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
       if (!context) throw new Error('Das Bild konnte nicht zugeschnitten werden.');
       const sourceSize = CROP_SIZE / cropScale;
       context.drawImage(
-        image,
+        cropBitmap,
         -cropX / cropScale,
         -cropY / cropScale,
         sourceSize,
@@ -120,7 +130,7 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
       form.append('file', new File([croppedBlob], 'profile-image.jpg', { type: 'image/jpeg' }));
       const result = await api<{ avatar_key: string }>('/account/avatar', 'POST', form);
       onAvatarChange(result.avatar_key);
-      setCropSource(null);
+      setCropBitmap(null);
       setCropDimensions(null);
       setCropZoom(1);
       setCropOffset({ x: 0, y: 0 });
@@ -137,7 +147,7 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
     try {
       await api<{ avatar_key: null }>('/account/avatar', 'DELETE');
       onAvatarChange(null);
-      setCropSource(null);
+      setCropBitmap(null);
       setCropDimensions(null);
       setCropZoom(1);
       setCropOffset({ x: 0, y: 0 });
@@ -148,7 +158,8 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
     } finally { setAvatarSaving(false); }
   };
 
-  const selectAvatar = (file: File | null, input: HTMLInputElement) => {
+  const selectAvatar = async (file: File | null, input: HTMLInputElement) => {
+    const requestId = ++bitmapRequest.current;
     if (file && file.size > 5 * 1024 * 1024) {
       onError('Das Profilbild darf höchstens 5 MB groß sein.');
       input.value = '';
@@ -159,11 +170,34 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
       input.value = '';
       return;
     }
-    setCropSource(file ? URL.createObjectURL(file) : null);
+    setCropBitmap(null);
     setCropDimensions(null);
     setCropZoom(1);
     setCropOffset({ x: 0, y: 0 });
     setAvatarMessage('');
+    if (!file) return;
+    try {
+      const bitmap = await createImageBitmap(file);
+      if (requestId !== bitmapRequest.current) {
+        bitmap.close();
+        return;
+      }
+      const { width, height } = bitmap;
+      if (!width || !height || width > 4096 || height > 4096 || width * height > 16777216) {
+        bitmap.close();
+        input.value = '';
+        onError('Das Bild darf höchstens 4096 × 4096 Pixel groß sein.');
+        return;
+      }
+      const scale = Math.max(CROP_SIZE / width, CROP_SIZE / height);
+      setCropDimensions({ width, height });
+      setCropOffset({ x: (CROP_SIZE - width * scale) / 2, y: (CROP_SIZE - height * scale) / 2 });
+      setCropBitmap(bitmap);
+    } catch {
+      if (requestId !== bitmapRequest.current) return;
+      input.value = '';
+      onError('Das ausgewählte Bild konnte nicht geöffnet werden.');
+    }
   };
 
   const beginCropDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -182,12 +216,14 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
   };
 
   const changeCropZoom = (value: number) => {
-    setCropZoom(value);
     if (!cropDimensions) return;
     const scale = Math.max(CROP_SIZE / cropDimensions.width, CROP_SIZE / cropDimensions.height) * value;
+    const sourceCenterX = (CROP_SIZE / 2 - cropX) / cropScale;
+    const sourceCenterY = (CROP_SIZE / 2 - cropY) / cropScale;
+    setCropZoom(value);
     setCropOffset({
-      x: clamp(cropX, CROP_SIZE - cropDimensions.width * scale, 0),
-      y: clamp(cropY, CROP_SIZE - cropDimensions.height * scale, 0),
+      x: clamp(CROP_SIZE / 2 - sourceCenterX * scale, CROP_SIZE - cropDimensions.width * scale, 0),
+      y: clamp(CROP_SIZE / 2 - sourceCenterY * scale, CROP_SIZE - cropDimensions.height * scale, 0),
     });
   };
 
@@ -197,8 +233,8 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
       <div className="avatar-settings">
         <div className="avatar-settings-preview">{avatarKey ? <img src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="Dein aktuelles Profilbild" /> : <span aria-label="Kein Profilbild gesetzt">{userName.slice(0, 1).toUpperCase()}</span>}</div>
         <div className="avatar-settings-controls">
-          <label>Bild auswählen<input ref={avatarInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => selectAvatar(event.target.files?.[0] ?? null, event.currentTarget)} /></label>
-          {cropSource && <>
+          <label>Bild auswählen<input ref={avatarInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => void selectAvatar(event.target.files?.[0] ?? null, event.currentTarget)} /></label>
+          {cropBitmap && <>
             <p className="avatar-crop-help">Verschiebe das Bild im Rahmen und passe den Ausschnitt an.</p>
             <div className="avatar-crop-frame" role="img" aria-label="Profilbildausschnitt. Mit den Pfeiltasten verschieben." tabIndex={0}
               onPointerDown={beginCropDrag} onPointerMove={moveCrop}
@@ -211,26 +247,11 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
                 event.preventDefault();
                 setCropOffset({ x: clamp(cropX + move[0], CROP_SIZE - cropImageWidth, 0), y: clamp(cropY + move[1], CROP_SIZE - cropImageHeight, 0) });
               }}>
-              <img ref={cropImage} src={cropSource} alt="" draggable={false} onError={() => {
-                setCropSource(null);
-                setCropDimensions(null);
-                onError('Das ausgewählte Bild konnte nicht geöffnet werden.');
-              }} onLoad={(event) => {
-                const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
-                if (!width || !height || width > 4096 || height > 4096 || width * height > 16777216) {
-                  setCropSource(null);
-                  setCropDimensions(null);
-                  onError('Das Bild darf höchstens 4096 × 4096 Pixel groß sein.');
-                  return;
-                }
-                setCropDimensions({ width, height });
-                const scale = Math.max(CROP_SIZE / width, CROP_SIZE / height);
-                setCropOffset({ x: (CROP_SIZE - width * scale) / 2, y: (CROP_SIZE - height * scale) / 2 });
-              }} style={{ left: cropX, top: cropY, width: cropImageWidth, height: cropImageHeight }} />
+              <canvas ref={cropPreview} width={CROP_SIZE} height={CROP_SIZE} aria-hidden="true" />
             </div>
             <label className="avatar-crop-zoom">Zoom<input type="range" min="1" max="3" step="0.01" value={cropZoom} onChange={(event) => changeCropZoom(Number(event.target.value))} /></label>
           </>}
-          <div className="avatar-settings-actions"><button className="button button-dark" type="button" disabled={!cropSource || !cropDimensions || avatarSaving} onClick={() => void saveAvatar()}>{avatarSaving ? 'Speichert …' : 'Zuschnitt speichern'}</button>{avatarKey && <button className="button button-light" type="button" disabled={avatarSaving} onClick={() => void removeAvatar()}>Bild entfernen</button>}</div>
+          <div className="avatar-settings-actions"><button className="button button-dark" type="button" disabled={!cropBitmap || !cropDimensions || avatarSaving} onClick={() => void saveAvatar()}>{avatarSaving ? 'Speichert …' : 'Zuschnitt speichern'}</button>{avatarKey && <button className="button button-light" type="button" disabled={avatarSaving} onClick={() => void removeAvatar()}>Bild entfernen</button>}</div>
           <small>JPG, PNG oder WebP · maximal 5 MB</small>
         </div>
       </div>
