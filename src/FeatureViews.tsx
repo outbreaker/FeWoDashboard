@@ -477,6 +477,103 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
   </section>;
 }
 
+export function FinanceDocumentDrop({ properties, selectedProperty, onError, onRefresh }: {
+  properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void;
+}) {
+  const editableProperties = properties.filter((property) => property.can_edit);
+  const [propertyId, setPropertyId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [transactionKind, setTransactionKind] = useState<'income' | 'expense'>('expense');
+  const [pending, setPending] = useState<{ document: { id: number; property_id: number; original_name: string }; suggestion: InvoiceSuggestion } | null>(null);
+  const [saved, setSaved] = useState('');
+  const actionInFlight = useRef(false);
+  useEffect(() => {
+    const selected = properties.find((property) => property.can_edit && String(property.id) === selectedProperty);
+    setPropertyId(String(selected?.id ?? properties.find((property) => property.can_edit)?.id ?? ''));
+  }, [properties, selectedProperty]);
+  const processFile = async (file: File | undefined) => {
+    if (!file || actionInFlight.current) return;
+    if (!editableProperties.some((property) => String(property.id) === propertyId)) {
+      onError('Bitte zuerst eine Ferienwohnung mit Bearbeitungsrechten auswählen.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      onError('Die Datei ist zu groß. Erlaubt sind maximal 10 MB.');
+      return;
+    }
+    if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) {
+      onError('Für die automatische Belegerkennung sind PDF, JPG oder PNG erforderlich.');
+      return;
+    }
+    actionInFlight.current = true;
+    setBusy(true);
+    setSaved('');
+    let uploaded = false;
+    try {
+      const upload = new FormData();
+      upload.set('property_id', propertyId);
+      upload.set('document_type', 'Rechnung');
+      upload.set('file', file);
+      const document = await api<{ id: number }>('/documents', 'POST', upload);
+      uploaded = true;
+      const result = await api<{ suggestion: InvoiceSuggestion }>(`/documents/${document.id}/extract`, 'POST');
+      setTransactionKind('expense');
+      setPending({ document: { id: document.id, property_id: Number(propertyId), original_name: file.name }, suggestion: result.suggestion });
+    } catch (error) {
+      if (uploaded) setSaved('Das Dokument wurde im Archiv gespeichert, konnte aber nicht automatisch erkannt werden.');
+      onError(errorText(error));
+    } finally {
+      actionInFlight.current = false;
+      setBusy(false);
+    }
+  };
+  const confirmTransaction = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!pending || actionInFlight.current) return;
+    const form = new FormData(event.currentTarget);
+    actionInFlight.current = true;
+    setBusy(true);
+    try {
+      const result = await api<{ duplicate?: boolean }>('/transactions', 'POST', {
+        property_id: pending.document.property_id, document_id: pending.document.id, kind: transactionKind, category: form.get('category'),
+        amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
+      });
+      setPending(null);
+      setSaved(result.duplicate ? 'Für dieses Dokument wurde bereits eine Buchung erzeugt.' : `${transactionKind === 'income' ? 'Einnahme' : 'Ausgabe'} wurde gespeichert.`);
+      onRefresh();
+    } catch (error) { onError(errorText(error)); }
+    finally {
+      actionInFlight.current = false;
+      setBusy(false);
+    }
+  };
+  return <>
+    <article className="panel feature-card">
+      <div className="finance-document-drop-controls"><label>Ferienwohnung<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)} disabled={busy || editableProperties.length === 0}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label></div>
+      <div className={`finance-document-dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); void processFile(event.dataTransfer.files[0]); }}>
+        <strong>{dragging ? 'Beleg hier ablegen' : 'Beleg hier ablegen oder auswählen'}</strong>
+        <span>PDF, JPG oder PNG · max. 10 MB · Werte werden automatisch erkannt und können anschließend geprüft werden.</span>
+        <input aria-label="Belegdatei auswählen" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={busy || editableProperties.length === 0} onChange={(event) => { void processFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
+        {busy && <span role="status">Beleg wird hochgeladen und ausgewertet …</span>}
+      </div>
+      {saved && <p className="success-message" role="status">{saved}</p>}
+    </article>
+    {pending && <Modal title="Erkannten Beleg prüfen" onClose={() => { if (!busy) setPending(null); }}>
+      <p className="muted">{pending.document.original_name} · {properties.find((property) => property.id === pending.document.property_id)?.name}</p>
+      <form className="modal-form" onSubmit={confirmTransaction}>
+        <div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div>
+        <label>Kategorie<select key={transactionKind} name="category" defaultValue={transactionKind === 'income' ? 'Sonstige Einnahmen' : 'Sonstige Kosten'}>{(transactionKind === 'income' ? incomeCategories : invoiceCategories).map((category) => <option key={category}>{category}</option>)}</select></label>
+        <label>Betrag in €<CurrencyInput name="amount" min="0.01" defaultValue={pending.suggestion.amount} required /></label>
+        <label>Datum<input name="transaction_date" type="date" defaultValue={pending.suggestion.date ?? today()} required /></label>
+        <label>Beschreibung<input name="description" maxLength={500} defaultValue={pending.suggestion.description ?? ''} /></label>
+        <button className="button button-dark full-width" disabled={busy}>Bestätigen &amp; als {transactionKind === 'income' ? 'Einnahme' : 'Ausgabe'} speichern</button>
+        <p className="feature-note">Automatisch erkannt ({pending.suggestion.source === 'gemini' ? 'KI' : 'Texterkennung'}) – bitte Werte prüfen. Erst nach Bestätigung wird eine Buchung angelegt.</p>
+      </form>
+    </Modal>}
+  </>;
+}
+
 function TaxView({ properties, selectedProperty, dataRevision, onError, onRefresh, onOpenTrip }: { properties: Property[]; selectedProperty: string; dataRevision: number; onError: (message: string) => void; onRefresh: () => void; onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void }) {
   const writableProperties = properties.filter((property) => property.can_edit && (selectedProperty === 'all' || String(property.id) === selectedProperty));
   const [yearInput, setYearInput] = useState(String(new Date().getFullYear()));
