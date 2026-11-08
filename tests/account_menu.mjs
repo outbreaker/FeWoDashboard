@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [app, styles] = await Promise.all([
+const [app, settings, styles] = await Promise.all([
   readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/AccountSettings.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
 ]);
 
@@ -16,6 +17,12 @@ assert.match(app, /user\.role === 'admin' && <button type="button" onClick=\{\(\
 assert.match(app, /Abmelden/);
 assert.match(app, /document\.addEventListener\('pointerdown', closeOnOutsideClick\)/);
 assert.match(app, /document\.addEventListener\('keydown', closeOnEscape\)/);
+assert.doesNotMatch(app, /account-menu-chevron/);
+assert.match(app, /avatarKey \? <img className="avatar avatar-small avatar-image"/);
+assert.match(settings, /accept="image\/jpeg,image\/png,image\/webp"/);
+assert.match(settings, /api<\{ avatar_key: string \}>\('\/account\/avatar', 'POST', form\)/);
+assert.match(settings, /api<\{ avatar_key: null \}>\('\/account\/avatar', 'DELETE'\)/);
 assert.match(styles, /\.account-menu-panel \{ position: absolute/);
 assert.match(styles, /\.account-menu-panel \{ background: var\(--surface\); \}/);
-console.log('Account menu checks passed.');
+assert.match(styles, /\.avatar-settings-preview img \{ width: 100%; height: 100%; object-fit: cover; \}/);
+console.log('Account menu and profile image checks passed.');
