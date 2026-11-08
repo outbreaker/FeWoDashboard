@@ -84,7 +84,7 @@ if ($path === '/session' && $method === 'GET') {
     $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
     $sessionUser = $_SESSION['user'] ?? null;
     if (is_array($sessionUser)) {
-        $profile = database()->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE id = ?');
+        $profile = database()->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key FROM users WHERE id = ?');
         $profile->execute([(int)$sessionUser['id']]);
         $sessionUser = $profile->fetch() ?: null;
         if ($sessionUser && $sessionUser['account_status'] !== 'disabled') {
@@ -220,11 +220,11 @@ try {
                 $failure($error->getMessage());
             }
         } else {
-            $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
+            $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties, u.avatar_key FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
             $lookup->execute([$provider, (string)$profile['sub']]);
             $oauthUser = $lookup->fetch();
             if (!$oauthUser) {
-                $emailLookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE email = ?');
+                $emailLookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key FROM users WHERE email = ?');
                 $emailLookup->execute([strtolower((string)$profile['email'])]);
                 $oauthUser = $emailLookup->fetch();
                 if ($oauthUser && ($profile['email_verified'] ?? false) !== true) {
@@ -310,7 +310,7 @@ try {
         session_regenerate_id(true);
         $_SESSION['user'] = [
             'id' => $registeredId, 'name' => $name, 'email' => $email, 'role' => $role,
-            'account_status' => $status, 'can_create_properties' => (bool)$canCreate,
+            'account_status' => $status, 'can_create_properties' => (bool)$canCreate, 'avatar_key' => null,
         ];
         respond(['user' => $_SESSION['user']], 201);
     }
@@ -318,7 +318,7 @@ try {
     if ($path === '/login' && $method === 'POST') {
         $input = request_data();
         $email = strtolower(trim((string)($input['email'] ?? '')));
-        $statement = $db->prepare('SELECT id, name, email, password_hash, role, account_status, can_create_properties FROM users WHERE email = ?');
+        $statement = $db->prepare('SELECT id, name, email, password_hash, role, account_status, can_create_properties, avatar_key FROM users WHERE email = ?');
         $statement->execute([$email]);
         $user = $statement->fetch();
         if (!$user || !password_verify((string)($input['password'] ?? ''), $user['password_hash'])) {
@@ -410,7 +410,7 @@ try {
 
     $user = require_user();
     $userId = (int)$user['id'];
-    $currentUser = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties FROM users WHERE id = ?');
+    $currentUser = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key FROM users WHERE id = ?');
     $currentUser->execute([$userId]);
     $user = $currentUser->fetch();
     if (!$user || $user['account_status'] === 'disabled') {
@@ -422,6 +422,103 @@ try {
     $_SESSION['user'] = $user;
     if ($user['account_status'] === 'pending' && $path !== '/logout') {
         respond(['error' => 'Dein Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
+    }
+
+    if ($path === '/account/avatar' && $method === 'GET') {
+        $avatarKey = (string)($user['avatar_key'] ?? '');
+        if (preg_match('/\A([a-f0-9]{48})\.(jpg|png|webp)\z/', $avatarKey, $matches) !== 1) {
+            respond(['error' => 'Kein Profilbild vorhanden.'], 404);
+        }
+        $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
+        $file = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'avatars' . DIRECTORY_SEPARATOR . $avatarKey;
+        if (!is_file($file)) {
+            respond(['error' => 'Profilbild wurde nicht gefunden.'], 404);
+        }
+        $mime = ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'][$matches[2]];
+        header('Content-Type: ' . $mime);
+        header('Content-Length: ' . filesize($file));
+        header('Cache-Control: private, max-age=31536000, immutable');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'; sandbox");
+        header('Content-Disposition: inline; filename="profile-image.' . $matches[2] . '"');
+        session_write_close();
+        readfile($file);
+        exit;
+    }
+
+    if ($path === '/account/avatar' && $method === 'POST') {
+        if (empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+            respond(['error' => 'Das Profilbild überschreitet das Serverlimit. Bitte eine kleinere Datei wählen.'], 413);
+        }
+        $upload = $_FILES['file'] ?? null;
+        $uploadError = is_array($upload) ? ($upload['error'] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE;
+        if (in_array($uploadError, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
+            respond(['error' => 'Das Profilbild darf höchstens 5 MB groß sein.'], 413);
+        }
+        if ($uploadError !== UPLOAD_ERR_OK || !is_array($upload) || !is_uploaded_file((string)($upload['tmp_name'] ?? ''))) {
+            respond(['error' => 'Bitte wähle ein Profilbild aus.'], 422);
+        }
+        $fileSize = filesize((string)$upload['tmp_name']);
+        if ($fileSize === false || $fileSize <= 0) {
+            respond(['error' => 'Die Bilddatei ist leer oder ungültig.'], 422);
+        }
+        if ($fileSize > 5 * 1024 * 1024) {
+            respond(['error' => 'Das Profilbild darf höchstens 5 MB groß sein.'], 413);
+        }
+        $image = @getimagesize((string)$upload['tmp_name']);
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file((string)$upload['tmp_name']);
+        $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        if ($image === false || !isset($extensions[$mime]) || ($image['mime'] ?? '') !== $mime
+            || $image[0] < 1 || $image[1] < 1 || $image[0] > 4096 || $image[1] > 4096
+            || $image[0] * $image[1] > 16777216) {
+            respond(['error' => 'Erlaubt sind gültige JPG-, PNG- oder WebP-Bilder bis 4096 × 4096 Pixel.'], 422);
+        }
+
+        $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
+        $directory = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'avatars';
+        if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
+            respond(['error' => 'Der Profilbildspeicher ist nicht verfügbar.'], 500);
+        }
+        chmod($directory, 0700);
+        $avatarKey = bin2hex(random_bytes(24)) . '.' . $extensions[$mime];
+        $file = $directory . DIRECTORY_SEPARATOR . $avatarKey;
+        try {
+            if (!move_uploaded_file((string)$upload['tmp_name'], $file) || !chmod($file, 0600)) {
+                throw new RuntimeException('Could not store profile image');
+            }
+            $update = $db->prepare('UPDATE users SET avatar_key = ? WHERE id = ?');
+            $update->execute([$avatarKey, $userId]);
+        } catch (Throwable $error) {
+            if (is_file($file) && !unlink($file)) {
+                error_log('Could not remove failed profile image upload');
+            }
+            error_log('Profile image upload failed: ' . $error->getMessage());
+            respond(['error' => 'Das Profilbild konnte nicht gespeichert werden. Bitte den Betreiber kontaktieren.'], 500);
+        }
+        $oldKey = (string)($user['avatar_key'] ?? '');
+        if (preg_match('/\A[a-f0-9]{48}\.(jpg|png|webp)\z/', $oldKey) === 1) {
+            $oldFile = $directory . DIRECTORY_SEPARATOR . $oldKey;
+            if (is_file($oldFile) && !unlink($oldFile)) {
+                error_log('Could not remove replaced profile image');
+            }
+        }
+        $_SESSION['user']['avatar_key'] = $avatarKey;
+        respond(['avatar_key' => $avatarKey]);
+    }
+
+    if ($path === '/account/avatar' && $method === 'DELETE') {
+        $oldKey = (string)($user['avatar_key'] ?? '');
+        $update = $db->prepare('UPDATE users SET avatar_key = NULL WHERE id = ?');
+        $update->execute([$userId]);
+        $_SESSION['user']['avatar_key'] = null;
+        if (preg_match('/\A[a-f0-9]{48}\.(jpg|png|webp)\z/', $oldKey) === 1) {
+            $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
+            $file = rtrim($storage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'avatars' . DIRECTORY_SEPARATOR . $oldKey;
+            if (is_file($file) && !unlink($file)) {
+                error_log('Could not remove deleted profile image');
+            }
+        }
+        respond(['avatar_key' => null]);
     }
 
     if ($path === '/account/password' && $method === 'PUT') {

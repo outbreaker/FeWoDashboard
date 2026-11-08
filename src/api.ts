@@ -4,6 +4,7 @@ export interface User {
   id: number;
   name: string;
   email: string;
+  avatar_key: string | null;
   role: 'admin' | 'user';
   account_status: 'pending' | 'active' | 'disabled';
   can_create_properties: boolean;
