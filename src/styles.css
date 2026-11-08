@@ -516,6 +516,10 @@ input::placeholder { color: #aeb7b0; }
   .auth-landscape { height: 50%; }
   .auth-form-wrap { min-height: 430px; padding: 40px 25px; }
 }
+
+@media (max-width: 468px) {
+  .sidebar::after { position: absolute; top: 0; right: 0; bottom: 0; display: grid; width: 30px; place-items: center; background: linear-gradient(90deg, transparent, var(--surface) 45%); color: var(--green); content: '›'; font-size: 22px; pointer-events: none; }
+}
 @media (max-width: 390px) {
   .metric-card { padding: 11px; }
   .metric-top { font-size: 8px; }

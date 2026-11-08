@@ -357,12 +357,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
         <nav className="main-nav" aria-label="Hauptnavigation">
           {canAccessTenantData && <>
           <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>
-          <button className={view === 'properties' ? 'active' : ''} onClick={() => setView('properties')}><Icon name="home" /> Ferienwohnungen <span className="nav-count">{propertyCount}</span></button>
           <button className={view === 'finances' ? 'active' : ''} onClick={() => setView('finances')}><Icon name="receipt" /> Einnahmen &amp; Ausgaben</button>
-          <button className={view === 'loans' ? 'active' : ''} onClick={() => setView('loans')}><Icon name="bank" /> Kredite</button>
-          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}><Icon name="booking" /> Buchung</button>
+          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}><Icon name="booking" /> Buchungen</button>
           <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
-          <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuern &amp; EÜR</button>
+          <button className={view === 'loans' ? 'active' : ''} onClick={() => setView('loans')}><Icon name="bank" /> Kredite</button>
+          <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuerübersicht</button>
           </>}
         </nav>
         <div className="sidebar-bottom">
