@@ -9,6 +9,16 @@ const [app, styles] = await Promise.all([
 const mainNavigation = app.match(/<nav className="main-nav"[\s\S]*?<\/nav>/)?.[0];
 assert.ok(mainNavigation);
 
+const metricGrid = app.match(/<section className="metric-grid"[\s\S]*?<\/section>/)?.[0];
+assert.ok(metricGrid);
+const metricLabels = [...metricGrid.matchAll(/<span>([^<]+)<\/span>/g)]
+  .map(([, label]) => label);
+assert.deepEqual(metricLabels, ['Einnahmen im Monat', 'Ausgaben im Monat', 'Summe Monat', 'Summe Jahr']);
+assert.match(metricGrid, /euro\(monthlySum\)/);
+assert.match(metricGrid, /euro\(yearlySum\)/);
+assert.match(app, /const monthlySum = Number\(totals\.income_month \?\? 0\) - Number\(totals\.expense_month \?\? 0\)/);
+assert.match(app, /const yearlySum = Number\(totals\.income_year \?\? 0\) - Number\(totals\.expense_year \?\? 0\)/);
+
 const labels = [...mainNavigation.matchAll(/<Icon name="[^"]+" \/> ([^<]+)/g)]
   .map(([, label]) => label.replace(/&amp;/g, '&').trim());
 assert.deepEqual(labels, ['Überblick', 'Einnahmen & Ausgaben', 'Buchungen', 'Dokumente', 'Kredite', 'Steuerübersicht']);

@@ -324,6 +324,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   };
 
   const totals = dashboard?.totals ?? {};
+  const monthlySum = Number(totals.income_month ?? 0) - Number(totals.expense_month ?? 0);
+  const yearlySum = Number(totals.income_year ?? 0) - Number(totals.expense_year ?? 0);
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
@@ -403,10 +405,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
 
           {view === 'overview' && propertyCount > 0 && <>
             <section className="metric-grid" aria-label="Kennzahlen">
-              <article className="metric-card"><div className="metric-top"><span>Einnahmen heute</span><span className="metric-icon green">↗</span></div><strong>{euro(totals.income_today)}</strong><small>Aktueller Tag</small></article>
               <article className="metric-card"><div className="metric-top"><span>Einnahmen im Monat</span><span className="metric-icon green">↗</span></div><strong>{euro(totals.income_month)}</strong><small>{selectedPeriodLabel}</small></article>
               <article className="metric-card"><div className="metric-top"><span>Ausgaben im Monat</span><span className="metric-icon rose">↘</span></div><strong>{euro(totals.expense_month)}</strong><small>{selectedPeriodLabel} · inkl. Kreditraten {euro(totals.expense_loans_month)} und regelmäßige Ausgaben {euro(totals.expense_recurring_month)}</small></article>
-              <article className="metric-card metric-highlight"><div className="metric-top"><span>Gewinn gesamt</span><span className="metric-icon pale">✳</span></div><strong>{euro(totals.profit)}</strong>              <small>Bis heute, inkl. Kreditraten und regelmäßiger Ausgaben</small></article>
+              <article className="metric-card"><div className="metric-top"><span>Summe Monat</span><span className="metric-icon pale">✳</span></div><strong>{euro(monthlySum)}</strong><small>{selectedPeriodLabel} · Einnahmen abzüglich Ausgaben</small></article>
+              <article className="metric-card metric-highlight"><div className="metric-top"><span>Summe Jahr</span><span className="metric-icon pale">✳</span></div><strong>{euro(yearlySum)}</strong><small>{selectedYear} · Einnahmen abzüglich Ausgaben</small></article>
             </section>
             <section className="overview-grid">
               <AnalyticsChart propertyId={selectedProperty} dataRevision={dataRevision} />
