@@ -441,6 +441,7 @@ try {
         header('X-Content-Type-Options: nosniff');
         header("Content-Security-Policy: default-src 'none'; sandbox");
         header('Content-Disposition: inline; filename="profile-image.' . $matches[2] . '"');
+        session_write_close();
         readfile($file);
         exit;
     }
