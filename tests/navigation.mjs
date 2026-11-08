@@ -18,6 +18,8 @@ assert.match(metricGrid, /euro\(monthlySum\)/);
 assert.match(metricGrid, /euro\(yearlySum\)/);
 assert.match(app, /const monthlySum = Number\(totals\.income_month \?\? 0\) - Number\(totals\.expense_month \?\? 0\)/);
 assert.match(app, /const yearlySum = Number\(totals\.income_year \?\? 0\) - Number\(totals\.expense_year \?\? 0\)/);
+assert.match(app, /const currentYear = new Date\(\)\.getFullYear\(\)/);
+assert.match(app, /const yearOptions = \[\.\.\.Array\.from\(\{ length: 7 \}, \(_, index\) => currentYear - 1 \+ index\), Number\(selectedYear\)\]/);
 
 const labels = [...mainNavigation.matchAll(/<Icon name="[^"]+" \/> ([^<]+)/g)]
   .map(([, label]) => label.replace(/&amp;/g, '&').trim());

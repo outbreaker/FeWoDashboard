@@ -327,6 +327,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const monthlySum = Number(totals.income_month ?? 0) - Number(totals.expense_month ?? 0);
   const yearlySum = Number(totals.income_year ?? 0) - Number(totals.expense_year ?? 0);
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
+  const currentYear = new Date().getFullYear();
+  const yearOptions = [...Array.from({ length: 7 }, (_, index) => currentYear - 1 + index), Number(selectedYear)];
   const propertyCount = properties.length;
   const greetingName = user.name.split(' ')[0];
   const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
@@ -387,7 +389,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
             {!managementView && selectedTenant !== null && <div className="heading-actions">
               <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
               {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
-              {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set([new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1, Number(selectedYear)])].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>}
+              {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set(yearOptions)].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>}
               {view === 'finances' && canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
               {view === 'bookings' && editableProperties.length > 0 && <>
                 <button className="button button-light booking-heading-action" onClick={() => triggerBookingAction('trip')}>＋ Fahrt erfassen</button>
