@@ -16,6 +16,8 @@ interface TripEvidence {
 }
 
 interface TripDocument { id: number; original_name: string }
+interface EvidencePrefill { date: string; description: string; amount: string | number }
+interface EvidenceSuggestion { amount: number | null; date: string | null; description: string | null; source: string }
 
 type TripType = 'round_trip' | 'outbound' | 'return';
 
@@ -47,6 +49,10 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [evidenceDocuments, setEvidenceDocuments] = useState<TripDocument[]>([]);
   const [droppedEvidenceFile, setDroppedEvidenceFile] = useState<File | null>(null);
   const [evidenceDragging, setEvidenceDragging] = useState(false);
+  const [uploadedEvidenceDocumentId, setUploadedEvidenceDocumentId] = useState<number | null>(null);
+  const [evidencePrefill, setEvidencePrefill] = useState<EvidencePrefill | null>(null);
+  const [evidenceFormRevision, setEvidenceFormRevision] = useState(0);
+  const [analyzingEvidence, setAnalyzingEvidence] = useState(false);
   const editableProperties = properties.filter((item) => item.can_edit);
   const property = properties.find((item) => String(item.id) === propertyId);
   const selectedTrip = trips.find((trip) => trip.id === selectedTripId) ?? null;
@@ -164,8 +170,9 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     setBusy(true);
     try {
       const selectedDocument = form.get('document_id');
-      let documentId: string | number | null = typeof selectedDocument === 'string' && selectedDocument !== '' ? selectedDocument : null;
-      if (file) {
+      let documentId: string | number | null = typeof selectedDocument === 'string' && selectedDocument !== ''
+        ? selectedDocument : uploadedEvidenceDocumentId;
+      if (file && uploadedEvidenceDocumentId === null) {
         const upload = new FormData();
         upload.set('property_id', String(evidenceFor.property_id));
         upload.set('document_type', form.get('evidence_type') === 'receipt' ? 'Rechnung' : 'Sonstiges');
@@ -183,11 +190,58 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         document_id: documentId,
       };
       await api(`/trips/${evidenceFor.id}/evidence${editingEvidence ? `/${editingEvidence.id}` : ''}`, editingEvidence ? 'PUT' : 'POST', input);
-      setEvidenceFor(null); setEditingEvidence(null); setDroppedEvidenceFile(null); setRevision((value) => value + 1); onRefresh();
+      closeEvidence(); setRevision((value) => value + 1); onRefresh();
     } catch (error) { onError(message(error)); }
     finally { setBusy(false); }
   };
-  const closeEvidence = () => { setEvidenceFor(null); setEditingEvidence(null); setDroppedEvidenceFile(null); };
+  const closeEvidence = () => {
+    if (analyzingEvidence) return;
+    setEvidenceFor(null);
+    setEditingEvidence(null);
+    setDroppedEvidenceFile(null);
+    setUploadedEvidenceDocumentId(null);
+    setEvidencePrefill(null);
+    setAnalyzingEvidence(false);
+  };
+  const openEvidence = (trip: Trip, evidence: TripEvidence | null = null) => {
+    setEvidenceFor(trip);
+    setEditingEvidence(evidence);
+    setDroppedEvidenceFile(null);
+    setUploadedEvidenceDocumentId(null);
+    setEvidencePrefill(null);
+    setEvidenceFormRevision((revision) => revision + 1);
+  };
+  const analyzeDroppedEvidence = async () => {
+    if (!evidenceFor || !droppedEvidenceFile || busy || analyzingEvidence) return;
+    if (!/\.(pdf|jpe?g|png)$/i.test(droppedEvidenceFile.name)) {
+      onError('Die automatische Belegerkennung unterstützt PDF, JPG und PNG.');
+      return;
+    }
+    setAnalyzingEvidence(true);
+    setBusy(true);
+    try {
+      let documentId = uploadedEvidenceDocumentId;
+      if (documentId === null) {
+        const upload = new FormData();
+        upload.set('property_id', String(evidenceFor.property_id));
+        upload.set('document_type', 'Rechnung');
+        upload.set('document_date', evidencePrefill?.date ?? evidenceFor.trip_date);
+        upload.set('description', evidencePrefill?.description ?? '');
+        upload.set('file', droppedEvidenceFile);
+        const uploaded = await api<{ id: number }>('/documents', 'POST', upload);
+        documentId = uploaded.id;
+        setUploadedEvidenceDocumentId(documentId);
+      }
+      const { suggestion } = await api<{ suggestion: EvidenceSuggestion }>(`/documents/${documentId}/extract`, 'POST');
+      setEvidencePrefill({
+        date: suggestion.date ?? evidencePrefill?.date ?? evidenceFor.trip_date,
+        description: suggestion.description ?? evidencePrefill?.description ?? '',
+        amount: suggestion.amount ?? evidencePrefill?.amount ?? '',
+      });
+      setEvidenceFormRevision((revision) => revision + 1);
+    } catch (error) { onError(message(error)); }
+    finally { setAnalyzingEvidence(false); setBusy(false); }
+  };
   const handleEvidenceDrop = (event: DragEvent<HTMLDivElement>, trip: Trip) => {
     event.preventDefault();
     setEvidenceDragging(false);
@@ -203,6 +257,9 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       return;
     }
     setDroppedEvidenceFile(file);
+    setUploadedEvidenceDocumentId(null);
+    setEvidencePrefill({ date: trip.trip_date, description: '', amount: '' });
+    setEvidenceFormRevision((revision) => revision + 1);
     setEvidenceFor(trip);
     setEditingEvidence(null);
   };
@@ -244,12 +301,12 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       </div>}
       {!editingTrip ? <>
         <div className="finance-totals"><span><small>Hin (km)</small><strong>{taxMoney(Number(selectedTrip.outbound_km))}</strong></span><span><small>Zurück (km)</small><strong>{taxMoney(Number(selectedTrip.return_km))}</strong></span><span><small>Gesamt (km)</small><strong>{taxMoney(Number(selectedTrip.outbound_km) + Number(selectedTrip.return_km))}</strong></span></div>
-        <div className="panel-heading"><div><span className="eyebrow">REISEUNTERLAGEN</span><h3>{selectedTrip.evidence.length} Belege / Nachweise</h3></div>{canEditTrip(selectedTrip) && <button className="button button-dark" disabled={busy} onClick={() => { setDroppedEvidenceFile(null); setEvidenceFor(selectedTrip); setEditingEvidence(null); }}>+ Beleg/Nachweis</button>}</div>
+        <div className="panel-heading"><div><span className="eyebrow">REISEUNTERLAGEN</span><h3>{selectedTrip.evidence.length} Belege / Nachweise</h3></div>{canEditTrip(selectedTrip) && <button className="button button-dark" disabled={busy} onClick={() => openEvidence(selectedTrip)}>+ Beleg/Nachweis</button>}</div>
         {selectedTrip.evidence.length === 0 ? <p className="feature-note">Zu dieser Verwaltungsreise gibt es noch keine Belege oder Nachweise.</p> : <div className="document-list">{selectedTrip.evidence.map((item) => <div className="document-row" key={item.id}>
           <span className="document-icon">{item.evidence_type === 'receipt' ? 'EUR' : 'INFO'}</span>
           <div className="document-copy"><strong>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {item.description}</strong><small>{item.evidence_date}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name ? ` · ${item.document_name}` : ''}</small></div>
           {item.document_id && <a className="text-button" href={apiUrl(`/documents/${item.document_id}/download`)}>Datei öffnen</a>}
-          {canEditTrip(selectedTrip) && <button className="text-button" disabled={busy} onClick={() => { setEvidenceFor(selectedTrip); setEditingEvidence(item); }}>Bearbeiten</button>}
+          {canEditTrip(selectedTrip) && <button className="text-button" disabled={busy} onClick={() => openEvidence(selectedTrip, item)}>Bearbeiten</button>}
           {canEditTrip(selectedTrip) && <button className="text-button" disabled={busy} onClick={() => void removeEvidence(selectedTrip, item)}>Löschen</button>}
         </div>)}</div>}
         <div className="feature-actions">{canCopyTrip(selectedTrip) && <button className="button button-light" disabled={busy} onClick={() => createTripFrom(selectedTrip)}>Neue Fahrt aus dieser Fahrt erstellen</button>}{canEditTrip(selectedTrip) && <button className="button button-light" disabled={busy} onClick={() => startEditingTrip(selectedTrip)}>Fahrt bearbeiten</button>}{canEditTrip(selectedTrip) && <button className="text-button" disabled={busy} onClick={() => void removeTrip(selectedTrip)}>Fahrt löschen</button>}</div>
@@ -306,14 +363,15 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     </div>}
     {evidenceFor && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEvidence(); }}>
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="evidence-modal-title">
-        <button type="button" className="modal-close" onClick={closeEvidence} aria-label="Schließen">×</button>
+        <button type="button" className="modal-close" onClick={closeEvidence} disabled={busy} aria-label="Schließen">×</button>
         <span className="eyebrow">FAHRTBELEGE</span><h2 id="evidence-modal-title">{editingEvidence ? 'Beleg/Nachweis bearbeiten' : 'Beleg/Nachweis hinzufügen'}</h2>
         <p className="feature-note">{evidenceFor.trip_date}{evidenceFor.return_date ? ` – ${evidenceFor.return_date}` : ''} · {evidenceFor.purpose}</p>
         {droppedEvidenceFile && <p className="success-message" role="status">Datei ausgewählt: {droppedEvidenceFile.name}</p>}
-        <form className="modal-form" onSubmit={saveEvidence}>
-          <div className="form-row"><label>Art<select name="evidence_type" defaultValue={editingEvidence?.evidence_type ?? 'receipt'}><option value="receipt">Rechnung / Kostenpunkt</option><option value="proof">Nachweis / Begründung</option></select></label><label>Datum<input name="evidence_date" type="date" defaultValue={editingEvidence?.evidence_date ?? evidenceFor.trip_date} required /></label></div>
-          <label>Beschreibung<input name="description" maxLength={500} defaultValue={editingEvidence?.description ?? ''} required placeholder="z. B. Baumarktbeleg, Handwerkertermin" /></label>
-          <label>Betrag in € (bei Rechnung erforderlich)<CurrencyInput name="amount" min="0.01" max="10000000" defaultValue={editingEvidence?.amount ?? ''} /></label>
+        {droppedEvidenceFile && <div className="feature-actions"><button type="button" className="button button-light" onClick={() => void analyzeDroppedEvidence()} disabled={busy || !/\.(pdf|jpe?g|png)$/i.test(droppedEvidenceFile.name)}>{analyzingEvidence ? 'Analysiert …' : 'Mit KI analysieren &amp; Felder ausfüllen'}</button></div>}
+        <form key={evidenceFormRevision} className="modal-form" onSubmit={saveEvidence}>
+          <div className="form-row"><label>Art<select name="evidence_type" defaultValue={editingEvidence?.evidence_type ?? 'receipt'}><option value="receipt">Rechnung / Kostenpunkt</option><option value="proof">Nachweis / Begründung</option></select></label><label>Datum<input name="evidence_date" type="date" defaultValue={evidencePrefill?.date ?? editingEvidence?.evidence_date ?? evidenceFor.trip_date} required /></label></div>
+          <label>Beschreibung<input name="description" maxLength={500} defaultValue={evidencePrefill?.description ?? editingEvidence?.description ?? ''} required placeholder="z. B. Baumarktbeleg, Handwerkertermin" /></label>
+          <label>Betrag in € (bei Rechnung erforderlich)<CurrencyInput name="amount" min="0.01" max="10000000" defaultValue={evidencePrefill?.amount ?? editingEvidence?.amount ?? ''} /></label>
           <label>Vorhandenes Dokument verknüpfen (optional)<select name="document_id" defaultValue={editingEvidence?.document_id ?? ''}><option value="">Kein vorhandenes Dokument</option>{evidenceDocuments.map((document) => <option key={document.id} value={document.id}>{document.original_name}</option>)}</select></label>
           <label>Neues Dokument direkt hochladen (optional)<input name="new_document" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" /></label>
           <p className="feature-note">Wähle ein vorhandenes Dokument oder lade eine neue Datei hoch (max. 10 MB; PDF, JPG, PNG, XLSX, DOCX). Die neue Datei wird im Dokumentenarchiv gespeichert und mit diesem Nachweis verknüpft. Belegbeträge werden nicht automatisch als Ausgabe gebucht.</p>
