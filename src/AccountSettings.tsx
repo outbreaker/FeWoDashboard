@@ -1,5 +1,5 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { api } from './api';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { api, apiUrl } from './api';
 import PasswordInput from './PasswordInput';
 
 interface AccountData {
@@ -7,8 +7,17 @@ interface AccountData {
   google_login_email: string;
 }
 
-export default function AccountSettings({ onError }: { onError: (message: string) => void }) {
+export default function AccountSettings({ onError, avatarKey, userName, onAvatarChange }: {
+  onError: (message: string) => void;
+  avatarKey: string | null;
+  userName: string;
+  onAvatarChange: (avatarKey: string | null) => void;
+}) {
   const [data, setData] = useState<AccountData | null>(null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarSaving, setAvatarSaving] = useState(false);
+  const [avatarMessage, setAvatarMessage] = useState('');
+  const avatarInput = useRef<HTMLInputElement>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -60,7 +69,69 @@ export default function AccountSettings({ onError }: { onError: (message: string
     } finally { setPasswordSaving(false); }
   };
 
+  const saveAvatar = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!avatarFile) return;
+    setAvatarSaving(true);
+    setAvatarMessage('');
+    try {
+      const form = new FormData();
+      form.append('file', avatarFile);
+      const result = await api<{ avatar_key: string }>('/account/avatar', 'POST', form);
+      onAvatarChange(result.avatar_key);
+      setAvatarFile(null);
+      if (avatarInput.current) avatarInput.current.value = '';
+      setAvatarMessage('Profilbild gespeichert.');
+    } catch (issue) {
+      onError(issue instanceof Error ? issue.message : 'Profilbild konnte nicht gespeichert werden.');
+    } finally { setAvatarSaving(false); }
+  };
+
+  const removeAvatar = async () => {
+    setAvatarSaving(true);
+    setAvatarMessage('');
+    try {
+      await api<{ avatar_key: null }>('/account/avatar', 'DELETE');
+      onAvatarChange(null);
+      setAvatarFile(null);
+      if (avatarInput.current) avatarInput.current.value = '';
+      setAvatarMessage('Profilbild entfernt.');
+    } catch (issue) {
+      onError(issue instanceof Error ? issue.message : 'Profilbild konnte nicht entfernt werden.');
+    } finally { setAvatarSaving(false); }
+  };
+
   return <>
+    <section className="panel feature-card">
+      <div className="panel-heading"><div><span className="eyebrow">MEIN KONTO</span><h2>Profilbild</h2></div></div>
+      <form className="avatar-settings" onSubmit={(event) => void saveAvatar(event)}>
+        <div className="avatar-settings-preview">{avatarKey ? <img src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="Dein aktuelles Profilbild" /> : <span aria-label="Kein Profilbild gesetzt">{userName.slice(0, 1).toUpperCase()}</span>}</div>
+        <div className="avatar-settings-controls">
+          <label>Bild auswählen<input ref={avatarInput} type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+            const file = event.target.files?.[0] ?? null;
+            if (file && file.size > 5 * 1024 * 1024) {
+              setAvatarFile(null);
+              setAvatarMessage('');
+              onError('Das Profilbild darf höchstens 5 MB groß sein.');
+              event.target.value = '';
+              return;
+            }
+            if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+              setAvatarFile(null);
+              setAvatarMessage('');
+              onError('Erlaubt sind JPG-, PNG- oder WebP-Bilder.');
+              event.target.value = '';
+              return;
+            }
+            setAvatarFile(file);
+            setAvatarMessage('');
+          }} /></label>
+          <div className="avatar-settings-actions"><button className="button button-dark" disabled={!avatarFile || avatarSaving}>{avatarSaving ? 'Speichert …' : 'Bild speichern'}</button>{avatarKey && <button className="button button-light" type="button" disabled={avatarSaving} onClick={() => void removeAvatar()}>Bild entfernen</button>}</div>
+          <small>JPG, PNG oder WebP · maximal 5 MB</small>
+        </div>
+      </form>
+      {avatarMessage && <p className="success-message" role="status">{avatarMessage}</p>}
+    </section>
     <section className="panel feature-card">
       <div className="panel-heading"><div><span className="eyebrow">MEIN KONTO</span><h2>Google-Anmeldung</h2></div></div>
       {!data ? <p className="muted">Lädt …</p> : <>
