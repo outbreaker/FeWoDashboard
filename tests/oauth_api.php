@@ -132,6 +132,8 @@ try {
     $changedHash = $db->query('SELECT password_hash FROM users WHERE id = ' . (int)$adminId)->fetchColumn();
     $equal('New password stored', password_verify($changePassword['password'], $changedHash), true);
     $equal('Old password removed', password_verify($password, $changedHash), false);
+    $equal('Password change increments session version', (int)$db->query('SELECT session_version FROM users WHERE id = ' . (int)$adminId)->fetchColumn(), 1);
+    $equal('Password change keeps current session active', $request('/session')['data']['user']['id'], $adminId);
     $password = $changePassword['password'];
     $alias = ['google_login_email' => 'Extra@Googlemail.com', 'password' => $password];
     $equal('Alias update requires CSRF', $request('/account/google-email', 'PUT', $alias, false)['status'], 403);
@@ -180,6 +182,8 @@ try {
     $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')->execute([$pending['id'], hash('sha256', $token), date('Y-m-d H:i:s', time() + 3600)]);
     $equal('Password reset requires matching passwords', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password, 'password_confirmation' => 'DifferentPassword123!'])['status'], 422);
     $equal('Google account can set a password via reset', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password, 'password_confirmation' => $password])['status'], 200);
+    $equal('Password reset increments session version', (int)$db->query('SELECT session_version FROM users WHERE id = ' . (int)$pending['id'])->fetchColumn(), 1);
+    $equal('Password reset invalidates existing session', $request('/session')['data']['user'], null);
     $equal('Google account password login remains active', $request('/login', 'POST', ['email' => 'extra@googlemail.com', 'password' => $password])['data']['user']['account_status'], 'active');
     $request('/session');
     $equal('Unverified email rejected', $oauth(array_replace($profile('unverified@example.test', 'unverified'), ['email_verified' => false]))['location'], $base . '/?oauth=failed&reason=profile_invalid');
@@ -205,6 +209,8 @@ try {
     $equal('Non-admin can save own alias', $request('/account/google-email', 'PUT', ['google_login_email' => 'regular-google@example.test', 'password' => $password])['status'], 200);
     $equal('Non-admin cannot access Gemini settings', $request('/settings')['status'], 403);
     $equal('Non-admin alias does not change primary', $request('/account/google-email')['data']['email'], 'regular@example.test');
+    $db->exec('UPDATE users SET session_version = session_version + 1 WHERE id = ' . (int)$regularId);
+    $equal('Stale session cannot access protected API', $request('/tenants')['status'], 401);
     $request('/logout', 'POST', []);
     $request('/session');
     $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);

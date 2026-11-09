@@ -124,6 +124,8 @@ try {
         (4, 1, 1, 0, 1), (4, 3, 1, 1, 2), (5, 1, 0, 1, 1)");
     $propertiesBefore = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/012_tenants.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/019_user_session_versions.sql'));
+    $equal('User session version defaults to zero', (int)$db->query('SELECT session_version FROM users WHERE id = 1')->fetchColumn(), 0);
     $db->exec("INSERT INTO property_trips (user_id, property_id, trip_date, purpose, origin_address, destination_address, outbound_km, return_km, distance_source) VALUES (1, 1, '2026-01-30', 'Trip fixture', 'Origin', 'Destination', 10, 10, 'manual')");
     $tripId = (int)$db->lastInsertId();
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/013_trip_evidence.sql'));
