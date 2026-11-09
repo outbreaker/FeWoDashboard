@@ -68,11 +68,11 @@ function google_login_user(PDO $db, array $profile): array
     $db->beginTransaction();
     try {
         $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
-        $lookup = $db->prepare("SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties, u.avatar_key FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = 'google' AND o.subject = ?");
+        $lookup = $db->prepare("SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties, u.avatar_key, u.session_version FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = 'google' AND o.subject = ?");
         $lookup->execute([$profile['sub']]);
         $user = $lookup->fetch();
         if (!$user) {
-            $lookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key FROM users WHERE email = ? OR id IN (SELECT user_id FROM google_login_emails WHERE email = ?)');
+            $lookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key, session_version FROM users WHERE email = ? OR id IN (SELECT user_id FROM google_login_emails WHERE email = ?)');
             $lookup->execute([$email, $email]);
             $matches = $lookup->fetchAll();
             if (count($matches) > 1) {
@@ -90,7 +90,8 @@ function google_login_user(PDO $db, array $profile): array
                 $insert->execute([$name, $email, password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT)]);
                 $user = [
                     'id' => (int)$db->lastInsertId(), 'name' => $name, 'email' => $email,
-                    'role' => 'user', 'account_status' => 'active', 'can_create_properties' => false, 'avatar_key' => null,
+                    'role' => 'user', 'account_status' => 'active', 'can_create_properties' => false,
+                    'avatar_key' => null, 'session_version' => 0,
                 ];
             }
             if ($user['account_status'] === 'disabled') {

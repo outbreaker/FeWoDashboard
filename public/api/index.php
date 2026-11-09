@@ -84,14 +84,22 @@ if ($path === '/session' && $method === 'GET') {
     $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
     $sessionUser = $_SESSION['user'] ?? null;
     if (is_array($sessionUser)) {
-        $profile = database()->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key FROM users WHERE id = ?');
+        $storedSessionVersion = (int)($sessionUser['session_version'] ?? 0);
+        $profile = database()->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key, session_version FROM users WHERE id = ?');
         $profile->execute([(int)$sessionUser['id']]);
         $sessionUser = $profile->fetch() ?: null;
-        if ($sessionUser && $sessionUser['account_status'] !== 'disabled') {
+        if ($sessionUser && $sessionUser['account_status'] !== 'disabled'
+            && (int)$sessionUser['session_version'] === $storedSessionVersion) {
+            $sessionVersion = (int)$sessionUser['session_version'];
             $sessionUser['id'] = (int)$sessionUser['id'];
             $sessionUser['can_create_properties'] = (bool)$sessionUser['can_create_properties'];
+            unset($sessionUser['session_version']);
             $_SESSION['user'] = $sessionUser;
+            $_SESSION['user']['session_version'] = $sessionVersion;
         } else {
+            if ($sessionUser && (int)$sessionUser['session_version'] !== $storedSessionVersion) {
+                session_regenerate_id(true);
+            }
             $sessionUser = null;
             unset($_SESSION['user']);
         }
@@ -220,11 +228,11 @@ try {
                 $failure($error->getMessage());
             }
         } else {
-            $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties, u.avatar_key FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
+            $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties, u.avatar_key, u.session_version FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
             $lookup->execute([$provider, (string)$profile['sub']]);
             $oauthUser = $lookup->fetch();
             if (!$oauthUser) {
-                $emailLookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key FROM users WHERE email = ?');
+                $emailLookup = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key, session_version FROM users WHERE email = ?');
                 $emailLookup->execute([strtolower((string)$profile['email'])]);
                 $oauthUser = $emailLookup->fetch();
                 if ($oauthUser && ($profile['email_verified'] ?? false) !== true) {
@@ -308,17 +316,19 @@ try {
             throw $error;
         }
         session_regenerate_id(true);
-        $_SESSION['user'] = [
+        $registeredUser = [
             'id' => $registeredId, 'name' => $name, 'email' => $email, 'role' => $role,
             'account_status' => $status, 'can_create_properties' => (bool)$canCreate, 'avatar_key' => null,
         ];
-        respond(['user' => $_SESSION['user']], 201);
+        $_SESSION['user'] = $registeredUser;
+        $_SESSION['user']['session_version'] = 0;
+        respond(['user' => $registeredUser], 201);
     }
 
     if ($path === '/login' && $method === 'POST') {
         $input = request_data();
         $email = strtolower(trim((string)($input['email'] ?? '')));
-        $statement = $db->prepare('SELECT id, name, email, password_hash, role, account_status, can_create_properties, avatar_key FROM users WHERE email = ?');
+        $statement = $db->prepare('SELECT id, name, email, password_hash, role, account_status, can_create_properties, avatar_key, session_version FROM users WHERE email = ?');
         $statement->execute([$email]);
         $user = $statement->fetch();
         if (!$user || !password_verify((string)($input['password'] ?? ''), $user['password_hash'])) {
@@ -328,10 +338,12 @@ try {
             respond(['error' => 'Dieses Konto wurde durch den Administrator deaktiviert.'], 403);
         }
         session_regenerate_id(true);
-        unset($user['password_hash']);
+        $sessionVersion = (int)$user['session_version'];
+        unset($user['password_hash'], $user['session_version']);
         $user['id'] = (int)$user['id'];
         $user['can_create_properties'] = (bool)$user['can_create_properties'];
         $_SESSION['user'] = $user;
+        $_SESSION['user']['session_version'] = $sessionVersion;
         respond(['user' => $user]);
     }
 
@@ -394,7 +406,7 @@ try {
                 $db->rollBack();
                 respond(['error' => 'Der Link wurde bereits verwendet.'], 422);
             }
-            $update = $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+            $update = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $update->execute([password_hash($password, PASSWORD_DEFAULT), (int)$reset['user_id']]);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([(new DateTimeImmutable())->format('Y-m-d H:i:s'), (int)$reset['user_id']]);
@@ -410,16 +422,25 @@ try {
 
     $user = require_user();
     $userId = (int)$user['id'];
-    $currentUser = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key FROM users WHERE id = ?');
+    $storedSessionVersion = (int)($user['session_version'] ?? 0);
+    $currentUser = $db->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key, session_version FROM users WHERE id = ?');
     $currentUser->execute([$userId]);
     $user = $currentUser->fetch();
     if (!$user || $user['account_status'] === 'disabled') {
         unset($_SESSION['user']);
         respond(['error' => 'Dieses Konto ist nicht verfügbar.'], 403);
     }
+    if ((int)$user['session_version'] !== $storedSessionVersion) {
+        unset($_SESSION['user']);
+        session_regenerate_id(true);
+        respond(['error' => 'Bitte melden Sie sich erneut an.'], 401);
+    }
+    $sessionVersion = (int)$user['session_version'];
     $user['id'] = (int)$user['id'];
     $user['can_create_properties'] = (bool)$user['can_create_properties'];
+    unset($user['session_version']);
     $_SESSION['user'] = $user;
+    $_SESSION['user']['session_version'] = $sessionVersion;
     if ($user['account_status'] === 'pending' && $path !== '/logout') {
         respond(['error' => 'Dein Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
     }
@@ -542,15 +563,19 @@ try {
         $now = (new DateTimeImmutable())->format('Y-m-d H:i:s');
         $db->beginTransaction();
         try {
-            $updatePassword = $db->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+            $updatePassword = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $updatePassword->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([$now, $userId]);
+            $versionQuery = $db->prepare('SELECT session_version FROM users WHERE id = ?');
+            $versionQuery->execute([$userId]);
+            $newSessionVersion = (int)$versionQuery->fetchColumn();
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
             throw $error;
         }
+        $_SESSION['user']['session_version'] = $newSessionVersion;
         session_regenerate_id(true);
         respond(['message' => 'Dein Passwort wurde geändert.']);
     }
