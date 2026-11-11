@@ -35,6 +35,8 @@ function Impressum() {
       </address>
       <h2>Kontakt</h2>
       <p>E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a><br />Telefon: [Telefonnummer, sofern vorhanden]</p>
+      <h2>Hosting und technische Umsetzung</h2>
+      <p>Webhosting: <a href="https://www.1blu.de/unternehmen/unternehmensgeschichte/">1blu</a><br />Erstellt von: Christian Lange</p>
       <h2>Registereintrag</h2>
       <p>[Register, Registergericht und Registernummer eintragen, sofern vorhanden; andernfalls diesen Abschnitt entfernen.]</p>
       <h2>Umsatzsteuer-ID</h2>
@@ -60,7 +62,7 @@ function PrivacyPolicy() {
         E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a>
       </address>
       <h2>2. Hosting und Serverzugriffe</h2>
-      <p>Die Anwendung wird nach Angabe des Betreibers auf einem Webspace bei 1blu betrieben. Die konkrete juristische Vertragspartei, der Serverstandort, die eingesetzten Unterauftragnehmer und die Angaben zum Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) sind vom Betreiber anhand seines Hosting-Vertrags zu ergänzen. Beim Aufruf können technisch erforderliche Verbindungsdaten wie IP-Adresse, Zeitpunkt, angeforderte Adresse, Referrer, Browser-/Betriebssystemangaben und HTTP-Status in Serverprotokollen verarbeitet werden. Umfang und Löschfristen richten sich nach der tatsächlichen Serverkonfiguration und den Vereinbarungen mit dem Hoster.</p>
+      <p>Die Anwendung wird nach Angabe des Betreibers bei <a href="https://www.1blu.de/unternehmen/unternehmensgeschichte/">1blu</a> gehostet. Die konkrete juristische Vertragspartei, der Serverstandort, die eingesetzten Unterauftragnehmer und die Angaben zum Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) sind vom Betreiber anhand seines Hosting-Vertrags zu ergänzen. Beim Aufruf können technisch erforderliche Verbindungsdaten wie IP-Adresse, Zeitpunkt, angeforderte Adresse, Referrer, Browser-/Betriebssystemangaben und HTTP-Status in Serverprotokollen verarbeitet werden. Umfang und Löschfristen richten sich nach der tatsächlichen Serverkonfiguration und den Vereinbarungen mit dem Hoster.</p>
       <h2>3. Konten, Anmeldung und Anwendungssitzung</h2>
       <p>Bei Registrierung und Nutzung werden Name, E-Mail-Adresse, gehashte Passwörter, Kontostatus und – falls hochgeladen – Profilbild verarbeitet, um Konten bereitzustellen und zu sichern. Für Anmeldung, CSRF-Schutz und optionale OAuth-Anmeldung verwendet die API ein notwendiges Sitzungs-Cookie. Es ist als HttpOnly und SameSite=Lax konfiguriert; im Produktivbetrieb wird es bei HTTPS als Secure-Cookie gesetzt. Das Cookie enthält keine Dashboarddaten. Die Anwendung speichert außerdem die gewünschte Darstellung (Hell-/Dunkelmodus) im lokalen Browser-Speicher.</p>
       <p>Rechtsgrundlage für die Bereitstellung des Nutzerkontos ist Art. 6 Abs. 1 lit. b DSGVO; Sicherheitsmaßnahmen und notwendige Protokollierung beruhen auf Art. 6 Abs. 1 lit. f DSGVO. Einwilligungsbedürftige Analyse- oder Werbe-Tracker werden von der Anwendung nicht eingebunden.</p>
