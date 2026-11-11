@@ -13,7 +13,11 @@ assert.match(legal, /Datenschutzerklärung/);
 assert.match(legal, /Vertrag zur Auftragsverarbeitung/);
 assert.match(legal, /Google Gemini API/);
 assert.match(legal, /OpenRouteService/);
-assert.match(legal, /Vor Veröffentlichung ausfüllen/);
+assert.match(legal, /dashboard@salz-und-kiefer\.de/);
+assert.match(legal, /Webspace bei 1blu/);
+assert.match(legal, /Benutzerkonten bleiben dabei bestehen/);
+assert.match(legal, /Vor Veröffentlichung ergänzen/);
+assert.match(legal, /outbreaker\.org in dieser Umgebung nicht abrufbar/);
 assert.match(entry, /legalPageForPath\(window\.location\.pathname\)/);
 assert.match(app, /<LegalLinks \/>/);
 

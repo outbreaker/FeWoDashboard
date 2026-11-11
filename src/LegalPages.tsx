@@ -24,7 +24,7 @@ function Impressum() {
   return (
     <article>
       <h1>Impressum</h1>
-      <p className="legal-notice"><strong>Vor Veröffentlichung ausfüllen:</strong> Die markierten Angaben zum Betreiber und zur ladungsfähigen Anschrift sind nicht im Repository hinterlegt. Diese Vorlage ist ohne sie kein vollständiges Impressum.</p>
+      <p className="legal-notice"><strong>Vor Veröffentlichung ausfüllen:</strong> Betreibername und ladungsfähige Anschrift waren auf outbreaker.org in dieser Umgebung nicht abrufbar. Die markierten Angaben müssen ergänzt werden; ohne sie ist dieses Impressum unvollständig.</p>
       <h2>Angaben gemäß § 5 DDG</h2>
       <address>
         [Vor- und Nachname oder vollständiger Unternehmensname]<br />
@@ -34,7 +34,7 @@ function Impressum() {
         [Land]
       </address>
       <h2>Kontakt</h2>
-      <p>E-Mail: [E-Mail-Adresse des Betreibers]<br />Telefon: [Telefonnummer, sofern vorhanden]</p>
+      <p>E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a><br />Telefon: [Telefonnummer, sofern vorhanden]</p>
       <h2>Registereintrag</h2>
       <p>[Register, Registergericht und Registernummer eintragen, sofern vorhanden; andernfalls diesen Abschnitt entfernen.]</p>
       <h2>Umsatzsteuer-ID</h2>
@@ -52,21 +52,21 @@ function PrivacyPolicy() {
   return (
     <article>
       <h1>Datenschutzerklärung</h1>
-      <p className="legal-notice"><strong>Betreiberangaben ergänzen:</strong> Verantwortlicher, Hosting-Vertragspartner, Aufbewahrungsfristen und zuständige Datenschutzaufsichtsbehörde müssen vor dem Produktivbetrieb anhand der tatsächlichen Konfiguration vervollständigt werden.</p>
+      <p className="legal-notice"><strong>Vor Veröffentlichung ergänzen:</strong> Betreibername und Anschrift waren auf outbreaker.org in dieser Umgebung nicht abrufbar. Außerdem müssen Hosting-Vertragspartner, konkrete Aufbewahrungsfristen und zuständige Datenschutzaufsichtsbehörde anhand der tatsächlichen Konfiguration ergänzt werden.</p>
       <h2>1. Verantwortlicher</h2>
       <address>
         [Vor- und Nachname oder vollständiger Unternehmensname]<br />
         [Straße und Hausnummer, Postleitzahl und Ort]<br />
-        E-Mail: [E-Mail-Adresse für Datenschutzanfragen]
+        E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a>
       </address>
       <h2>2. Hosting und Serverzugriffe</h2>
-      <p>Diese Anwendung wird auf einem Webspace bei 1blu betrieben. Die konkrete juristische Vertragspartei, der Serverstandort, die eingesetzten Unterauftragnehmer und die Angaben zum Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) sind vom Betreiber anhand seines Hosting-Vertrags zu ergänzen. Beim Aufruf können technisch erforderliche Verbindungsdaten wie IP-Adresse, Zeitpunkt, angeforderte Adresse, Referrer, Browser-/Betriebssystemangaben und HTTP-Status in Serverprotokollen verarbeitet werden. Umfang und Löschfristen richten sich nach der tatsächlichen Serverkonfiguration und den Vereinbarungen mit dem Hoster.</p>
+      <p>Die Anwendung wird nach Angabe des Betreibers auf einem Webspace bei 1blu betrieben. Die konkrete juristische Vertragspartei, der Serverstandort, die eingesetzten Unterauftragnehmer und die Angaben zum Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) sind vom Betreiber anhand seines Hosting-Vertrags zu ergänzen. Beim Aufruf können technisch erforderliche Verbindungsdaten wie IP-Adresse, Zeitpunkt, angeforderte Adresse, Referrer, Browser-/Betriebssystemangaben und HTTP-Status in Serverprotokollen verarbeitet werden. Umfang und Löschfristen richten sich nach der tatsächlichen Serverkonfiguration und den Vereinbarungen mit dem Hoster.</p>
       <h2>3. Konten, Anmeldung und Anwendungssitzung</h2>
       <p>Bei Registrierung und Nutzung werden Name, E-Mail-Adresse, gehashte Passwörter, Kontostatus und – falls hochgeladen – Profilbild verarbeitet, um Konten bereitzustellen und zu sichern. Für Anmeldung, CSRF-Schutz und optionale OAuth-Anmeldung verwendet die API ein notwendiges Sitzungs-Cookie. Es ist als HttpOnly und SameSite=Lax konfiguriert; im Produktivbetrieb wird es bei HTTPS als Secure-Cookie gesetzt. Das Cookie enthält keine Dashboarddaten. Die Anwendung speichert außerdem die gewünschte Darstellung (Hell-/Dunkelmodus) im lokalen Browser-Speicher.</p>
       <p>Rechtsgrundlage für die Bereitstellung des Nutzerkontos ist Art. 6 Abs. 1 lit. b DSGVO; Sicherheitsmaßnahmen und notwendige Protokollierung beruhen auf Art. 6 Abs. 1 lit. f DSGVO. Einwilligungsbedürftige Analyse- oder Werbe-Tracker werden von der Anwendung nicht eingebunden.</p>
       <h2>4. Vom Nutzer gespeicherte Daten</h2>
       <p>Je nach Nutzung verarbeitet die Anwendung Angaben zu Ferienwohnungen und deren Adressen, Buchungen, Fahrten, Einnahmen und Ausgaben, Krediten, Steuerübersichten, Einladungen und Mitgliedschaften sowie hochgeladene Dokumente und Belege. Diese Daten werden für die vom Nutzer angeforderten Verwaltungs-, Berechnungs-, Anzeige- und Exportfunktionen verarbeitet (Art. 6 Abs. 1 lit. b DSGVO). Daten sind für die jeweiligen Mandanten und freigegebenen Mitglieder entsprechend ihrer Berechtigungen zugänglich.</p>
-      <p>Dokumente werden auf dem Server gespeichert. Der Betreiber muss den tatsächlich verwendeten Speicherort, Sicherungszeitraum und Löschprozess anhand der Deployment-Konfiguration ergänzen. Bitte nur Daten und Dokumente hochladen, die für die Nutzung erforderlich sind.</p>
+      <p>Dokumente werden auf dem Server gespeichert. Beim Löschen eines Mandanten durch einen Plattformadministrator werden die diesem Mandanten zugeordneten Anwendungsdaten aus der Datenbank gelöscht; die zugehörigen Dokumentdateien werden anschließend ebenfalls entfernt. Falls Dateien technisch nicht gelöscht werden können, wird der Betreiber darauf hingewiesen. Benutzerkonten und Daten anderer Mandanten werden dadurch nicht gelöscht. Der Betreiber muss Speicherort, Sicherungszeitraum und Löschfristen von Serverprotokollen und Sicherungskopien anhand der Deployment-Konfiguration ergänzen. Bitte nur Daten und Dokumente hochladen, die für die Nutzung erforderlich sind.</p>
       <h2>5. Passwort-Wiederherstellung und optionale Anmeldedienste</h2>
       <p>Bei einer angeforderten Passwort-Wiederherstellung werden E-Mail-Adresse und ein zeitlich begrenzter Einmal-Link verarbeitet. Der Versand erfolgt über die auf dem Server konfigurierte PHP-Mail-Funktion; der Betreiber muss den tatsächlichen Mail-Dienst und dessen Datenschutzinformationen ergänzen.</p>
       <p>Wenn Google- oder Microsoft-Anmeldung eingerichtet und von Ihnen gewählt wird, werden Sie zum jeweiligen Anbieter weitergeleitet. Zur Anmeldung werden die erforderlichen OAuth-Daten (insbesondere Anmeldeanfrage, Kennung und E-Mail-Adresse) zwischen der Anwendung und dem ausgewählten Anbieter ausgetauscht. Maßgeblich sind ergänzend die Datenschutzhinweise des Anbieters: <a href="https://policies.google.com/privacy">Google</a> und <a href="https://privacy.microsoft.com/privacystatement">Microsoft</a>.</p>
@@ -77,7 +77,7 @@ function PrivacyPolicy() {
       <h2>7. Empfänger und Übermittlungen</h2>
       <p>Zugriff auf gespeicherte Inhalte haben der Betreiber sowie Mitglieder, denen der jeweilige Nutzer Zugriff auf einen Mandanten erteilt hat. Hosting-, E-Mail-, OAuth-, OCR- und Routenanbieter erhalten Daten nur, soweit dies für die jeweilige Funktion erforderlich ist und der Dienst aktiviert beziehungsweise von Ihnen aufgerufen wurde. Eine Übermittlung in Länder außerhalb des Europäischen Wirtschaftsraums kann bei externen Anbietern nicht ohne Prüfung ihrer konkreten Konfiguration ausgeschlossen werden; der Betreiber muss die hierfür verwendete Rechtsgrundlage und Schutzmaßnahmen ergänzen.</p>
       <h2>8. Speicherdauer</h2>
-      <p>Kontodaten und Inhalte werden gespeichert, solange das Konto beziehungsweise die jeweilige Funktion genutzt wird und keine Löschung erfolgt. Gesetzliche Aufbewahrungspflichten können eine längere Speicherung einzelner geschäftlicher oder steuerrelevanter Daten erfordern. Protokoll-, E-Mail- und Sicherungskopien werden nach den tatsächlichen Fristen des Hosters und der konfigurierten Dienste gelöscht. Der Betreiber muss diese konkreten Fristen sowie den Umgang mit Kontolöschungen und Sicherungskopien ergänzen.</p>
+      <p>Mandantenbezogene Daten werden bis zur Löschung des jeweiligen Mandanten gespeichert. Ein Plattformadministrator kann den Mandanten löschen; die zugehörigen Daten in der Anwendungsdatenbank werden dann gelöscht und die zugehörigen Dokumentdateien anschließend entfernt. Benutzerkonten bleiben dabei bestehen und müssen separat gelöscht werden. Technische Sicherungskopien und Serverprotokolle können nach den jeweiligen Aufbewahrungsfristen des Hosters fortbestehen; ihre konkreten Fristen muss der Betreiber anhand der Hosting- und Deployment-Konfiguration ergänzen. Gesetzliche Aufbewahrungspflichten können eine längere Speicherung einzelner geschäftlicher oder steuerrelevanter Daten erfordern.</p>
       <h2>9. Ihre Rechte</h2>
       <p>Sie haben im Rahmen der gesetzlichen Voraussetzungen das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit sowie Widerspruch gegen Verarbeitungen auf Grundlage berechtigter Interessen. Eine erteilte Einwilligung können Sie jederzeit mit Wirkung für die Zukunft widerrufen. Außerdem können Sie sich bei einer Datenschutzaufsichtsbehörde beschweren. Zuständige Aufsichtsbehörde: [Name und Kontakt der zuständigen Datenschutzaufsichtsbehörde].</p>
       <p>Für Anfragen wenden Sie sich an die oben genannte verantwortliche Stelle. Sie können außerdem die Berichtigung Ihrer Kontodaten und die Löschung Ihres Kontos beim Betreiber beantragen. Gesetzliche Pflichten und Rechte anderer Personen können einer vollständigen Löschung entgegenstehen.</p>
