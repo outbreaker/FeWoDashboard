@@ -13,6 +13,7 @@ import DeploymentTimestamp from './DeploymentTimestamp';
 import TenantPanel from './TenantPanel';
 import CurrencyInput from './CurrencyInput';
 import PasswordInput from './PasswordInput';
+import { LegalLinks } from './LegalPages';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
 
@@ -143,7 +144,7 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           {mode !== 'reset' && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}
           {(mode === 'forgot' || mode === 'reset') && <p className="auth-switch"><button type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>{mode === 'reset' ? 'Zur Anmeldung' : 'Zurück zur Anmeldung'}</button></p>}
         </form>
-        <footer>Mit Ruhe verwalten. Mit Klarheit entscheiden.<DeploymentTimestamp /></footer>
+        <footer>Mit Ruhe verwalten. Mit Klarheit entscheiden.<LegalLinks /><DeploymentTimestamp /></footer>
       </section>
     </main>
   );
@@ -164,7 +165,7 @@ function App() {
   };
   if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
   if (!user) return <>{error && <p className="form-error" role="alert">{error}</p>}<AuthScreen onLogin={setUser} resetToken={resetToken} /></>;
-  if (user.account_status !== 'active') return <main className="account-pending"><h1>Konto nicht freigegeben</h1><p>Bitte den Plattformadministrator kontaktieren.</p>{error && <p role="alert">{error}</p>}<button className="button button-dark" onClick={() => void logout()}>Abmelden</button></main>;
+  if (user.account_status !== 'active') return <main className="account-pending"><h1>Konto nicht freigegeben</h1><p>Bitte den Plattformadministrator kontaktieren.</p>{error && <p role="alert">{error}</p>}<button className="button button-dark" onClick={() => void logout()}>Abmelden</button><LegalLinks /></main>;
   return <Workspace key={user.id} user={user} onLogout={logout} />;
 }
 
@@ -431,7 +432,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           {(['loans', 'bookings', 'documents', 'tax'] as const).includes(view as 'loans' | 'bookings' | 'documents' | 'tax') && <FeatureViews view={view as 'loans' | 'bookings' | 'documents' | 'tax'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} />}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
-          <footer><DeploymentTimestamp /></footer>
+          <footer><LegalLinks /><DeploymentTimestamp /></footer>
         </div>
       </main>
 
