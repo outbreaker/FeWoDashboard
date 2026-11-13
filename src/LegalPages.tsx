@@ -24,26 +24,20 @@ function Impressum() {
   return (
     <article>
       <h1>Impressum</h1>
-      <p className="legal-notice"><strong>Vor Veröffentlichung ausfüllen:</strong> Betreibername und ladungsfähige Anschrift waren auf outbreaker.org in dieser Umgebung nicht abrufbar. Die markierten Angaben müssen ergänzt werden; ohne sie ist dieses Impressum unvollständig.</p>
       <h2>Angaben gemäß § 5 DDG</h2>
       <address>
-        [Vor- und Nachname oder vollständiger Unternehmensname]<br />
-        [Rechtsform und vertretungsberechtigte Person, falls zutreffend]<br />
-        [Straße und Hausnummer]<br />
-        [Postleitzahl und Ort]<br />
-        [Land]
+        Christian Lange<br />
+        Busentscher Weg 30<br />
+        15370 Fredersdorf-Vogelsdorf<br />
+        Deutschland
       </address>
       <h2>Kontakt</h2>
-      <p>E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a><br />Telefon: [Telefonnummer, sofern vorhanden]</p>
+      <p>E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a><br />
       <h2>Hosting und technische Umsetzung</h2>
       <p>Webhosting: <a href="https://www.1blu.de/unternehmen/unternehmensgeschichte/">1blu</a><br />Erstellt von: Christian Lange</p>
-      <h2>Registereintrag</h2>
-      <p>[Register, Registergericht und Registernummer eintragen, sofern vorhanden; andernfalls diesen Abschnitt entfernen.]</p>
-      <h2>Umsatzsteuer-ID</h2>
-      <p>[Umsatzsteuer-Identifikationsnummer nach § 27a UStG eintragen, sofern vorhanden; andernfalls diesen Abschnitt entfernen.]</p>
       <h2>Verantwortlich für den Inhalt</h2>
       <p>Verantwortlich nach § 18 Abs. 2 MStV:</p>
-      <address>[Name und ladungsfähige Anschrift der inhaltlich verantwortlichen Person]</address>
+      <address>Christian Lange</address>
       <h2>Hinweis zur Anwendung</h2>
       <p>Die Anwendung dient der Verwaltung und Übersicht von Ferienwohnungs-, Buchungs- und Finanzdaten. Sie ersetzt keine steuerliche, rechtliche oder finanzielle Beratung. Angaben und Auswertungen sind durch die Nutzerinnen und Nutzer zu prüfen.</p>
     </article>
