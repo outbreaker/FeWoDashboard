@@ -48,11 +48,13 @@ function PrivacyPolicy() {
   return (
     <article>
       <h1>Datenschutzerklärung</h1>
-      <p className="legal-notice"><strong>Vor Veröffentlichung ergänzen:</strong> Betreibername und Anschrift waren auf outbreaker.org in dieser Umgebung nicht abrufbar. Außerdem müssen Hosting-Vertragspartner, konkrete Aufbewahrungsfristen und zuständige Datenschutzaufsichtsbehörde anhand der tatsächlichen Konfiguration ergänzt werden.</p>
+      <p className="legal-notice">
       <h2>1. Verantwortlicher</h2>
       <address>
-        [Vor- und Nachname oder vollständiger Unternehmensname]<br />
-        [Straße und Hausnummer, Postleitzahl und Ort]<br />
+        Christian Lange<br />
+        Busentscher Weg 30<br />
+        15370 Fredersdorf-Vogelsdorf<br />
+        Deutschland<br />
         E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a>
       </address>
       <h2>2. Hosting und Serverzugriffe</h2>
