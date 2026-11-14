@@ -6,6 +6,11 @@ const [legal, entry, app] = await Promise.all([
   readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
 ]);
+const registrationAckStart = app.lastIndexOf('{isRegister && <>', app.indexOf('name="privacy_policy_accepted"'));
+const registrationAckFields = app.slice(registrationAckStart, app.indexOf('{error &&', registrationAckStart));
+const loginOauthStart = app.indexOf("{mode === 'login' && !register && oauthProviders.length > 0");
+const registrationOauthStart = app.indexOf('{isRegister && oauthProviders.some');
+const loginOauthFields = app.slice(loginOauthStart, registrationOauthStart);
 
 assert.match(legal, /page === 'impressum' \|\| page === 'datenschutz' \|\| page === 'nutzungshinweis'/);
 assert.match(legal, /Angaben gemäß § 5 DDG/);
@@ -26,12 +31,17 @@ assert.match(legal, /Zwingende gesetzliche Haftung bleibt unberührt/);
 assert.match(legal, /github\.com\/outbreaker\/FeWoDashboard\/issues/);
 assert.match(entry, /legalPageForPath\(window\.location\.pathname\)/);
 assert.match(app, /<LegalLinks \/>/);
-assert.match(app, /name="privacy_policy_accepted" required/);
-assert.match(app, /name="usage_notice_accepted" required/);
-assert.match(app, /privacy_policy_accepted: form\.get\('privacy_policy_accepted'\) === 'on'/);
-assert.match(app, /usage_notice_accepted: form\.get\('usage_notice_accepted'\) === 'on'/);
-assert.match(app, /checked=\{oauthPrivacyAcknowledged\}/);
-assert.match(app, /checked=\{oauthUsageNoticeAcknowledged\}/);
+assert.ok(registrationAckStart >= 0);
+assert.match(registrationAckFields, /name="privacy_policy_accepted"/);
+assert.match(registrationAckFields, /name="usage_notice_accepted"/);
+assert.match(registrationAckFields, /required/);
+assert.match(app, /privacy_policy_accepted: privacyAcknowledged/);
+assert.match(app, /usage_notice_accepted: usageNoticeAcknowledged/);
 assert.match(app, /api\('\/oauth\/acknowledgements', 'POST'/);
+assert.match(app, /startOAuth\('google', true\)/);
+assert.match(app, /start\?intent=register/);
+assert.ok(loginOauthStart >= 0);
+assert.doesNotMatch(loginOauthFields, /auth-acknowledgment/);
+assert.doesNotMatch(app, /oauthPrivacyAcknowledged|oauthUsageNoticeAcknowledged/);
 
 console.log('Public legal pages and navigation checks passed.');
