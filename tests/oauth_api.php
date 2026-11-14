@@ -98,11 +98,11 @@ try {
         if (isset($data['csrf'])) $csrf = $data['csrf'];
         return ['status' => $status, 'location' => $location, 'data' => $data];
     };
-    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google', bool $acknowledge = true) use ($request, $equal, $base): array {
-        if ($provider === 'google' && $acknowledge) {
+    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google', bool $acknowledge = true, bool $registering = false) use ($request, $equal, $base): array {
+        if ($provider === 'google' && $registering && $acknowledge) {
             $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
         }
-        $start = $request('/oauth/' . $provider . '/start');
+        $start = $request('/oauth/' . $provider . '/start' . ($registering ? '?intent=register' : ''));
         $equal('OAuth starts with redirect', $start['status'], 302);
         parse_str(parse_url($start['location'], PHP_URL_QUERY), $parameters);
         $equal('PR callback URL', $parameters['redirect_uri'], $base . '/api/oauth/' . $provider . '/callback');
@@ -131,7 +131,8 @@ try {
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
-    $equal('Google account creation requires legal acknowledgement', $oauth($profile('new-google@example.test', 'new-google'), null, 'google', false)['location'], $base . '/?oauth=failed&reason=legal_acknowledgement_required');
+    $equal('Google registration start requires legal acknowledgement', $request('/oauth/google/start?intent=register')['status'], 422);
+    $equal('Google login cannot create an account', $oauth($profile('new-google@example.test', 'new-google'), null, 'google', false)['location'], $base . '/?oauth=failed&reason=registration_required');
     $equal('Rejected Google registration creates no account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'new-google@example.test'")->fetchColumn(), 0);
     $request('/session');
     $changePassword = [
@@ -178,7 +179,7 @@ try {
     $equal('Primary address cannot be set as alias', $request('/account/google-email', 'PUT', ['google_login_email' => 'admin@example.test', 'password' => $password])['status'], 422);
     $equal('Alias removal succeeds', $request('/account/google-email', 'PUT', ['google_login_email' => '', 'password' => $password])['status'], 200);
     $equal('Old Google identities revoked', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 0);
-    $equal('Removed alias no longer logs into original account', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
+    $equal('Removed alias requires explicit registration', $oauth($profile('extra@googlemail.com', 'extra'), null, 'google', true, true)['location'], $base . '/');
     $pending = $request('/session')['data']['user'];
     $equal('Removed address gets new account', $pending['id'] !== $adminId, true);
     $equal('New Google account is active', $pending['account_status'], 'active');

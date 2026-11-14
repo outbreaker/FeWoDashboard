@@ -56,7 +56,7 @@ function save_google_login_email(PDO $db, int $userId, string $email, string $pa
     }
 }
 
-function google_login_user(PDO $db, array $profile, bool $legalAcknowledged = false): array
+function google_login_user(PDO $db, array $profile, bool $legalAcknowledged = false, bool $allowRegistration = false): array
 {
     if (!isset($profile['sub'], $profile['email']) || !is_string($profile['sub']) || $profile['sub'] === ''
         || strlen($profile['sub']) > 255 || !is_string($profile['email'])
@@ -82,6 +82,9 @@ function google_login_user(PDO $db, array $profile, bool $legalAcknowledged = fa
             if (!$user) {
                 if ((int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn() === 0) {
                     throw new DomainException('admin_setup_required');
+                }
+                if (!$allowRegistration) {
+                    throw new DomainException('registration_required');
                 }
                 if (!$legalAcknowledged) {
                     throw new DomainException('legal_acknowledgement_required');
