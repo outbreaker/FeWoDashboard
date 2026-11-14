@@ -56,7 +56,7 @@ function save_google_login_email(PDO $db, int $userId, string $email, string $pa
     }
 }
 
-function google_login_user(PDO $db, array $profile): array
+function google_login_user(PDO $db, array $profile, bool $legalAcknowledged = false): array
 {
     if (!isset($profile['sub'], $profile['email']) || !is_string($profile['sub']) || $profile['sub'] === ''
         || strlen($profile['sub']) > 255 || !is_string($profile['email'])
@@ -83,6 +83,9 @@ function google_login_user(PDO $db, array $profile): array
                 if ((int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn() === 0) {
                     throw new DomainException('admin_setup_required');
                 }
+                if (!$legalAcknowledged) {
+                    throw new DomainException('legal_acknowledgement_required');
+                }
                 $name = isset($profile['name']) && is_string($profile['name']) ? trim($profile['name']) : '';
                 $name = $name === '' ? $email : $name;
                 $name = mb_substr($name, 0, 120);
@@ -98,6 +101,9 @@ function google_login_user(PDO $db, array $profile): array
                 throw new DomainException('account_disabled');
             }
             $db->prepare("INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (?, 'google', ?)")->execute([(int)$user['id'], $profile['sub']]);
+        }
+        if ($legalAcknowledged) {
+            $db->prepare('UPDATE users SET privacy_policy_accepted_at = CURRENT_TIMESTAMP, usage_notice_accepted_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$user['id']]);
         }
         if ($user['account_status'] === 'disabled') {
             throw new DomainException('account_disabled');

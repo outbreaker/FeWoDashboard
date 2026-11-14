@@ -98,7 +98,10 @@ try {
         if (isset($data['csrf'])) $csrf = $data['csrf'];
         return ['status' => $status, 'location' => $location, 'data' => $data];
     };
-    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google') use ($request, $equal, $base): array {
+    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google', bool $acknowledge = true) use ($request, $equal, $base): array {
+        if ($provider === 'google' && $acknowledge) {
+            $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
+        }
         $start = $request('/oauth/' . $provider . '/start');
         $equal('OAuth starts with redirect', $start['status'], 302);
         parse_str(parse_url($start['location'], PHP_URL_QUERY), $parameters);
@@ -109,6 +112,7 @@ try {
     };
     $profile = static fn(string $email, string $subject): array => ['email' => $email, 'sub' => $subject, 'email_verified' => true, 'name' => 'Google Name'];
     $equal('Session endpoint ready', $request('/session')['status'], 200);
+    $equal('OAuth acknowledgement requires both confirmations', $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true])['status'], 422);
     $equal('Missing OAuth state rejected', $request('/oauth/google/callback?state=wrong&code=wrong')['location'], $base . '/?oauth=failed&reason=session_invalid');
     $equal('Google cannot bootstrap admin', $oauth($profile('admin@example.test', 'admin'))['location'], $base . '/?oauth=failed&reason=admin_setup_required');
     $equal('Bootstrap failure creates no account', (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn(), 0);
@@ -127,6 +131,8 @@ try {
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
+    $equal('Google account creation requires legal acknowledgement', $oauth($profile('new-google@example.test', 'new-google'), null, 'google', false)['location'], $base . '/?oauth=failed&reason=legal_acknowledgement_required');
+    $equal('Rejected Google registration creates no account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'new-google@example.test'")->fetchColumn(), 0);
     $request('/session');
     $changePassword = [
         'current_password' => $password,
@@ -182,6 +188,9 @@ try {
     $equal('Active account can access empty dashboard', $request('/dashboard')['status'], 200);
     $equal('Google account still needs its own password to edit alias', $request('/account/google-email', 'PUT', $alias)['status'], 403);
     $equal('Google registration does not create memberships', (int)$db->query('SELECT COUNT(*) FROM tenant_memberships')->fetchColumn(), 0);
+    $oauthAcknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$pending['id'])->fetch();
+    $equal('Google registration stores privacy acknowledgement', $oauthAcknowledgements['privacy_policy_accepted_at'] !== null, true);
+    $equal('Google registration stores usage notice acknowledgement', $oauthAcknowledgements['usage_notice_accepted_at'] !== null, true);
     $hash = $db->query('SELECT password_hash FROM users WHERE id = ' . (int)$pending['id'])->fetchColumn();
     $equal('Google password is not empty', password_verify('', $hash), false);
     $equal('Google password is not the other account password', password_verify($password, $hash), false);

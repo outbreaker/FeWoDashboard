@@ -111,6 +111,15 @@ if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
     require_csrf();
 }
 
+if ($path === '/oauth/acknowledgements' && $method === 'POST') {
+    $input = request_data();
+    if (($input['privacy_policy_accepted'] ?? null) !== true || ($input['usage_notice_accepted'] ?? null) !== true) {
+        respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
+    }
+    $_SESSION['oauth_legal_acknowledgements'] = true;
+    respond(['ok' => true]);
+}
+
 if ($path === '/oauth/providers' && $method === 'GET') {
     $providers = [];
     if (getenv('GOOGLE_CLIENT_ID') && getenv('GOOGLE_CLIENT_SECRET') && getenv('APP_URL')) {
@@ -222,8 +231,10 @@ try {
             $failure('profile_invalid');
         }
         if ($provider === 'google') {
+            $legalAcknowledged = ($_SESSION['oauth_legal_acknowledgements'] ?? false) === true;
+            unset($_SESSION['oauth_legal_acknowledgements']);
             try {
-                $oauthUser = google_login_user($db, $profile);
+                $oauthUser = google_login_user($db, $profile, $legalAcknowledged);
             } catch (DomainException $error) {
                 $failure($error->getMessage());
             }

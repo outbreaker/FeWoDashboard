@@ -27,5 +27,8 @@ assert.match(app, /name="privacy_policy_accepted" required/);
 assert.match(app, /name="usage_notice_accepted" required/);
 assert.match(app, /privacy_policy_accepted: form\.get\('privacy_policy_accepted'\) === 'on'/);
 assert.match(app, /usage_notice_accepted: form\.get\('usage_notice_accepted'\) === 'on'/);
+assert.match(app, /checked=\{oauthPrivacyAcknowledged\}/);
+assert.match(app, /checked=\{oauthUsageNoticeAcknowledged\}/);
+assert.match(app, /api\('\/oauth\/acknowledgements', 'POST'/);
 
 console.log('Public legal pages and navigation checks passed.');
