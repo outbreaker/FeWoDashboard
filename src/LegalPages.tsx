@@ -95,7 +95,7 @@ function UsageNotice() {
   return (
     <article>
       <h1>Nutzungshinweis</h1>
-      <p>Die Anwendung wird nach bestem Wissen und Gewissen entwickelt und bereitgestellt. Sie wird auf eigene Verantwortung genutzt. Insbesondere wird keine Garantie für die Richtigkeit, Vollständigkeit oder Eignung von Berechnungen und Auswertungen übernommen; bitte prüfe alle Ergebnisse eigenständig und nutze sie nicht ungeprüft als Steuer-, Rechts- oder Finanzberatung.</p>
+      <p>Die Anwendung wird nach bestem Wissen und Gewissen entwickelt und bereitgestellt. Die Nutzung erfolgt auf eigene Verantwortung. Berechnungen, Prognosen und erstellte Steuerunterlagen dienen der allgemeinen Information und Unterstützung. Für ihre Richtigkeit, Vollständigkeit oder Eignung im Einzelfall wird keine Garantie übernommen. Prüfe alle Ergebnisse eigenständig und lasse steuerliche oder rechtliche Fragen durch qualifizierte Fachleute beurteilen.</p>
       <p>Zwingende gesetzliche Haftung bleibt unberührt. Fehler und Verbesserungsvorschläge kannst du gern als <a href="https://github.com/outbreaker/FeWoDashboard/issues">GitHub-Issue</a> melden.</p>
     </article>
   );
