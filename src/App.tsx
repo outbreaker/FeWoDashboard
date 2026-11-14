@@ -99,6 +99,10 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           email: form.get('email'),
           password,
           ...(isRegister ? { password_confirmation: form.get('password_confirmation') } : {}),
+          ...(isRegister ? {
+            privacy_policy_accepted: form.get('privacy_policy_accepted') === 'on',
+            usage_notice_accepted: form.get('usage_notice_accepted') === 'on',
+          } : {}),
         });
         onLogin(result.user);
       }
@@ -134,6 +138,10 @@ function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; re
           {mode !== 'reset' && <label>E-Mail-Adresse<input type="email" name="email" autoComplete="email" required /></label>}
           {mode !== 'forgot' && <label>{mode === 'reset' ? 'Neues Passwort' : 'Passwort'}<PasswordInput name="password" autoComplete={isRegister || mode === 'reset' ? 'new-password' : 'current-password'} minLength={isRegister || mode === 'reset' ? 12 : 1} maxLength={isRegister || mode === 'reset' ? 200 : undefined} required />{(isRegister || mode === 'reset') && <small>Mindestens 12 Zeichen</small>}</label>}
           {(isRegister || mode === 'reset') && <label>Neues Passwort bestätigen<PasswordInput name="password_confirmation" autoComplete="new-password" minLength={12} required /></label>}
+          {isRegister && <>
+            <label className="auth-acknowledgment"><input type="checkbox" name="privacy_policy_accepted" required />Ich habe die <a href="datenschutz" target="_blank" rel="noreferrer">Datenschutzerklärung</a> gelesen und zur Kenntnis genommen.</label>
+            <label className="auth-acknowledgment"><input type="checkbox" name="usage_notice_accepted" required />Ich habe den <a href="nutzungshinweis" target="_blank" rel="noreferrer">Nutzungshinweis</a> gelesen und stimme ihm zu.</label>
+          </>}
           {error && <p className="form-error" role="alert">{error}</p>}
           {oauthError && <p className="form-error" role="alert">{oauthError}</p>}
           {message && <p className="success-message" role="status">{message}</p>}

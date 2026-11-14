@@ -258,6 +258,9 @@ try {
 
     if ($path === '/register' && $method === 'POST') {
         $input = request_data();
+        if (($input['privacy_policy_accepted'] ?? null) !== true || ($input['usage_notice_accepted'] ?? null) !== true) {
+            respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
+        }
         $name = trim((string)($input['name'] ?? ''));
         $email = strtolower(trim((string)($input['email'] ?? '')));
         $password = (string)($input['password'] ?? '');
@@ -290,7 +293,7 @@ try {
                 $status = 'active';
                 $canCreate = 0;
             }
-            $statement = $db->prepare('INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, ?, ?, ?)');
+            $statement = $db->prepare('INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties, privacy_policy_accepted_at, usage_notice_accepted_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)');
             $statement->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role, $status, $canCreate]);
             $registeredId = (int)$db->lastInsertId();
             $tenantName = trim((string)($input['tenant_name'] ?? ''));

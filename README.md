@@ -40,7 +40,7 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 
 ## Enthaltene Funktionen
 
-- Registrierung und Anmeldung mit PHP-Sessions, `password_hash`, SameSite-/HttpOnly-Cookies und CSRF-Prüfung
+- Registrierung und Anmeldung mit PHP-Sessions, `password_hash`, SameSite-/HttpOnly-Cookies und CSRF-Prüfung; Datenschutzerklärung und Nutzungshinweis müssen bei der Registrierung bestätigt werden
 - Erstes Administratorkonto nur mit `ADMIN_REGISTRATION_CODE`; weitere Registrierungen sind direkt aktiv und erhalten nur Zugriff auf ihre Mandanten
 - Mandantenverwaltung mit Owner-/Editor-/Viewer-Rollen, einmalig verwendbaren Einladungen und zusätzlicher Plattform-Adminrolle
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`

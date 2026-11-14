@@ -1,20 +1,20 @@
-export function legalPageForPath(path: string): 'impressum' | 'datenschutz' | null {
+export function legalPageForPath(path: string): 'impressum' | 'datenschutz' | 'nutzungshinweis' | null {
   const page = path.replace(/\/+$/, '').split('/').pop()?.toLowerCase();
-  return page === 'impressum' || page === 'datenschutz' ? page : null;
+  return page === 'impressum' || page === 'datenschutz' || page === 'nutzungshinweis' ? page : null;
 }
 
 export function LegalLinks() {
-  return <nav className="legal-links" aria-label="Rechtliches"><a href="impressum">Impressum</a><a href="datenschutz">Datenschutzerklärung</a></nav>;
+  return <nav className="legal-links" aria-label="Rechtliches"><a href="impressum">Impressum</a><a href="datenschutz">Datenschutzerklärung</a><a href="nutzungshinweis">Nutzungshinweis</a></nav>;
 }
 
-export default function LegalPage({ page }: { page: 'impressum' | 'datenschutz' }) {
+export default function LegalPage({ page }: { page: 'impressum' | 'datenschutz' | 'nutzungshinweis' }) {
   return (
     <main className="legal-page">
       <header className="legal-header">
         <a className="brand" href="../">SALZ &amp; KIEFER <small>FEWO MANAGEMENT</small></a>
         <LegalLinks />
       </header>
-      {page === 'impressum' ? <Impressum /> : <PrivacyPolicy />}
+      {page === 'impressum' ? <Impressum /> : page === 'datenschutz' ? <PrivacyPolicy /> : <UsageNotice />}
       <a className="legal-back" href="../">Zurück zur Anwendung</a>
     </main>
   );
@@ -32,12 +32,17 @@ function Impressum() {
         Deutschland
       </address>
       <h2>Kontakt</h2>
-      <p>E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a><br />
+      <p>E-Mail: <a href="mailto:dashboard@salz-und-kiefer.de">dashboard@salz-und-kiefer.de</a></p>
       <h2>Hosting und technische Umsetzung</h2>
       <p>Webhosting: <a href="https://www.1blu.de/unternehmen/unternehmensgeschichte/">1blu</a><br />Erstellt von: Christian Lange</p>
       <h2>Verantwortlich für den Inhalt</h2>
       <p>Verantwortlich nach § 18 Abs. 2 MStV:</p>
-      <address>Christian Lange</address>
+      <address>
+        Christian Lange<br />
+        Busentscher Weg 30<br />
+        15370 Fredersdorf-Vogelsdorf<br />
+        Deutschland
+      </address>
       <h2>Hinweis zur Anwendung</h2>
       <p>Die Anwendung dient der Verwaltung und Übersicht von Ferienwohnungs-, Buchungs- und Finanzdaten. Sie ersetzt keine steuerliche, rechtliche oder finanzielle Beratung. Angaben und Auswertungen sind durch die Nutzerinnen und Nutzer zu prüfen.</p>
     </article>
@@ -48,7 +53,6 @@ function PrivacyPolicy() {
   return (
     <article>
       <h1>Datenschutzerklärung</h1>
-      <p className="legal-notice">
       <h2>1. Verantwortlicher</h2>
       <address>
         Christian Lange<br />
@@ -60,7 +64,7 @@ function PrivacyPolicy() {
       <h2>2. Hosting und Serverzugriffe</h2>
       <p>Die Anwendung wird nach Angabe des Betreibers bei <a href="https://www.1blu.de/unternehmen/unternehmensgeschichte/">1blu</a> gehostet. Die konkrete juristische Vertragspartei, der Serverstandort, die eingesetzten Unterauftragnehmer und die Angaben zum Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO) sind vom Betreiber anhand seines Hosting-Vertrags zu ergänzen. Beim Aufruf können technisch erforderliche Verbindungsdaten wie IP-Adresse, Zeitpunkt, angeforderte Adresse, Referrer, Browser-/Betriebssystemangaben und HTTP-Status in Serverprotokollen verarbeitet werden. Umfang und Löschfristen richten sich nach der tatsächlichen Serverkonfiguration und den Vereinbarungen mit dem Hoster.</p>
       <h2>3. Konten, Anmeldung und Anwendungssitzung</h2>
-      <p>Bei Registrierung und Nutzung werden Name, E-Mail-Adresse, gehashte Passwörter, Kontostatus und – falls hochgeladen – Profilbild verarbeitet, um Konten bereitzustellen und zu sichern. Für Anmeldung, CSRF-Schutz und optionale OAuth-Anmeldung verwendet die API ein notwendiges Sitzungs-Cookie. Es ist als HttpOnly und SameSite=Lax konfiguriert; im Produktivbetrieb wird es bei HTTPS als Secure-Cookie gesetzt. Das Cookie enthält keine Dashboarddaten. Die Anwendung speichert außerdem die gewünschte Darstellung (Hell-/Dunkelmodus) im lokalen Browser-Speicher.</p>
+      <p>Bei Registrierung und Nutzung werden Name, E-Mail-Adresse, gehashte Passwörter, Kontostatus und – falls hochgeladen – Profilbild verarbeitet, um Konten bereitzustellen und zu sichern. Bei der Registrierung werden außerdem Zeitpunkt und Bestätigung der Kenntnisnahme der Datenschutzerklärung und des Nutzungshinweises gespeichert. Für Anmeldung, CSRF-Schutz und optionale OAuth-Anmeldung verwendet die API ein notwendiges Sitzungs-Cookie. Es ist als HttpOnly und SameSite=Lax konfiguriert; im Produktivbetrieb wird es bei HTTPS als Secure-Cookie gesetzt. Das Cookie enthält keine Dashboarddaten. Die Anwendung speichert außerdem die gewünschte Darstellung (Hell-/Dunkelmodus) im lokalen Browser-Speicher.</p>
       <p>Rechtsgrundlage für die Bereitstellung des Nutzerkontos ist Art. 6 Abs. 1 lit. b DSGVO; Sicherheitsmaßnahmen und notwendige Protokollierung beruhen auf Art. 6 Abs. 1 lit. f DSGVO. Einwilligungsbedürftige Analyse- oder Werbe-Tracker werden von der Anwendung nicht eingebunden.</p>
       <h2>4. Vom Nutzer gespeicherte Daten</h2>
       <p>Je nach Nutzung verarbeitet die Anwendung Angaben zu Ferienwohnungen und deren Adressen, Buchungen, Fahrten, Einnahmen und Ausgaben, Krediten, Steuerübersichten, Einladungen und Mitgliedschaften sowie hochgeladene Dokumente und Belege. Diese Daten werden für die vom Nutzer angeforderten Verwaltungs-, Berechnungs-, Anzeige- und Exportfunktionen verarbeitet (Art. 6 Abs. 1 lit. b DSGVO). Daten sind für die jeweiligen Mandanten und freigegebenen Mitglieder entsprechend ihrer Berechtigungen zugänglich.</p>
@@ -83,6 +87,16 @@ function PrivacyPolicy() {
       <p>Eine automatisierte Entscheidungsfindung oder ein Profiling im Sinne von Art. 22 DSGVO findet durch die Anwendung nicht statt. Erkennungsergebnisse und Berechnungen dienen der Unterstützung und müssen von Ihnen geprüft werden.</p>
       <h2>11. Änderungen</h2>
       <p>Diese Erklärung muss angepasst werden, wenn sich Betreiber, Hosting, Speicherfristen oder aktivierte Dienste ändern. Stand: 11. November 2026.</p>
+    </article>
+  );
+}
+
+function UsageNotice() {
+  return (
+    <article>
+      <h1>Nutzungshinweis</h1>
+      <p>Die Anwendung wird nach bestem Wissen und Gewissen entwickelt und bereitgestellt. Sie wird auf eigene Verantwortung genutzt. Insbesondere wird keine Garantie für die Richtigkeit, Vollständigkeit oder Eignung von Berechnungen und Auswertungen übernommen; bitte prüfe alle Ergebnisse eigenständig und nutze sie nicht ungeprüft als Steuer-, Rechts- oder Finanzberatung.</p>
+      <p>Zwingende gesetzliche Haftung bleibt unberührt. Fehler und Verbesserungsvorschläge kannst du gern als <a href="https://github.com/outbreaker/FeWoDashboard/issues">GitHub-Issue</a> melden.</p>
     </article>
   );
 }

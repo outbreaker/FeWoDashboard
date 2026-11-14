@@ -7,7 +7,7 @@ const [legal, entry, app] = await Promise.all([
   readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
 ]);
 
-assert.match(legal, /page === 'impressum' \|\| page === 'datenschutz'/);
+assert.match(legal, /page === 'impressum' \|\| page === 'datenschutz' \|\| page === 'nutzungshinweis'/);
 assert.match(legal, /Angaben gemäß § 5 DDG/);
 assert.match(legal, /Datenschutzerklärung/);
 assert.match(legal, /Vertrag zur Auftragsverarbeitung/);
@@ -17,9 +17,15 @@ assert.match(legal, /dashboard@salz-und-kiefer\.de/);
 assert.match(legal, /https:\/\/www\.1blu\.de\/unternehmen\/unternehmensgeschichte\//);
 assert.match(legal, /Erstellt von: Christian Lange/);
 assert.match(legal, /Benutzerkonten bleiben dabei bestehen/);
-assert.match(legal, /Vor Veröffentlichung ergänzen/);
-assert.match(legal, /outbreaker\.org in dieser Umgebung nicht abrufbar/);
+assert.match(legal, /Christian Lange<br \/>/);
+assert.match(legal, /nach bestem Wissen und Gewissen/);
+assert.match(legal, /keine Garantie für die Richtigkeit/);
+assert.match(legal, /github\.com\/outbreaker\/FeWoDashboard\/issues/);
 assert.match(entry, /legalPageForPath\(window\.location\.pathname\)/);
 assert.match(app, /<LegalLinks \/>/);
+assert.match(app, /name="privacy_policy_accepted" required/);
+assert.match(app, /name="usage_notice_accepted" required/);
+assert.match(app, /privacy_policy_accepted: form\.get\('privacy_policy_accepted'\) === 'on'/);
+assert.match(app, /usage_notice_accepted: form\.get\('usage_notice_accepted'\) === 'on'/);
 
 console.log('Public legal pages and navigation checks passed.');
