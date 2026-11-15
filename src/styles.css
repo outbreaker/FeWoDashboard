@@ -395,6 +395,8 @@ input::placeholder { color: #aeb7b0; }
 .auth-form h2 { margin: 4px 0 -12px; font: 500 29px var(--serif); letter-spacing: -.5px; }
 .auth-form > .muted { margin: 0 0 8px; }
 .auth-form label small { color: #9ca69f; font-weight: 400; }
+.auth-form .auth-acknowledgment { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; font-weight: 400; line-height: 1.5; }
+.auth-form .auth-acknowledgment input { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; accent-color: var(--green); }
 .auth-form .button { margin-top: 5px; height: 44px; }
 .auth-switch { margin: 0; color: #8c9790; font-size: 10px; text-align: center; }
 .auth-switch button { padding: 0 0 0 3px; border: 0; background: transparent; color: #426e76; font-size: inherit; font-weight: 600; }
@@ -406,6 +408,20 @@ input::placeholder { color: #aeb7b0; }
 .oauth-options .button-google svg { width: 18px; height: 18px; flex: 0 0 18px; }
 .dark .oauth-options .button-google { border-color: #dadce0; background: #fff; color: #3c4043; }
 .auth-form-wrap footer { color: #a0aaa2; font-size: 9px; text-align: center; }
+.legal-links { display: flex; justify-content: center; gap: 14px; margin: 12px 0; }
+.legal-links a, .legal-back { color: var(--muted); font-size: 11px; }
+.legal-page { width: min(840px, 100%); min-height: 100vh; margin: 0 auto; padding: 28px 24px 48px; color: var(--ink); }
+.legal-header { display: flex; align-items: center; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--line); }
+.legal-header .brand { display: block; padding: 8px 0; }
+.legal-header .legal-links { flex-wrap: wrap; }
+.legal-page article { padding: 24px 0; line-height: 1.65; }
+.legal-page h1 { font: 500 34px var(--serif); }
+.legal-page h2 { margin: 28px 0 8px; font: 500 21px var(--serif); }
+.legal-page p, .legal-page address { color: var(--muted); font-size: 14px; font-style: normal; }
+.legal-page a { color: var(--green); }
+.legal-page .legal-notice { padding: 12px 15px; border: 1px solid #dfbd85; border-radius: 7px; background: #fff8e9; color: #6b5737; }
+.legal-page .legal-back { display: inline-block; margin-top: 12px; }
+.account-pending > .legal-links { justify-content: flex-start; }
 .loading-screen { min-height: 100vh; display: grid; place-items: center; background: var(--page); }
 
 .dark { --page: #1e2823; --surface: #26332c; --ink: #e7ece8; --muted: #a8b1aa; --line: #3a4840; --soft-green: #304337; color: var(--ink); }

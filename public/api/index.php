@@ -111,6 +111,15 @@ if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
     require_csrf();
 }
 
+if ($path === '/oauth/acknowledgements' && $method === 'POST') {
+    $input = request_data();
+    if (($input['privacy_policy_accepted'] ?? null) !== true || ($input['usage_notice_accepted'] ?? null) !== true) {
+        respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
+    }
+    $_SESSION['oauth_legal_acknowledgements'] = true;
+    respond(['ok' => true]);
+}
+
 if ($path === '/oauth/providers' && $method === 'GET') {
     $providers = [];
     if (getenv('GOOGLE_CLIENT_ID') && getenv('GOOGLE_CLIENT_SECRET') && getenv('APP_URL')) {
@@ -124,6 +133,14 @@ if ($path === '/oauth/providers' && $method === 'GET') {
 
 if (preg_match('#^/oauth/(google|microsoft)/start$#', $path, $matches) === 1 && $method === 'GET') {
     $provider = $matches[1];
+    $intent = $_GET['intent'] ?? 'login';
+    if (!in_array($intent, ['login', 'register'], true) || ($intent === 'register' && $provider !== 'google')) {
+        respond(['error' => 'Ungültige OAuth-Aktion.'], 400);
+    }
+    if ($intent === 'register' && ($_SESSION['oauth_legal_acknowledgements'] ?? false) !== true) {
+        respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
+    }
+    unset($_SESSION['oauth_legal_acknowledgements']);
     $clientId = getenv(strtoupper($provider) . '_CLIENT_ID') ?: '';
     $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
     $clientSecret = getenv(strtoupper($provider) . '_CLIENT_SECRET') ?: '';
@@ -135,7 +152,7 @@ if (preg_match('#^/oauth/(google|microsoft)/start$#', $path, $matches) === 1 && 
         : ['authorize' => 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'];
     $state = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $verifier = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
-    $_SESSION['oauth_state'][$provider] = ['state' => $state, 'verifier' => $verifier, 'created_at' => time()];
+    $_SESSION['oauth_state'][$provider] = ['state' => $state, 'verifier' => $verifier, 'created_at' => time(), 'intent' => $intent];
     $callback = $appUrl . '/api/oauth/' . $provider . '/callback';
     $parameters = [
         'client_id' => $clientId,
@@ -222,8 +239,9 @@ try {
             $failure('profile_invalid');
         }
         if ($provider === 'google') {
+            $registering = ($oauthState['intent'] ?? 'login') === 'register';
             try {
-                $oauthUser = google_login_user($db, $profile);
+                $oauthUser = google_login_user($db, $profile, $registering, $registering);
             } catch (DomainException $error) {
                 $failure($error->getMessage());
             }
@@ -258,6 +276,9 @@ try {
 
     if ($path === '/register' && $method === 'POST') {
         $input = request_data();
+        if (($input['privacy_policy_accepted'] ?? null) !== true || ($input['usage_notice_accepted'] ?? null) !== true) {
+            respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
+        }
         $name = trim((string)($input['name'] ?? ''));
         $email = strtolower(trim((string)($input['email'] ?? '')));
         $password = (string)($input['password'] ?? '');
@@ -290,7 +311,7 @@ try {
                 $status = 'active';
                 $canCreate = 0;
             }
-            $statement = $db->prepare('INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, ?, ?, ?)');
+            $statement = $db->prepare('INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties, privacy_policy_accepted_at, usage_notice_accepted_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)');
             $statement->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role, $status, $canCreate]);
             $registeredId = (int)$db->lastInsertId();
             $tenantName = trim((string)($input['tenant_name'] ?? ''));

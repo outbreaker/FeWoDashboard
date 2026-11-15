@@ -98,8 +98,11 @@ try {
         if (isset($data['csrf'])) $csrf = $data['csrf'];
         return ['status' => $status, 'location' => $location, 'data' => $data];
     };
-    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google') use ($request, $equal, $base): array {
-        $start = $request('/oauth/' . $provider . '/start');
+    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google', bool $acknowledge = true, bool $registering = false) use ($request, $equal, $base): array {
+        if ($provider === 'google' && $registering && $acknowledge) {
+            $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
+        }
+        $start = $request('/oauth/' . $provider . '/start' . ($registering ? '?intent=register' : ''));
         $equal('OAuth starts with redirect', $start['status'], 302);
         parse_str(parse_url($start['location'], PHP_URL_QUERY), $parameters);
         $equal('PR callback URL', $parameters['redirect_uri'], $base . '/api/oauth/' . $provider . '/callback');
@@ -109,17 +112,28 @@ try {
     };
     $profile = static fn(string $email, string $subject): array => ['email' => $email, 'sub' => $subject, 'email_verified' => true, 'name' => 'Google Name'];
     $equal('Session endpoint ready', $request('/session')['status'], 200);
+    $equal('OAuth acknowledgement requires both confirmations', $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true])['status'], 422);
     $equal('Missing OAuth state rejected', $request('/oauth/google/callback?state=wrong&code=wrong')['location'], $base . '/?oauth=failed&reason=session_invalid');
     $equal('Google cannot bootstrap admin', $oauth($profile('admin@example.test', 'admin'))['location'], $base . '/?oauth=failed&reason=admin_setup_required');
     $equal('Bootstrap failure creates no account', (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn(), 0);
     $password = 'DashboardPassword123!';
-    $registration = ['name' => 'Admin', 'email' => 'admin@example.test', 'password' => $password, 'password_confirmation' => $password, 'registration_code' => 'test-admin-code'];
+    $registration = ['name' => 'Admin', 'email' => 'admin@example.test', 'password' => $password, 'password_confirmation' => $password, 'registration_code' => 'test-admin-code', 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true];
+    $equal('Registration requires privacy acknowledgement', $request('/register', 'POST', array_diff_key($registration, ['privacy_policy_accepted' => true]))['status'], 422);
+    $equal('Registration requires usage notice acknowledgement', $request('/register', 'POST', array_diff_key($registration, ['usage_notice_accepted' => true]))['status'], 422);
+    $equal('False privacy acknowledgement rejected', $request('/register', 'POST', array_replace($registration, ['privacy_policy_accepted' => false]))['status'], 422);
+    $equal('False usage notice acknowledgement rejected', $request('/register', 'POST', array_replace($registration, ['usage_notice_accepted' => false]))['status'], 422);
     $equal('Password registration confirmation required', $request('/register', 'POST', array_diff_key($registration, ['password_confirmation' => true]))['status'], 422);
     $equal('Mismatched registration passwords rejected', $request('/register', 'POST', array_replace($registration, ['password_confirmation' => 'AnotherPassword123!']))['status'], 422);
     $equal('Password registration requires bootstrap code', $request('/register', 'POST', array_replace($registration, ['registration_code' => 'wrong']))['status'], 403);
     $admin = $request('/register', 'POST', $registration);
     $equal('Password admin registration preserved', $admin['status'], 201);
     $adminId = $admin['data']['user']['id'];
+    $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
+    $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
+    $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
+    $equal('Google registration start requires legal acknowledgement', $request('/oauth/google/start?intent=register')['status'], 422);
+    $equal('Google login cannot create an account', $oauth($profile('new-google@example.test', 'new-google'), null, 'google', false)['location'], $base . '/?oauth=failed&reason=registration_required');
+    $equal('Rejected Google registration creates no account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'new-google@example.test'")->fetchColumn(), 0);
     $request('/session');
     $changePassword = [
         'current_password' => $password,
@@ -141,7 +155,7 @@ try {
     $equal('Invalid email rejected', $request('/account/google-email', 'PUT', array_replace($alias, ['google_login_email' => 'invalid']))['status'], 422);
     $equal('Alias saved and normalized', $request('/account/google-email', 'PUT', $alias)['data']['google_login_email'], 'extra@googlemail.com');
     $equal('Own alias returned', $request('/account/google-email')['data']['google_login_email'], 'extra@googlemail.com');
-    $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password, 'password_confirmation' => $password])['status'], 409);
+    $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true])['status'], 409);
     $request('/logout', 'POST', []);
     $cookies = [];
     $request('/session');
@@ -165,7 +179,7 @@ try {
     $equal('Primary address cannot be set as alias', $request('/account/google-email', 'PUT', ['google_login_email' => 'admin@example.test', 'password' => $password])['status'], 422);
     $equal('Alias removal succeeds', $request('/account/google-email', 'PUT', ['google_login_email' => '', 'password' => $password])['status'], 200);
     $equal('Old Google identities revoked', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 0);
-    $equal('Removed alias no longer logs into original account', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
+    $equal('Removed alias requires explicit registration', $oauth($profile('extra@googlemail.com', 'extra'), null, 'google', true, true)['location'], $base . '/');
     $pending = $request('/session')['data']['user'];
     $equal('Removed address gets new account', $pending['id'] !== $adminId, true);
     $equal('New Google account is active', $pending['account_status'], 'active');
@@ -175,6 +189,9 @@ try {
     $equal('Active account can access empty dashboard', $request('/dashboard')['status'], 200);
     $equal('Google account still needs its own password to edit alias', $request('/account/google-email', 'PUT', $alias)['status'], 403);
     $equal('Google registration does not create memberships', (int)$db->query('SELECT COUNT(*) FROM tenant_memberships')->fetchColumn(), 0);
+    $oauthAcknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$pending['id'])->fetch();
+    $equal('Google registration stores privacy acknowledgement', $oauthAcknowledgements['privacy_policy_accepted_at'] !== null, true);
+    $equal('Google registration stores usage notice acknowledgement', $oauthAcknowledgements['usage_notice_accepted_at'] !== null, true);
     $hash = $db->query('SELECT password_hash FROM users WHERE id = ' . (int)$pending['id'])->fetchColumn();
     $equal('Google password is not empty', password_verify('', $hash), false);
     $equal('Google password is not the other account password', password_verify($password, $hash), false);
@@ -200,7 +217,7 @@ try {
     $cookies = [];
     $request('/session');
     $equal('Anonymous alias lookup rejected', $request('/account/google-email')['status'], 401);
-    $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password, 'password_confirmation' => $password]);
+    $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
     $equal('Normal registration is active', $regular['data']['user']['account_status'], 'active');
     $equal('Normal registration has no implicit tenant', $request('/tenants')['data']['tenants'], []);
     $regularId = $regular['data']['user']['id'];
