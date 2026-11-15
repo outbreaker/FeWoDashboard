@@ -339,6 +339,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .settings-intro { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .settings-form label { min-width: 0; }
+.settings-form .registration-toggle { display: flex; align-items: center; gap: 8px; }
+.settings-form .registration-toggle input[type='checkbox'] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--green); }
 .settings-form label small { color: #9ca69f; font-weight: 400; }
 .settings-form select { width: 100%; height: 39px; padding: 0 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
 .settings-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }

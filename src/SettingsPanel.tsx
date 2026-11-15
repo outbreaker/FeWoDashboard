@@ -64,7 +64,7 @@ export default function SettingsPanel({ onError }: { onError: (message: string) 
     <section className="panel feature-card">
       <div className="panel-heading"><div><span className="eyebrow">PLATTFORMVERWALTUNG</span><h2>Registrierung neuer Nutzer</h2></div></div>
       <form className="settings-form" onSubmit={(event) => void saveRegistration(event)}>
-        <label><input type="checkbox" checked={registrationEnabled} onChange={(event) => setRegistrationEnabled(event.target.checked)} /> Neue Registrierungen zulassen</label>
+        <label className="registration-toggle"><input type="checkbox" checked={registrationEnabled} onChange={(event) => setRegistrationEnabled(event.target.checked)} /> Neue Registrierungen zulassen</label>
         <div className="settings-actions"><button className="button button-dark" disabled={registrationSaving}>{registrationSaving ? 'Speichert …' : 'Speichern'}</button></div>
       </form>
       {registrationMessage && <p className="success-message" role="status">{registrationMessage}</p>}
