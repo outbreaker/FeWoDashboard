@@ -173,7 +173,11 @@ try {
 
     if ($path === '/auth/config' && $method === 'GET') {
         $admins = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
-        respond(['admin_setup_required' => $admins === 0, 'admin_registration_available' => (getenv('ADMIN_REGISTRATION_CODE') ?: '') !== '']);
+        respond([
+            'admin_setup_required' => $admins === 0,
+            'admin_registration_available' => (getenv('ADMIN_REGISTRATION_CODE') ?: '') !== '',
+            'registration_enabled' => $admins === 0 || registration_enabled($db),
+        ]);
     }
 
     if (preg_match('#^/oauth/(google|microsoft)/callback$#', $path, $matches) === 1 && $method === 'GET') {
@@ -307,6 +311,10 @@ try {
                 $status = 'active';
                 $canCreate = 1;
             } else {
+                if (!registration_enabled($db)) {
+                    $db->rollBack();
+                    respond(['error' => 'Die Registrierung neuer Nutzer ist derzeit deaktiviert.'], 403);
+                }
                 $role = 'user';
                 $status = 'active';
                 $canCreate = 0;
@@ -636,21 +644,46 @@ try {
             'gemini_configured' => $apiKey !== '',
             'models' => $result['models'] ?? [],
             'models_error' => $result['error'] ?? null,
+            'registration_enabled' => registration_enabled($db),
         ]);
     }
 
     if ($path === '/settings' && $method === 'PUT') {
         require_admin($user);
-        $model = trim((string)(request_data()['gemini_model'] ?? ''));
-        if (preg_match('/^[a-z0-9][a-z0-9.\\-]{0,79}$/i', $model) !== 1) {
-            respond(['error' => 'Bitte ein gültiges Modell wählen.'], 422);
+        $input = request_data();
+        $model = isset($input['gemini_model']) ? trim((string)$input['gemini_model']) : null;
+        $registrationEnabled = $input['registration_enabled'] ?? null;
+        if (($model === null && !is_bool($registrationEnabled))
+            || ($model !== null && preg_match('/^[a-z0-9][a-z0-9.\\-]{0,79}$/i', $model) !== 1)
+            || ($registrationEnabled !== null && !is_bool($registrationEnabled))) {
+            respond(['error' => 'Bitte die Einstellungen prüfen.'], 422);
         }
-        $update = $db->prepare('UPDATE app_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?');
-        $update->execute([$model, 'gemini_model']);
-        if ($update->rowCount() === 0) {
-            $db->prepare('INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)')->execute(['gemini_model', $model]);
+        $db->beginTransaction();
+        try {
+            if ($registrationEnabled !== null) {
+                $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            }
+            foreach (['gemini_model' => $model, 'registration_enabled' => $registrationEnabled === null ? null : ($registrationEnabled ? '1' : '0')] as $key => $value) {
+                if ($value === null) continue;
+                $update = $db->prepare('UPDATE app_settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?');
+                $update->execute([$value, $key]);
+                if ($update->rowCount() === 0) {
+                    $exists = $db->prepare('SELECT 1 FROM app_settings WHERE setting_key = ?');
+                    $exists->execute([$key]);
+                    if ($exists->fetchColumn() === false) {
+                        $db->prepare('INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?)')->execute([$key, $value]);
+                    }
+                }
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
         }
-        respond(['gemini_model' => $model]);
+        respond([
+            'gemini_model' => $model ?? configured_gemini_model($db),
+            'registration_enabled' => registration_enabled($db),
+        ]);
     }
 
     if ($path === '/settings/test-gemini' && $method === 'POST') {
