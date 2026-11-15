@@ -8,6 +8,12 @@ function login_email_in_use(PDO $db, string $email, int $exceptUserId = 0): bool
     return $lookup->fetchColumn() !== false;
 }
 
+function registration_enabled(PDO $db): bool
+{
+    $setting = $db->query("SELECT setting_value FROM app_settings WHERE setting_key = 'registration_enabled'")->fetchColumn();
+    return $setting === false || $setting === '1';
+}
+
 function google_login_email(PDO $db, int $userId): string
 {
     $lookup = $db->prepare('SELECT email FROM google_login_emails WHERE user_id = ?');
@@ -88,6 +94,9 @@ function google_login_user(PDO $db, array $profile, bool $legalAcknowledged = fa
                 }
                 if (!$legalAcknowledged) {
                     throw new DomainException('legal_acknowledgement_required');
+                }
+                if (!registration_enabled($db)) {
+                    throw new DomainException('registration_disabled');
                 }
                 $name = isset($profile['name']) && is_string($profile['name']) ? trim($profile['name']) : '';
                 $name = $name === '' ? $email : $name;

@@ -131,6 +131,15 @@ try {
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
+    $equal('New registrations enabled by default', $request('/auth/config')['data']['registration_enabled'], true);
+    $equal('Admin can disable registrations', $request('/settings', 'PUT', ['registration_enabled' => false])['data']['registration_enabled'], false);
+    $equal('Disabled registration reflected in public auth config', $request('/auth/config')['data']['registration_enabled'], false);
+    $blockedRegistration = ['name' => 'Blocked', 'email' => 'blocked@example.test', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true];
+    $equal('Password registration blocked by admin setting', $request('/register', 'POST', $blockedRegistration)['status'], 403);
+    $equal('Blocked password registration creates no account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'blocked@example.test'")->fetchColumn(), 0);
+    $equal('Google registration blocked by admin setting', $oauth($profile('blocked-google@example.test', 'blocked-google'), null, 'google', true, true)['location'], $base . '/?oauth=failed&reason=registration_disabled');
+    $equal('Blocked Google registration creates no account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'blocked-google@example.test'")->fetchColumn(), 0);
+    $equal('Admin can re-enable registrations', $request('/settings', 'PUT', ['registration_enabled' => true])['data']['registration_enabled'], true);
     $equal('Google registration start requires legal acknowledgement', $request('/oauth/google/start?intent=register')['status'], 422);
     $equal('Google login cannot create an account', $oauth($profile('new-google@example.test', 'new-google'), null, 'google', false)['location'], $base . '/?oauth=failed&reason=registration_required');
     $equal('Rejected Google registration creates no account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'new-google@example.test'")->fetchColumn(), 0);
@@ -163,6 +172,9 @@ try {
     $equal('Additional address logs into original account', $request('/session')['data']['user']['id'], $adminId);
     $equal('Primary address also logs in', $oauth($profile('admin@example.test', 'primary'))['location'], $base . '/');
     $equal('Both Google identities linked', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 2);
+    $request('/settings', 'PUT', ['registration_enabled' => false]);
+    $equal('Existing Google login works while registration is disabled', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
+    $request('/settings', 'PUT', ['registration_enabled' => true]);
     $equal('Repeat login succeeds without duplicate link', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
     $equal('Both addresses retain original account', $request('/session')['data']['user']['id'], $adminId);
     $request('/session');
@@ -225,6 +237,7 @@ try {
     $request('/session');
     $equal('Non-admin can save own alias', $request('/account/google-email', 'PUT', ['google_login_email' => 'regular-google@example.test', 'password' => $password])['status'], 200);
     $equal('Non-admin cannot access Gemini settings', $request('/settings')['status'], 403);
+    $equal('Non-admin cannot change registration setting', $request('/settings', 'PUT', ['registration_enabled' => false])['status'], 403);
     $equal('Non-admin alias does not change primary', $request('/account/google-email')['data']['email'], 'regular@example.test');
     $db->exec('UPDATE users SET session_version = session_version + 1 WHERE id = ' . (int)$regularId);
     $equal('Stale session cannot access protected API', $request('/tenants')['status'], 401);
