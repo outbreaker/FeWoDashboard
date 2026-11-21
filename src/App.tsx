@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews, { FinanceDocumentDrop } from './FeatureViews';
@@ -12,6 +13,7 @@ import logo from './logo.svg';
 import DeploymentTimestamp from './DeploymentTimestamp';
 import TenantPanel from './TenantPanel';
 import CurrencyInput from './CurrencyInput';
+import PropertyAllocationFields from './PropertyAllocationFields';
 import PasswordInput from './PasswordInput';
 import { LegalLinks } from './LegalPages';
 
@@ -310,13 +312,20 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
 
   const saveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    if (document.activeElement instanceof HTMLInputElement && formElement.contains(document.activeElement)) {
+      flushSync(() => (document.activeElement as HTMLInputElement).blur());
+    }
+    if (!formElement.reportValidity()) return;
+    const form = new FormData(formElement);
     const propertyData = {
       name: form.get('name'), address: form.get('address'), purchase_price: Number(form.get('purchase_price') || 0),
+      building_price: Number(form.get('building_price') || 0),
       purchase_date: form.get('purchase_date') || null, living_area: Number(form.get('living_area') || 0) || null,
       inventory_price: Number(form.get('inventory_price') || 0), building_share: Number(form.get('building_share') || 80),
       depreciation_rate: Number(form.get('depreciation_rate') || 2),
     };
+
     try {
       await api(editingProperty ? `/properties/${editingProperty.id}` : '/properties', editingProperty ? 'PUT' : 'POST', propertyData);
       setShowPropertyForm(false);
@@ -469,7 +478,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
         </div>
       </main>
 
-      {showPropertyForm && <Modal title={editingProperty ? 'Ferienwohnung bearbeiten' : 'Ferienwohnung anlegen'} subtitle={editingProperty ? 'Aktualisiere die Objektdaten.' : 'Ein neues Zuhause für deine Zahlen.'} onClose={() => { setShowPropertyForm(false); setEditingProperty(null); }}><form className="modal-form" onSubmit={saveProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} defaultValue={editingProperty?.name ?? ''} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} defaultValue={editingProperty?.address ?? ''} /></label><div className="form-row"><label>Kaufpreis Immobilie (€)<CurrencyInput name="purchase_price" min="0" defaultValue={editingProperty?.purchase_price ?? '0'} required /></label><label>Kaufdatum<input name="purchase_date" type="date" defaultValue={editingProperty?.purchase_date ?? ''} /></label></div><div className="form-row"><label>Inventar-Kaufpreis (€)<CurrencyInput name="inventory_price" min="0" defaultValue={editingProperty?.inventory_price ?? '0'} /></label><label>Wohnfläche (m²)<input name="living_area" type="number" min="0.1" step="0.1" defaultValue={editingProperty?.living_area ?? ''} /></label></div><div className="form-row"><label>Gebäudeanteil (%)<input name="building_share" type="number" min="0" max="100" step="0.01" defaultValue={editingProperty?.building_share ?? '80'} /></label></div><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue={editingProperty?.depreciation_rate ?? '2'} /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
+      {showPropertyForm && <Modal title={editingProperty ? 'Ferienwohnung bearbeiten' : 'Ferienwohnung anlegen'} subtitle={editingProperty ? 'Aktualisiere die Objektdaten.' : 'Ein neues Zuhause für deine Zahlen.'} onClose={() => { setShowPropertyForm(false); setEditingProperty(null); }}><form className="modal-form" onSubmit={saveProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} defaultValue={editingProperty?.name ?? ''} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} defaultValue={editingProperty?.address ?? ''} /></label><PropertyAllocationFields property={editingProperty} /><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue={editingProperty?.depreciation_rate ?? '2'} /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
       {showTransactionForm && <Modal title={transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle="Trage eine neue Finanzbewegung ein." onClose={() => setShowTransactionForm(false)}><form className="modal-form" onSubmit={addTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={selectedProperty === 'all' ? '' : selectedProperty}><option value="" disabled>Ferienwohnung wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required>{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<CurrencyInput name="amount" min="0.01" placeholder="0,00" required /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label></div><button className="button button-dark full-width" type="submit">Eintrag speichern <Icon name="arrow" /></button></form></Modal>}
     </div>
   );

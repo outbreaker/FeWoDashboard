@@ -131,7 +131,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
             $groups[] = ['kind' => $kind, 'group' => $name, 'months' => array_map(static fn(int $v): float => $v / 100, $values), 'total' => array_sum($values) / 100];
         }
     }
-    $properties = $db->query("SELECT id, name, purchase_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
+    $properties = $db->query("SELECT id, name, purchase_price, building_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
     $afa = [];
     foreach ($properties as $property) {
         if (!$property['purchase_date'] || substr($property['purchase_date'], 0, 4) > (string)$year) {

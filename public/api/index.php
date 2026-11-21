@@ -37,7 +37,10 @@ session_start();
 
 function calculate_afa(array $property, int $year): array
 {
-    $base = (float)$property['purchase_price'] * (float)$property['building_share'] / 100 + (float)$property['inventory_price'];
+    $buildingPrice = array_key_exists('building_price', $property) && $property['building_price'] !== null
+        ? (float)$property['building_price']
+        : (float)$property['purchase_price'] * (float)$property['building_share'] / 100;
+    $base = $buildingPrice + (float)$property['inventory_price'];
     $annual = $base * (float)$property['depreciation_rate'] / 100;
     $purchaseYear = (int)substr((string)$property['purchase_date'], 0, 4);
     $purchaseMonth = (int)substr((string)$property['purchase_date'], 5, 2);
@@ -744,7 +747,7 @@ try {
     require __DIR__ . '/travel_routes.php';
 
     if ($path === '/properties' && $method === 'GET') {
-        $statement = $db->query("SELECT p.id, p.tenant_id, p.name, p.address, p.purchase_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN m.role IN ('owner', 'user') THEN 1 ELSE 0 END AS can_edit FROM properties p JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = {$userId} WHERE p.id IN ({$visiblePropertySql}) ORDER BY p.created_at");
+        $statement = $db->query("SELECT p.id, p.tenant_id, p.name, p.address, p.purchase_price, p.building_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN m.role IN ('owner', 'user') THEN 1 ELSE 0 END AS can_edit FROM properties p JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = {$userId} WHERE p.id IN ({$visiblePropertySql}) ORDER BY p.created_at");
         $properties = $statement->fetchAll();
         foreach ($properties as &$property) {
             $property['can_edit'] = (bool)$property['can_edit'];
@@ -771,22 +774,30 @@ try {
         $inventoryPrice = filter_var($input['inventory_price'] ?? 0, FILTER_VALIDATE_FLOAT);
         $area = ($input['living_area'] ?? '') === '' ? null : filter_var($input['living_area'], FILTER_VALIDATE_FLOAT);
         $buildingShare = filter_var($input['building_share'] ?? 80, FILTER_VALIDATE_FLOAT);
+        $buildingPrice = isset($input['building_price'])
+            ? filter_var($input['building_price'], FILTER_VALIDATE_FLOAT)
+            : ($price === false || $buildingShare === false ? false : round($price * $buildingShare / 100, 2));
         $depreciationRate = filter_var($input['depreciation_rate'] ?? 2, FILTER_VALIDATE_FLOAT);
         $landShare = $buildingShare === false ? 0 : round(100 - $buildingShare, 2);
         if ($name === '' || mb_strlen($name) > 160 || mb_strlen($address) > 255 || $price === false || $price < 0
             || $inventoryPrice === false || $inventoryPrice < 0 || ($area !== null && ($area === false || $area <= 0))
             || $buildingShare === false || $buildingShare < 0 || $buildingShare > 100
+            || $buildingPrice === false || $buildingPrice < 0 || ($price !== false && $buildingPrice > $price)
             || $depreciationRate === false || $depreciationRate <= 0 || $depreciationRate > 100
             || ($purchaseDate !== null && $purchaseDate !== '' && !valid_date($purchaseDate))) {
             respond(['error' => 'Bitte prüfen Sie Name, Adresse, Kaufpreis und Kaufdatum.'], 422);
         }
+        if (isset($input['building_price']) && $price > 0) {
+            $buildingShare = round($buildingPrice / $price * 100, 2);
+            $landShare = round(100 - $buildingShare, 2);
+        }
         if ($updating) {
-            $statement = $db->prepare('UPDATE properties SET name = ?, address = ?, purchase_price = ?, purchase_date = ?, living_area = ?, inventory_price = ?, building_share = ?, land_share = ?, depreciation_rate = ? WHERE id = ?');
-            $statement->execute([$name, $address, $price, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate, $propertyId]);
+            $statement = $db->prepare('UPDATE properties SET name = ?, address = ?, purchase_price = ?, building_price = ?, purchase_date = ?, living_area = ?, inventory_price = ?, building_share = ?, land_share = ?, depreciation_rate = ? WHERE id = ?');
+            $statement->execute([$name, $address, $price, $buildingPrice, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate, $propertyId]);
             respond(['id' => $propertyId]);
         }
-        $statement = $db->prepare('INSERT INTO properties (user_id, tenant_id, name, address, purchase_price, purchase_date, living_area, inventory_price, building_share, land_share, depreciation_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $statement->execute([$userId, $selectedTenantId, $name, $address, $price, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate]);
+        $statement = $db->prepare('INSERT INTO properties (user_id, tenant_id, name, address, purchase_price, building_price, purchase_date, living_area, inventory_price, building_share, land_share, depreciation_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $statement->execute([$userId, $selectedTenantId, $name, $address, $price, $buildingPrice, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate]);
         respond(['id' => (int)$db->lastInsertId()], 201);
     }
 
@@ -1758,7 +1769,7 @@ try {
                 $writeRow([$payment['payment_date'], $payment['name'], 'Ausgabe', 'Grundsteuer', $payment['amount'], $payment['description']]);
             }
         }
-        $properties = $db->query("SELECT name, purchase_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
+        $properties = $db->query("SELECT name, purchase_price, building_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
         foreach ($properties->fetchAll() as $property) {
             if (!$property['purchase_date'] || substr((string)$property['purchase_date'], 0, 4) > (string)$year) {
                 continue;
