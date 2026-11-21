@@ -37,9 +37,10 @@ try {
         $upgrade->exec((string)file_get_contents($migration));
     }
     $after = $upgrade->query('SELECT * FROM properties ORDER BY id')->fetchAll();
-    foreach ($after as &$property) unset($property['tenant_id']);
+    foreach ($after as &$property) unset($property['tenant_id'], $property['building_price']);
     unset($property);
     $equal('Populated upgrade preserves every property field', $after, $before);
+    $equal('Migration derives legacy building values from percentages', array_map('floatval', $upgrade->query('SELECT building_price FROM properties ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), [9876.54, 61234.57, 33.6]);
     $equal('Upgrade groups properties by legacy owner', $upgrade->query('SELECT tenant_id FROM properties ORDER BY id')->fetchAll(PDO::FETCH_COLUMN), [1, 1, 2]);
     $equal('Upgrade creates tenants only for property owners', (int)$upgrade->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 2);
     $equal('Legacy owners remain owners despite read-only self grant', $upgrade->query('SELECT role FROM tenant_memberships WHERE tenant_id = 1 AND user_id = 1')->fetchColumn(), 'owner');
@@ -155,8 +156,13 @@ try {
     $equal('Registration without create or join has no tenant', $request('/tenants', actor: 'bare')['tenants'], []);
     $equal('Unassigned user has no property data', $request('/properties', actor: 'bare')['properties'], []);
     $request('/properties', 422, 'POST', ['name' => 'No selected tenant']);
-    $propertyA = $request('/properties', 201, 'POST', ['name' => 'ALPHA-SECRET', 'address' => 'Alpha destination', 'purchase_price' => 1000], tenant: $alpha)['id'];
+    $propertyA = $request('/properties', 201, 'POST', ['name' => 'ALPHA-SECRET', 'address' => 'Alpha destination', 'purchase_price' => 1000, 'building_price' => 600.30, 'building_share' => 80], tenant: $alpha)['id'];
     $propertyB = $request('/properties', 201, 'POST', ['name' => 'BETA-SECRET', 'address' => 'Beta destination', 'purchase_price' => 2000], 'foreign', $beta)['id'];
+    $alphaProperties = $request('/properties', tenant: $alpha)['properties'];
+    $savedProperty = array_values(array_filter($alphaProperties, static fn(array $property): bool => (int)$property['id'] === $propertyA))[0];
+    $equal('Property saves exact building price', (float)$savedProperty['building_price'], 600.30);
+    $equal('Property derives percentage from exact building price', (float)$savedProperty['building_share'], 60.03);
+    $equal('Property saves complementary land percentage', (float)$savedProperty['land_share'], 39.97);
     $equal('Deprecated property creation flag does not block owner', $owner['can_create_properties'], false);
 
     $usersBefore = (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn();

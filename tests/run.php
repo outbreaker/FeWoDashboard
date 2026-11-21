@@ -46,7 +46,7 @@ $cases[] = ['invoice integer thousands', parse_invoice_amount('1.234'), 1234.0];
 $db = database();
 $sqliteSchema = file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sqlite.sql');
 $db->exec($sqliteSchema);
-foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql', '009_trips_and_own_use.sqlite.sql', '010_google_login_emails.sqlite.sql', '011_document_tracking.sqlite.sql', '012_tenants.sqlite.sql', '013_trip_evidence.sqlite.sql', '014_loan_closures.sqlite.sql', '015_custom_recurring_expense_intervals.sqlite.sql', '016_weekly_recurring_expenses.sqlite.sql', '017_trip_route_provider.sqlite.sql', '018_user_avatars.sqlite.sql', '019_user_session_versions.sqlite.sql', '020_registration_acknowledgements.sqlite.sql', '021_registration_settings.sqlite.sql'] as $migration) {
+foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql', '009_trips_and_own_use.sqlite.sql', '010_google_login_emails.sqlite.sql', '011_document_tracking.sqlite.sql', '012_tenants.sqlite.sql', '013_trip_evidence.sqlite.sql', '014_loan_closures.sqlite.sql', '015_custom_recurring_expense_intervals.sqlite.sql', '016_weekly_recurring_expenses.sqlite.sql', '017_trip_route_provider.sqlite.sql', '018_user_avatars.sqlite.sql', '019_user_session_versions.sqlite.sql', '020_registration_acknowledgements.sqlite.sql', '021_registration_settings.sqlite.sql', '022_property_building_price.sqlite.sql'] as $migration) {
     $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/' . $migration));
 }
 foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations'] as $tableName) {
@@ -57,6 +57,8 @@ foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings
 $monthlyPaymentColumn = $db->query("PRAGMA table_info('loans')");
 $loanColumns = array_column($monthlyPaymentColumn->fetchAll(PDO::FETCH_ASSOC), 'name');
 $cases[] = ['SQLite loans schema supports fixed monthly payments', in_array('monthly_payment', $loanColumns, true), true];
+$propertyColumns = array_column($db->query("PRAGMA table_info('properties')")->fetchAll(PDO::FETCH_ASSOC), 'name');
+$cases[] = ['SQLite properties schema stores exact building price', in_array('building_price', $propertyColumns, true), true];
 $userColumns = array_column($db->query("PRAGMA table_info('users')")->fetchAll(PDO::FETCH_ASSOC), 'name');
 $cases[] = ['SQLite users schema stores privacy acknowledgement time', in_array('privacy_policy_accepted_at', $userColumns, true), true];
 $cases[] = ['SQLite users schema stores usage notice acknowledgement time', in_array('usage_notice_accepted_at', $userColumns, true), true];

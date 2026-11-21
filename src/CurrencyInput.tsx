@@ -4,10 +4,13 @@ import { formatCurrencyInput, parseCurrencyInput } from './currency';
 interface CurrencyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'name' | 'defaultValue' | 'value'> {
   name: string;
   defaultValue?: string | number | null;
+  value?: string;
+  onValueChange?: (value: string) => void;
 }
 
-export default function CurrencyInput({ name, defaultValue, min, max, step = '0.01', ...props }: CurrencyInputProps) {
-  const [value, setValue] = useState(defaultValue === undefined || defaultValue === null ? '' : formatCurrencyInput(defaultValue));
+export default function CurrencyInput({ name, defaultValue, value: controlledValue, onValueChange, min, max, step = '0.01', ...props }: CurrencyInputProps) {
+  const [internalValue, setInternalValue] = useState(defaultValue === undefined || defaultValue === null ? '' : formatCurrencyInput(defaultValue));
+  const value = controlledValue ?? internalValue;
   const parsedValue = parseCurrencyInput(value);
 
   const validate = (input: HTMLInputElement, rawValue: string, amount: number | null) => {
@@ -37,12 +40,17 @@ export default function CurrencyInput({ name, defaultValue, min, max, step = '0.
       max={undefined}
       step={undefined}
       onChange={(event) => {
-        setValue(event.target.value);
+        if (controlledValue === undefined) setInternalValue(event.target.value);
+        onValueChange?.(event.target.value);
         validate(event.currentTarget, event.target.value, parseCurrencyInput(event.target.value));
       }}
       onBlur={(event) => {
         validate(event.currentTarget, event.target.value, parseCurrencyInput(event.target.value));
-        if (parseCurrencyInput(event.target.value) !== null) setValue(formatCurrencyInput(event.target.value));
+        if (parseCurrencyInput(event.target.value) !== null) {
+          const formattedValue = formatCurrencyInput(event.target.value);
+          if (controlledValue === undefined) setInternalValue(formattedValue);
+          onValueChange?.(formattedValue);
+        }
       }}
     />
     <input type="hidden" name={name} value={parsedValue === null ? '' : parsedValue.toFixed(2)} />
