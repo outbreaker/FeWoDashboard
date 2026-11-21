@@ -40,7 +40,7 @@ function calculate_afa(array $property, int $year): array
     $buildingPrice = array_key_exists('building_price', $property) && $property['building_price'] !== null
         ? (float)$property['building_price']
         : (float)$property['purchase_price'] * (float)$property['building_share'] / 100;
-    $base = $buildingPrice + (float)$property['inventory_price'];
+    $base = $buildingPrice;
     $annual = $base * (float)$property['depreciation_rate'] / 100;
     $purchaseYear = (int)substr((string)$property['purchase_date'], 0, 4);
     $purchaseMonth = (int)substr((string)$property['purchase_date'], 5, 2);

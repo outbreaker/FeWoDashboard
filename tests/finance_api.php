@@ -196,7 +196,7 @@ try {
     $equal('Special payment uses its own date', array_sum(array_column(fixed_expense_rows($db, '1', "$month-15", "$month-15"), 'total')), 500);
     $equal('Month includes special payment once', fixed_costs_by_month($db, '1', $month, $month)[$month]['loans'], 1900);
 
-    $db->exec("INSERT INTO properties (id, user_id, tenant_id, name, purchase_price, building_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 1, 'Tax cottage', 100000.63, 79000.01, 80, 2.3, '2026-04-15'), (5, 1, 1, 'Fully depreciated', 100, NULL, 100, 100, '2000-01-01')");
+    $db->exec("INSERT INTO properties (id, user_id, tenant_id, name, purchase_price, building_price, inventory_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 1, 'Tax cottage', 100000.63, 79000.01, 12500, 80, 2.3, '2026-04-15'), (5, 1, 1, 'Fully depreciated', 100, NULL, 0, 100, 100, '2000-01-01')");
     $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES
         (1, 4, 'income', 'Rent', 1000.11, '2026-01-01', 'First annual item'),
         (1, 4, 'expense', 'Strom', 30.01, '2026-01-02', ''),
@@ -224,6 +224,7 @@ try {
     $equal('Tax categories combine both tax sources', array_values(array_filter($report['categories'], static fn(array $row): bool => $row['category'] === 'Grundsteuer'))[0]['total'], 100.12);
     $equal('AfA starts in purchase month', array_slice($report['afa'][0]['months'], 0, 3), [0, 0, 0]);
     $equal('AfA uses the exact building value', $report['afa'][0]['annual_afa'], 1817.0);
+    $equal('AfA excludes inventory value', $report['afa'][0]['annual_afa'], round(79000.01 * 2.3 / 100, 2));
     $equal('AfA purchase year is prorated', $report['afa_total'], 1362.75);
     $equal('AfA monthly allocation reconciles to cents', round(array_sum($report['afa'][0]['months']), 2), $report['afa_total']);
     $equal('January expense total', $report['monthly'][0]['expenses'], 640.15);

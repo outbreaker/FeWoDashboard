@@ -45,7 +45,7 @@ export const taxReportNotes = [
   'Alle Beträge in EUR. Nur erfasste Einnahmen, Ausgaben und Grundsteuerzahlungen; regelmäßige Kosten und Kreditpläne sind keine bezahlten Buchungen.',
   'Tilgung, unaufgeteilte Kreditraten und Anschaffungen werden nicht sofort abgezogen. Tatsächlich gezahlte Kreditzinsen als Zinsen erfassen; Anschaffungen vom Steuerberater auf Sofortabzug/Aktivierung prüfen lassen.',
   'Grundsteuerzahlungen mit identischer Wohnung, Datum und Betrag einer Grundsteuer-Transaktion werden nicht erneut gezählt.',
-  'Die vereinfachte AfA aus den Objektdaten wird ab dem Kaufmonat auf aktive Monate verteilt. Monatswerte ergeben centgenau die Jahres-AfA.',
+  'Die vereinfachte AfA wird nur auf den Gebäudewert berechnet und ab dem Kaufmonat auf aktive Monate verteilt. Inventar ist nicht enthalten; Monatswerte ergeben centgenau die Jahres-AfA.',
   'Kreditplanwerte einschließlich Sondertilgungen sind separat ausgewiesen und nicht in Steuer- oder Zahlungssummen enthalten.',
   'Vereinfachte Auswertung, keine Steuerberatung. Abziehbarkeit und AfA (insbesondere Inventar, Eigennutzung und Kaufnebenkosten) fachlich prüfen lassen.',
   'Mieteinnahmen und Reinigungspauschalen getrennt buchen. Alte Airbnb-/Booking.com-/Direktbuchungsbeträge bleiben unaufgeteilt. Buchungsimporte erzeugen keine Zahlung; Provisionen und Bruttoerlöse zusätzlich korrekt buchen, Nettoauszahlungen nicht doppelt zählen.',
