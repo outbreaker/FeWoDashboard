@@ -27,12 +27,14 @@ export function allocationFromAmounts(buildingPrice, landPrice) {
 
 export function allocationFromBuildingAmount(total, buildingPrice) {
   if (!Number.isFinite(total) || total < 0 || !Number.isFinite(buildingPrice) || buildingPrice < 0) return null;
-  const purchasePrice = Math.max(roundCents(total), roundCents(buildingPrice));
+  const purchasePrice = roundCents(total);
+  if (roundCents(buildingPrice) > purchasePrice) return null;
   return allocationFromAmounts(buildingPrice, roundCents(purchasePrice - buildingPrice));
 }
 
 export function allocationFromLandAmount(total, landPrice) {
   if (!Number.isFinite(total) || total < 0 || !Number.isFinite(landPrice) || landPrice < 0) return null;
-  const purchasePrice = Math.max(roundCents(total), roundCents(landPrice));
+  const purchasePrice = roundCents(total);
+  if (roundCents(landPrice) > purchasePrice) return null;
   return allocationFromAmounts(roundCents(purchasePrice - landPrice), landPrice);
 }

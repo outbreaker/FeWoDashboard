@@ -1,4 +1,4 @@
-import { InputHTMLAttributes, useState } from 'react';
+import { InputHTMLAttributes, useEffect, useRef, useState } from 'react';
 import { formatCurrencyInput, parseCurrencyInput } from './currency';
 
 interface CurrencyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'name' | 'defaultValue' | 'value'> {
@@ -12,6 +12,7 @@ export default function CurrencyInput({ name, defaultValue, value: controlledVal
   const [internalValue, setInternalValue] = useState(defaultValue === undefined || defaultValue === null ? '' : formatCurrencyInput(defaultValue));
   const value = controlledValue ?? internalValue;
   const parsedValue = parseCurrencyInput(value);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const validate = (input: HTMLInputElement, rawValue: string, amount: number | null) => {
     const minimum = min === undefined ? null : Number(min);
@@ -30,9 +31,14 @@ export default function CurrencyInput({ name, defaultValue, value: controlledVal
     );
   };
 
+  useEffect(() => {
+    if (inputRef.current) validate(inputRef.current, value, parsedValue);
+  }, [value, parsedValue, min, max, step]);
+
   return <>
     <input
       {...props}
+      ref={inputRef}
       type="text"
       inputMode="decimal"
       value={value}

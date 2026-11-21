@@ -22,5 +22,7 @@ assert.deepEqual(allocationFromAmounts(0, 0), {
 });
 assert.equal(amountsFromBuildingShare(100, 101), null);
 assert.equal(allocationFromAmounts(100, -1), null);
+assert.equal(allocationFromBuildingAmount(250000, 260000), null);
+assert.equal(allocationFromLandAmount(250000, 260000), null);
 
 console.log('Property building and land allocation checks passed.');

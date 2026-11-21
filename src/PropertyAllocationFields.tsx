@@ -19,6 +19,7 @@ export default function PropertyAllocationFields({ property }: { property: Prope
   const [buildingShare, setBuildingShare] = useState(String(buildingShareValue));
   const [landShare, setLandShare] = useState(String(100 - buildingShareValue));
   const [purchasePriceEntered, setPurchasePriceEntered] = useState(property !== null);
+  const purchasePriceAmount = parseCurrencyInput(purchasePrice);
 
   const updatePercentages = (building: number, land: number) => {
     const allocation = allocationFromAmounts(building, land);
@@ -103,8 +104,8 @@ export default function PropertyAllocationFields({ property }: { property: Prope
       <label>Kaufdatum<input name="purchase_date" type="date" defaultValue={property?.purchase_date ?? ''} /></label>
     </div>
     <div className="form-row">
-      <label>Gebäudewert (€)<CurrencyInput name="building_price" min="0" value={buildingPrice} onValueChange={changeBuildingPrice} /></label>
-      <label>Grund &amp; Boden (€)<CurrencyInput name="land_price" min="0" value={landPrice} onValueChange={changeLandPrice} /></label>
+      <label>Gebäudewert (€)<CurrencyInput name="building_price" min="0" max={purchasePriceAmount ?? undefined} value={buildingPrice} onValueChange={changeBuildingPrice} /></label>
+      <label>Grund &amp; Boden (€)<CurrencyInput name="land_price" min="0" max={purchasePriceAmount ?? undefined} value={landPrice} onValueChange={changeLandPrice} /></label>
     </div>
     <div className="form-row">
       <label>Gebäudeanteil (%)<input name="building_share" type="number" min="0" max="100" step="0.01" value={buildingShare} onChange={(event) => changeBuildingShare(event.target.value)} /></label>
