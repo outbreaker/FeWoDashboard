@@ -377,6 +377,9 @@ input, .modal-form select, .auth-form select { width: 100%; height: 39px; paddin
 .password-visibility svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 input::placeholder { color: #aeb7b0; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal-form textarea { width: 100%; min-height: 64px; padding: 10px 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; resize: vertical; }
+.tax-estimate-checkbox { display: flex; align-items: center; gap: 8px; }
+.tax-estimate-checkbox input { width: auto; height: auto; margin: 0; }
 .segmented-control { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 7px; background: #f0f3ef; }
 .segmented-control button { height: 31px; border: 0; border-radius: 5px; background: transparent; color: #758179; font-size: 10px; }
 .segmented-control button.selected { background: white; color: #315d49; box-shadow: 0 1px 3px #1f38251a; font-weight: 600; }

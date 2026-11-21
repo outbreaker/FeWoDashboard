@@ -164,6 +164,16 @@ try {
     $equal('Property derives percentage from exact building price', (float)$savedProperty['building_share'], 60.03);
     $equal('Property saves complementary land percentage', (float)$savedProperty['land_share'], 39.97);
     $equal('Deprecated property creation flag does not block owner', $owner['can_create_properties'], false);
+    $profileInput = [
+        'client_name' => 'Alpha Client', 'client_address' => 'Alpha address', 'tax_number' => 'ALPHA-TAX',
+        'tax_id' => 'ALPHA-ID', 'advisor_name' => 'Alpha Advisor', 'advisor_email' => 'tax@example.test',
+        'advisor_phone' => '+49 123 456',
+    ];
+    $equal('Tenant tax profile starts empty', $request('/tax/profile', actor: 'owner', tenant: $alpha)['profile'], array_fill_keys(array_keys($profileInput), ''));
+    $equal('Tenant owner can edit tax profile', $request('/tax/profile', actor: 'owner', tenant: $alpha)['can_edit'], true);
+    $equal('Tenant owner saves own tax profile', $request('/tax/profile', 200, 'PUT', $profileInput, 'owner', $alpha)['profile'], $profileInput);
+    $equal('Other tenant cannot read tax profile', isset($request('/tax/profile', 403, actor: 'foreign', tenant: $alpha)['error']), true);
+    $equal('Other tenant tax profile remains separate', $request('/tax/profile', actor: 'foreign', tenant: $beta)['profile'], array_fill_keys(array_keys($profileInput), ''));
 
     $usersBefore = (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn();
     $register('bad-code', ['invitation_code' => str_repeat('0', 64)], 422);
@@ -174,6 +184,9 @@ try {
     $equal('Mutually exclusive options create no tenant', (int)$db->query('SELECT COUNT(*) FROM tenants')->fetchColumn(), 2);
     $viewer = $register('viewer', ['invitation_code' => $code]);
     $equal('Invitation registration gets intended role', $request('/tenants', actor: 'viewer')['tenants'][0]['role'], 'viewer');
+    $equal('Tax profile is readable by tenant viewer', $request('/tax/profile', actor: 'viewer', tenant: $alpha)['profile'], $profileInput);
+    $equal('Tenant viewer cannot edit tax profile', $request('/tax/profile', actor: 'viewer', tenant: $alpha)['can_edit'], false);
+    $request('/tax/profile', 403, 'PUT', $profileInput, 'viewer', $alpha);
     $register('reused-code', ['invitation_code' => $code], 422);
     $equal('Reused invitation rolls back account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'reused-code@example.test'")->fetchColumn(), 0);
     $editor = $register('editor', ['invitation_code' => $invite($alpha, 'user')]);

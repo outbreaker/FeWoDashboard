@@ -1531,6 +1531,47 @@ try {
         respond(['id' => (int)$db->lastInsertId()], 201);
     }
 
+    if ($path === '/tax/profile' && in_array($method, ['GET', 'PUT'], true)) {
+        if ($selectedTenantId === null) {
+            respond(['error' => 'Bitte wählen Sie zuerst einen Mandanten aus.'], 422);
+        }
+        $tenant = tenant_access($db, $user, $selectedTenantId);
+        $fields = [
+            'client_name' => 160, 'client_address' => 500, 'tax_number' => 80, 'tax_id' => 32,
+            'advisor_name' => 160, 'advisor_email' => 254, 'advisor_phone' => 80,
+        ];
+        if ($method === 'GET') {
+            $profile = $db->prepare('SELECT client_name, client_address, tax_number, tax_id, advisor_name, advisor_email, advisor_phone FROM tenant_tax_profiles WHERE tenant_id = ?');
+            $profile->execute([$selectedTenantId]);
+            $values = $profile->fetch() ?: array_fill_keys(array_keys($fields), '');
+            respond(['profile' => $values, 'can_edit' => in_array($tenant['membership_role'], ['owner', 'user'], true)]);
+        }
+        if (!in_array($tenant['membership_role'], ['owner', 'user'], true)) {
+            respond(['error' => 'Für diese Aktion benötigen Sie Bearbeitungsrechte.'], 403);
+        }
+        $input = request_data();
+        $values = [];
+        foreach ($fields as $field => $maxLength) {
+            $value = $input[$field] ?? '';
+            if (!is_string($value) || mb_strlen($value) > $maxLength) {
+                respond(['error' => 'Bitte prüfen Sie die Angaben für Mandant und Steuerberater.'], 422);
+            }
+            $values[$field] = trim($value);
+        }
+        if ($values['advisor_email'] !== '' && !filter_var($values['advisor_email'], FILTER_VALIDATE_EMAIL)) {
+            respond(['error' => 'Bitte geben Sie eine gültige E-Mail-Adresse des Steuerberaters ein.'], 422);
+        }
+        $columns = implode(', ', array_keys($fields));
+        $placeholders = implode(', ', array_fill(0, count($fields) + 1, '?'));
+        $updates = implode(', ', array_map(static fn(string $field): string => "$field = VALUES($field)", array_keys($fields)));
+        $sqliteUpdates = implode(', ', array_map(static fn(string $field): string => "$field = excluded.$field", array_keys($fields)));
+        $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "INSERT INTO tenant_tax_profiles (tenant_id, $columns) VALUES ($placeholders) ON CONFLICT(tenant_id) DO UPDATE SET $sqliteUpdates"
+            : "INSERT INTO tenant_tax_profiles (tenant_id, $columns) VALUES ($placeholders) ON DUPLICATE KEY UPDATE $updates";
+        $db->prepare($sql)->execute([$selectedTenantId, ...array_values($values)]);
+        respond(['profile' => $values]);
+    }
+
     if ($path === '/tax/euer' && $method === 'GET') {
         $year = filter_var($_GET['year'] ?? date('Y'), FILTER_VALIDATE_INT);
         $propertyId = isset($_GET['property_id']) ? filter_var($_GET['property_id'], FILTER_VALIDATE_INT) : null;

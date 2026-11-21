@@ -131,7 +131,16 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
             $groups[] = ['kind' => $kind, 'group' => $name, 'months' => array_map(static fn(int $v): float => $v / 100, $values), 'total' => array_sum($values) / 100];
         }
     }
-    $properties = $db->query("SELECT id, name, purchase_price, building_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
+    $properties = $db->query("SELECT id, name, address, description, purchase_price, building_price, inventory_price, purchase_date, living_area, building_share, land_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
+    $bookingsQuery = $db->prepare("SELECT b.property_id, p.name AS property_name, b.booking_number, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout
+        FROM bookings b JOIN properties p ON p.id = b.property_id
+        WHERE b.property_id IN ({$propertyFilter}) AND b.arrival < ? AND b.departure > ?
+        ORDER BY b.arrival, b.id");
+    $bookingsQuery->execute([$end, $start]);
+    $bookings = array_map(static fn(array $booking): array => [
+        ...$booking, 'property_id' => (int)$booking['property_id'], 'amount' => (float)$booking['amount'],
+        'fees' => (float)$booking['fees'], 'payout' => (float)$booking['payout'],
+    ], $bookingsQuery->fetchAll());
     $afa = [];
     foreach ($properties as $property) {
         if (!$property['purchase_date'] || substr($property['purchase_date'], 0, 4) > (string)$year) {
@@ -243,8 +252,16 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     foreach ($tripMonthly as &$month) $month['km'] /= 100;
     unset($month);
     return [
-        'year' => $year, 'properties' => array_map(static fn(array $p): array => ['id' => (int)$p['id'], 'name' => $p['name']], $properties),
-        'categories' => $categories, 'entries' => $entries, 'monthly' => $monthly, ...$totals,
+        'year' => $year, 'properties' => array_map(static fn(array $p): array => [
+            'id' => (int)$p['id'], 'name' => $p['name'], 'address' => $p['address'], 'description' => $p['description'],
+            'purchase_price' => (float)$p['purchase_price'], 'building_price' => $p['building_price'] === null
+                ? (float)$p['purchase_price'] * (float)$p['building_share'] / 100 : (float)$p['building_price'],
+            'inventory_price' => (float)$p['inventory_price'], 'purchase_date' => $p['purchase_date'],
+            'living_area' => $p['living_area'] === null ? null : (float)$p['living_area'],
+            'building_share' => (float)$p['building_share'], 'land_share' => (float)$p['land_share'],
+            'depreciation_rate' => (float)$p['depreciation_rate'],
+        ], $properties),
+        'categories' => $categories, 'entries' => $entries, 'bookings' => $bookings, 'monthly' => $monthly, ...$totals,
         'afa' => $afa, 'afa_total' => $totals['afa'],
         'interest_expenses' => round(array_sum(array_column(array_filter($groups, static fn(array $r): bool => $r['group'] === 'Finanzierungskosten (Zinsen)'), 'total')), 2),
         'taxable_result_before_afa' => round($totals['income'] - $totals['deductible_expenses'], 2),

@@ -18,7 +18,7 @@ try {
       rollupOptions: { output: { entryFileNames: 'report.mjs' } },
     },
   });
-  const { taxReportSheets, taxSummaryRows, createTaxReportPdf, exportTaxReport, taxReportCsv } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
+  const { taxReportSheets, taxSummaryRows, createTaxReportPdf, estimateGermanIncomeTax, exportTaxReport, taxReportCsv } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
   const monthly = Array.from({ length: 12 }, (_, index) => ({
     month: `2026-${String(index + 1).padStart(2, '0')}`,
     income: index === 0 ? 1000.11 : 0, expenses: index === 0 ? 30.01 : 0,
@@ -27,13 +27,23 @@ try {
     taxable_result_after_afa: index === 0 ? 969.09 : -1.01,
   }));
   const data = {
-    year: 2026, properties: [{ id: 4, name: 'Dünenblick & Meer' }],
+    year: 2026, properties: [{
+      id: 4, name: 'Dünenblick & Meer', address: 'Deichstraße 1, 12345 Küstenort',
+      description: 'Ferienwohnung', purchase_price: 150000, building_price: 110000, inventory_price: 12000,
+      purchase_date: '2021-06-15', living_area: 65, building_share: 73.33, land_share: 26.67, depreciation_rate: 2,
+    }],
+    tax_profile: {
+      client_name: 'Erika Muster', client_address: 'Musterstraße 1, 12345 Musterstadt',
+      tax_number: '12/345/67890', tax_id: '12345678901', advisor_name: 'Steuerberatung Muster',
+      advisor_email: 'steuer@example.test', advisor_phone: '+49 123 456',
+    },
     categories: [{ kind: 'income', category: 'Rent', months: [1000.11, ...Array(11).fill(0)], total: 1000.11 }],
     entries: Array.from({ length: 609 }, (_, index) => ({
       property_id: 4, property_name: 'Dünenblick & Meer', date: '2026-01-01', kind: 'expense',
       category: 'Reinigung', amount: 0.01, deductible: true,
       description: index === 608 ? 'LAST-ANNUAL-ITEM <&> =1+1' : `Item ${index}`,
     })),
+    bookings: [{ property_id: 4, property_name: 'Dünenblick & Meer', booking_number: 'BOOK-123', platform: 'Airbnb', arrival: '2026-02-01', departure: '2026-02-04', amount: 300, fees: 30, payout: 270 }],
     monthly, income: 1000.11, expenses: 30.01, deductible_expenses: 30.01, cash_result: 970.10,
     afa_total: 12.12, interest_expenses: 0, taxable_result_before_afa: 970.10, taxable_result_after_afa: 957.98,
     afa: [{ property_id: 4, property_name: 'Dünenblick & Meer', months: Array(12).fill(1.01), annual_afa: 12.12, year_afa: 12.12, cumulative_afa: 12.12, remaining_depreciable: 100 }],
@@ -53,7 +63,7 @@ try {
     },
   };
   const sheets = taxReportSheets(data);
-  assert.equal(sheets.length, 12);
+  assert.equal(sheets.length, 15);
   assert.equal(sheets[0].rows[0].length, 14);
   assert.equal(sheets[1].rows.length, 610);
   assert.equal(sheets[1].rows.at(-1).at(-1), data.entries.at(-1).description);
@@ -61,9 +71,24 @@ try {
   for (const row of summaries) {
     assert.equal(Math.round(row.slice(1, 13).reduce((sum, value) => sum + Math.round(value * 100), 0)) / 100, row[13]);
   }
+  assert.equal(estimateGermanIncomeTax({ year: 2026, taxableIncome: 12348, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: false }).taxWithRental, 0);
+  assert.equal(estimateGermanIncomeTax({ year: 2025, taxableIncome: 12096, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: false }).taxWithRental, 0);
+  assert.equal(estimateGermanIncomeTax({ year: 2026, taxableIncome: 17799, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: false }).taxWithRental, 1035);
+  assert.equal(estimateGermanIncomeTax({ year: 2026, taxableIncome: 69878, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: false }).taxWithRental, 18213);
+  const rentalLoss = estimateGermanIncomeTax({ year: 2026, taxableIncome: 50000, rentalResult: -10000, incomeTaxPaid: 8000, jointAssessment: false });
+  assert.ok(rentalLoss.rentalTaxEffect < 0);
+  assert.equal(rentalLoss.estimatedRefund, 8000 - rentalLoss.taxWithRental);
+  const joint = estimateGermanIncomeTax({ year: 2026, taxableIncome: 40000, spouseTaxableIncome: 40000, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: true });
+  const single = estimateGermanIncomeTax({ year: 2026, taxableIncome: 40000, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: false });
+  assert.equal(joint.taxWithRental, single.taxWithRental * 2);
+  assert.throws(() => estimateGermanIncomeTax({ year: 2024, taxableIncome: 0, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: false }), /Steuerjahr/);
   assert.equal(summaries.find((row) => row[0] === 'Summe bezahlte Ausgaben (inkl. Kreditbuchungen)')[13], 30.01);
   assert.equal(sheets[3].rows[1][13], 1200);
-  assert.equal(sheets[11].rows[1][1], 'Dünenblick & Meer');
+  assert.equal(sheets[11].rows[1][1], 'BOOK-123');
+  assert.equal(sheets[11].rows[1][7], 270);
+  assert.equal(sheets[12].rows[1][0], 'Dünenblick & Meer');
+  assert.equal(sheets[12].rows[1][4], 110000);
+  assert.equal(sheets[13].rows[1][1], 'Erika Muster');
   assert.equal(sheets[5].rows[1][13], 1000.11);
   assert.equal(sheets[6].rows[2][13], 235.75);
   assert.equal(sheets[9].rows[1][13], 4);
@@ -83,11 +108,17 @@ try {
   assert.ok(content.includes('Belegung'));
   assert.ok(content.includes('Reinigungspauschalen'));
   assert.ok(content.includes('Jahressummen'));
+  assert.ok(content.includes('Deichstraße 1'));
+  assert.ok(content.includes('Steuerberatung Muster'));
+  assert.ok(content.includes('BOOK-123'));
   const csv = taxReportCsv(data);
   assert.ok(csv.startsWith('\uFEFF'));
   assert.ok(csv.includes('"Steuerjahr";"Bereich";"Wohnung";"Zeitraum/Datum"'));
   assert.ok(csv.includes('"2026";"Fahrten Einzelposten";"Dünenblick & Meer";"2026-01-30";"TRIP-PURPOSE";"235,75";"km";"120,25";"115,5"'));
   assert.ok(csv.includes('OpenRouteService'));
+  assert.ok(csv.includes('"2026";"Vermietungen (keine Zahlungen)";"Dünenblick & Meer";"2026-02-01 – 2026-02-04";"Buchungsnummer";"BOOK-123"'));
+  assert.ok(csv.includes('"2026";"Objektdaten";"Dünenblick & Meer";"2026";"Gebäudewert";"110000";"EUR"'));
+  assert.ok(csv.includes('"2026";"Mandant & Steuerberater";"Erika Muster";"2026";"tax_id";"12345678901"'));
   assert.ok(csv.includes('"2026";"Fahrtbelege";"Dünenblick & Meer";"2026-01-31";"Rechnung: Trip purchase";"12,34";"EUR"'));
   for (const expected of ['TRIP-PURPOSE', 'Belegung', 'Mieteinnahmen', 'Reinigungspauschalen', '235,75', 'LAST-ANNUAL-ITEM', 'receipt.pdf']) assert.ok(csv.includes(expected));
   assert.ok(taxReportCsv({ ...data, trips: { ...data.trips, entries: [{ ...data.trips.entries[0], purpose: '=DANGEROUS()' }] } }).includes("'=DANGEROUS()"));
@@ -121,10 +152,13 @@ try {
     assert.ok(strFromU8(archive['xl/styles.xml']).includes('numFmtId="4"'), 'Use locale-aware monetary number formatting');
     assert.ok(!xml.includes('<f>'), 'Descriptions must be strings, not Excel formulas');
     assert.ok(strFromU8(archive['xl/workbook.xml']).includes('Kreditplan (nicht gebucht)'));
-    assert.equal(Object.keys(archive).filter((path) => path.startsWith('xl/worksheets/')).length, 12);
+    assert.equal(Object.keys(archive).filter((path) => path.startsWith('xl/worksheets/')).length, 15);
     assert.ok(strFromU8(archive['xl/worksheets/sheet8.xml']).includes('TRIP-PURPOSE'));
     assert.ok(strFromU8(archive['xl/worksheets/sheet9.xml']).includes('receipt.pdf'));
     assert.ok(strFromU8(archive['xl/worksheets/sheet11.xml']).includes('Wohnungstage'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet12.xml']).includes('BOOK-123'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet13.xml']).includes('Deichstraße 1'));
+    assert.ok(strFromU8(archive['xl/worksheets/sheet14.xml']).includes('12345678901'));
     assert.ok(strFromU8(archive['xl/worksheets/sheet9.xml']).includes('s="2"><v>12.34</v>'));
     await exportTaxReport(data, 'csv');
     assert.equal(name, 'steueruebersicht-2026-wohnung-4.csv');

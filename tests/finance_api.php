@@ -197,6 +197,9 @@ try {
     $equal('Month includes special payment once', fixed_costs_by_month($db, '1', $month, $month)[$month]['loans'], 1900);
 
     $db->exec("INSERT INTO properties (id, user_id, tenant_id, name, purchase_price, building_price, inventory_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 1, 'Tax cottage', 100000.63, 79000.01, 12500, 80, 2.3, '2026-04-15'), (5, 1, 1, 'Fully depreciated', 100, NULL, 0, 100, 100, '2000-01-01')");
+    $db->exec("INSERT INTO bookings (user_id, property_id, booking_number, platform, arrival, departure, amount, fees, payout) VALUES
+        (1, 4, 'TAX-BOOK', 'Airbnb', '2026-01-30', '2026-02-02', 400, 40, 360),
+        (1, 4, 'CROSS-YEAR', 'Direkt', '2025-12-30', '2026-01-02', 200, 0, 200)");
     $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES
         (1, 4, 'income', 'Rent', 1000.11, '2026-01-01', 'First annual item'),
         (1, 4, 'expense', 'Strom', 30.01, '2026-01-02', ''),
@@ -214,7 +217,11 @@ try {
     $db->exec("INSERT INTO loan_extra_payments (user_id, loan_id, payment_date, amount) VALUES (1, 4, '2026-02-15', 123.45)");
     $report = $request('/tax/euer?property_id=4&year=2026');
     $equal('Tax report has all twelve months', count($report['monthly']), 12);
-    $equal('Tax report property identity', $report['properties'], [['id' => 4, 'name' => 'Tax cottage']]);
+    $equal('Tax report property identity', array_map(static fn(array $property): array => ['id' => $property['id'], 'name' => $property['name']], $report['properties']), [['id' => 4, 'name' => 'Tax cottage']]);
+    $equal('Tax report includes exact property building value', $report['properties'][0]['building_price'], 79000.01);
+    $equal('Tax report includes inventory separately', $report['properties'][0]['inventory_price'], 12500.0);
+    $equal('Tax report includes overlapping rental bookings', array_column($report['bookings'], 'booking_number'), ['CROSS-YEAR', 'TAX-BOOK']);
+    $equal('Tax report booking includes platform payout details', [$report['bookings'][1]['platform'], $report['bookings'][1]['payout']], ['Airbnb', 360.0]);
     $equal('Tax income includes full year only', $report['income'], 1010.20);
     $equal('Tax expenses deduplicate property tax', $report['expenses'], 700.22);
     $equal('Tax expenses exclude principal and unsplit installments', $report['deductible_expenses'], 200.15);
@@ -240,7 +247,9 @@ try {
     }
     $equal('Tax result deducts AfA once', $report['taxable_result_after_afa'], -552.70);
     $equal('Before purchase no AfA', $request('/tax/euer?property_id=4&year=2025')['afa_total'], 0);
-    $equal('Fully depreciated property has zero current AfA', $request('/tax/euer?property_id=5&year=2026')['afa_total'], 0);
+    $fullyDepreciated = $request('/tax/euer?property_id=5&year=2026');
+    $equal('Fully depreciated property has zero current AfA', $fullyDepreciated['afa_total'], 0);
+    $equal('Tax export derives missing building value from building share', $fullyDepreciated['properties'][0]['building_price'], 100.0);
     $empty = $request('/tax/euer?property_id=4&year=2030');
     $equal('Empty tax year has zero totals', $empty['income'], 0);
     $equal('Empty tax year retains twelve months', count($empty['monthly']), 12);
