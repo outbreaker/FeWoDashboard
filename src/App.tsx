@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews, { FinanceDocumentDrop } from './FeatureViews';
@@ -311,7 +312,12 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
 
   const saveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    if (document.activeElement instanceof HTMLInputElement && formElement.contains(document.activeElement)) {
+      flushSync(() => (document.activeElement as HTMLInputElement).blur());
+    }
+    if (!formElement.reportValidity()) return;
+    const form = new FormData(formElement);
     const propertyData = {
       name: form.get('name'), address: form.get('address'), purchase_price: Number(form.get('purchase_price') || 0),
       building_price: Number(form.get('building_price') || 0),
@@ -319,6 +325,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
       inventory_price: Number(form.get('inventory_price') || 0), building_share: Number(form.get('building_share') || 80),
       depreciation_rate: Number(form.get('depreciation_rate') || 2),
     };
+
     try {
       await api(editingProperty ? `/properties/${editingProperty.id}` : '/properties', editingProperty ? 'PUT' : 'POST', propertyData);
       setShowPropertyForm(false);

@@ -49,6 +49,7 @@ export default function CurrencyInput({ name, defaultValue, value: controlledVal
         if (controlledValue === undefined) setInternalValue(event.target.value);
         onValueChange?.(event.target.value);
         validate(event.currentTarget, event.target.value, parseCurrencyInput(event.target.value));
+        props.onChange?.(event);
       }}
       onBlur={(event) => {
         validate(event.currentTarget, event.target.value, parseCurrencyInput(event.target.value));
@@ -57,6 +58,7 @@ export default function CurrencyInput({ name, defaultValue, value: controlledVal
           if (controlledValue === undefined) setInternalValue(formattedValue);
           onValueChange?.(formattedValue);
         }
+        props.onBlur?.(event);
       }}
     />
     <input type="hidden" name={name} value={parsedValue === null ? '' : parsedValue.toFixed(2)} />
