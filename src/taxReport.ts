@@ -44,6 +44,31 @@ export interface TaxReportExportOptions {
   includedSheets?: string[];
   attachments?: TaxReportAttachment[];
 }
+export interface TaxPdfPreferences {
+  excludedSheets: string[];
+  includeDocuments: boolean;
+}
+const taxPdfPreferencesKey = 'fewo-tax-pdf-preferences';
+export function loadTaxPdfPreferences(): TaxPdfPreferences {
+  const defaults = { excludedSheets: [], includeDocuments: false };
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(taxPdfPreferencesKey) ?? 'null');
+    if (!saved || typeof saved !== 'object') return defaults;
+    const value = saved as Partial<TaxPdfPreferences>;
+    if (!Array.isArray(value.excludedSheets) || !value.excludedSheets.every((name) => typeof name === 'string') || typeof value.includeDocuments !== 'boolean') return defaults;
+    return { excludedSheets: value.excludedSheets, includeDocuments: value.includeDocuments };
+  } catch {
+    return defaults;
+  }
+}
+export function saveTaxPdfPreferences(preferences: TaxPdfPreferences): boolean {
+  try {
+    localStorage.setItem(taxPdfPreferencesKey, JSON.stringify(preferences));
+    return true;
+  } catch {
+    return false;
+  }
+}
 function embedPdfAttachments(doc: { internal: { events: { subscribe: (topic: string, callback: () => void) => void; }; newObject: () => number; out: (value: string) => void; putStream: (options: { data: string; filters: string[] }) => void; pdfEscape: (value: string) => string } }, attachments: TaxReportAttachment[]): void {
   const files = attachments.filter((attachment) => !['image/jpeg', 'image/png'].includes(attachment.mimeType));
   if (!files.length) return;

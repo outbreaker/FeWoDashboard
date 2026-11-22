@@ -48,7 +48,25 @@ try {
       },
     },
   });
-  const { taxReportSheets, taxSummaryRows, createTaxReportPdf, estimateGermanIncomeTax, exportTaxReport, taxReportCsv } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
+  const { taxReportSheets, taxSummaryRows, createTaxReportPdf, estimateGermanIncomeTax, exportTaxReport, taxReportCsv, loadTaxPdfPreferences, saveTaxPdfPreferences } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
+  let stored = null;
+  globalThis.localStorage = { getItem: () => stored, setItem: (_key, value) => { stored = value; } };
+  try {
+    assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    const preferences = { excludedSheets: ['Einzelposten', 'AfA'], includeDocuments: true };
+    assert.equal(saveTaxPdfPreferences(preferences), true);
+    assert.deepEqual(loadTaxPdfPreferences(), preferences);
+    assert.ok(!stored.includes('Erika Muster'), 'Only export preferences should be stored');
+    stored = '{"excludedSheets":[],"includeDocuments":false}';
+    assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    for (const invalid of ['{', '{"excludedSheets":[1],"includeDocuments":true}', '{"excludedSheets":[],"includeDocuments":"true"}']) {
+      stored = invalid;
+      assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    }
+    globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    assert.equal(saveTaxPdfPreferences(preferences), false);
+  } finally { delete globalThis.localStorage; }
   const { certificateDeductions, estimateCertificateRentalTax, parseCertificateAmount } = await import(pathToFileURL(resolve(directory, 'certificate.mjs')));
   const { default: TaxForecast } = await import(pathToFileURL(resolve(directory, 'forecast.mjs')));
   const employee = { grossWages: 60000.50, pensionContributions: 5580, healthContributions: 5100.25, careContributions: 1200.10, sicknessBenefit: true };
