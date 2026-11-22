@@ -12,7 +12,7 @@ export interface TaxData {
   }>;
   tax_profile?: TaxAdvisorProfile;
   categories: Array<{ kind: 'income' | 'expense'; category: string; months: number[]; total: number }>;
-  entries: Array<{ property_id: number; property_name: string; date: string; kind: 'income' | 'expense'; category: string; amount: number; description: string; deductible: boolean }>;
+  entries: Array<{ transaction_id?: number | null; document_id?: number | null; property_id: number; property_name: string; date: string; kind: 'income' | 'expense'; category: string; amount: number; description: string; deductible: boolean }>;
   bookings: Array<{ property_id: number; property_name: string; booking_number: string; platform: string; arrival: string; departure: string; amount: number; fees: number; payout: number }>;
   monthly: TaxMonth[];
   income: number; expenses: number; deductible_expenses: number;
@@ -36,6 +36,7 @@ export interface TaxAdvisorProfile {
   advisor_name: string; advisor_email: string; advisor_phone: string;
 }
 export interface TaxReportAttachment {
+  id?: number;
   name: string;
   mimeType: string;
   data: ArrayBuffer;
@@ -355,9 +356,14 @@ export async function createTaxReportPdf(data: TaxData, options: TaxReportExport
   const reportSheets = sheets.filter((sheet) => sheet !== scope);
   [...(scope ? [scope] : []), ...reportSheets].forEach((sheet, index) => {
     if (index > 0) doc.addPage();
+    const rows = sheet.name === 'Einzelposten'
+      ? [['Position', ...sheet.rows[0]], ...sheet.rows.slice(1).map((row, i) => [data.entries[i].transaction_id ? `Buchung #${data.entries[i].transaction_id}` : '', ...row])]
+      : sheet.name === 'Fahrtbelege'
+        ? [['Position', ...sheet.rows[0]], ...sheet.rows.slice(1).map((row, i) => [`Fahrtbeleg #${data.trips.evidence[i].id}`, ...row])]
+        : sheet.rows;
     autoTable(doc, {
-      head: [sheet.rows[0].map((value) => String(value ?? ''))],
-      body: sheet.rows.slice(1).map((row, rowIndex) => row.map((value) => {
+      head: [rows[0].map((value) => String(value ?? ''))],
+      body: rows.slice(1).map((row, rowIndex) => row.map((value) => {
         if (typeof value !== 'number') return String(value ?? '');
         const integer = sheet.name === 'Belegung' || (sheet.name === 'Fahrten Monatswerte' && rowIndex === 0)
           || (sheet.name === 'Jahressummen' && !['EUR', 'km'].includes(String(row[4])));
@@ -382,22 +388,41 @@ export async function createTaxReportPdf(data: TaxData, options: TaxReportExport
     doc.text(`Steuerjahr ${data.year} | Seite ${page} / ${pages}`, 12, doc.internal.pageSize.getHeight() - 7);
   }
   for (const attachment of options.attachments ?? []) {
-    doc.addPage();
+    doc.addPage('a3', 'portrait');
     doc.setFontSize(14);
-    doc.text(`Anlage: ${attachment.name}`, 12, 14);
+    doc.text(doc.splitTextToSize(`Anlage: ${attachment.name}`, doc.internal.pageSize.getWidth() - 24), 12, 14);
+    const references = [
+      ...data.entries.filter((entry) => attachment.id != null && entry.document_id === attachment.id).map((entry) =>
+        `Buchung #${entry.transaction_id}: ${entry.date} | ${entry.property_name} | ${entry.kind === 'income' ? 'Einnahme' : 'Ausgabe'} | ${entry.category} | ${taxMoney(entry.amount)} EUR | ${entry.description}`),
+      ...data.trips.evidence.filter((evidence) => attachment.id != null && evidence.document_id === attachment.id).map((evidence) =>
+        `Fahrtbeleg #${evidence.id}: ${evidence.evidence_date} | ${evidence.property_name} | Fahrt ${evidence.trip_date} | ${evidence.purpose} | ${evidence.description}${evidence.amount === null ? '' : ` | ${taxMoney(evidence.amount)} EUR`}`),
+    ];
+    autoTable(doc, {
+      head: [['Zuordnung im Steuerjahr ' + data.year]],
+      body: (references.length ? references : ['Keine zugeordnete Buchung oder Fahrtbeleg im ausgewählten Steuerjahr.']).map((reference) => [reference]),
+      startY: 24 + Math.max(0, doc.splitTextToSize(`Anlage: ${attachment.name}`, doc.internal.pageSize.getWidth() - 24).length - 1) * 6,
+      margin: { left: 12, right: 12, top: 20, bottom: 14 },
+      styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak' },
+      headStyles: { fillColor: [49, 93, 73] },
+    });
+    let imageTop = (doc as typeof doc & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+    if (doc.internal.pageSize.getHeight() - imageTop < 50) {
+      doc.addPage('a3', 'portrait');
+      imageTop = 14;
+    }
     if (['image/jpeg', 'image/png'].includes(attachment.mimeType)) {
       const imageData = new Uint8Array(attachment.data);
       const image = doc.getImageProperties(imageData);
       const maxWidth = doc.internal.pageSize.getWidth() - 24;
-      const maxHeight = doc.internal.pageSize.getHeight() - 38;
+      const maxHeight = doc.internal.pageSize.getHeight() - imageTop - 14;
       const scale = Math.min(maxWidth / image.width, maxHeight / image.height);
       const width = image.width * scale;
       const height = image.height * scale;
       const x = (doc.internal.pageSize.getWidth() - width) / 2;
-      doc.addImage(imageData, attachment.mimeType === 'image/png' ? 'PNG' : 'JPEG', x, 24, width, height, undefined, 'FAST');
+      doc.addImage(imageData, attachment.mimeType === 'image/png' ? 'PNG' : 'JPEG', x, imageTop, width, height, undefined, 'FAST');
     } else {
       doc.setFontSize(10);
-      doc.text('Die Originaldatei ist als Anlage beigefügt und kann mit einem PDF-Programm geöffnet werden.', 12, 24);
+      doc.text(doc.splitTextToSize('Die Originaldatei ist als Anlage beigefügt und kann mit einem PDF-Programm geöffnet werden.', doc.internal.pageSize.getWidth() - 24), 12, imageTop);
     }
   }
   embedPdfAttachments(doc as unknown as Parameters<typeof embedPdfAttachments>[0], options.attachments ?? []);

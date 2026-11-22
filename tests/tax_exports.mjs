@@ -169,6 +169,8 @@ try {
       properties: [],
     },
   };
+  data.entries[0].transaction_id = 123;
+  data.entries[0].document_id = 3;
   const sheets = taxReportSheets(data);
   assert.deepEqual(taxReportSheets({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), sheets, 'Salary data and certificate results cannot enter report sheets');
   assert.equal(taxReportCsv({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), taxReportCsv(data), 'Salary data and results cannot enter CSV');
@@ -249,6 +251,9 @@ try {
     attachments: [{ name: 'rechnung.pdf', mimeType: 'application/pdf', data: Uint8Array.from([0, 37, 127, 128, 255]).buffer }],
   });
   const attachmentContent = Buffer.from(attachmentPdf.output('arraybuffer')).toString('latin1');
+  assert.ok(attachmentPdf.internal.getPageInfo(1).pageContext.mediaBox.topRightX > attachmentPdf.internal.getPageInfo(1).pageContext.mediaBox.topRightY, 'Report pages stay landscape');
+  assert.ok(attachmentPdf.internal.getPageInfo(2).pageContext.mediaBox.topRightX < attachmentPdf.internal.getPageInfo(2).pageContext.mediaBox.topRightY, 'Attachment pages are portrait');
+  assert.ok(attachmentContent.includes('Keine zugeordnete Buchung oder Fahrtbeleg'), 'Unlinked files must be labeled honestly');
   assert.ok(attachmentContent.includes('rechnung.pdf'));
   assert.ok(attachmentContent.includes('/EmbeddedFiles'), 'PDF attachments must be embedded files');
   assert.ok(attachmentContent.includes('/UF (rechnung.pdf)'), 'PDF attachments must have Unicode filenames');
@@ -264,14 +269,24 @@ try {
     const png = makePng(header.readUInt32BE(16), header.readUInt32BE(20));
     const imagePdf = await createTaxReportPdf(data, {
       includedSheets: ['Jahresübersicht'],
-      attachments: [{ name, mimeType: 'image/png', data: Uint8Array.from(png).buffer }],
+      attachments: [{ id: 3, name, mimeType: 'image/png', data: Uint8Array.from(png).buffer }],
     });
     assert.equal(imagePdf.getNumberOfPages(), 2, 'Images must be rendered as report pages');
+    const page = imagePdf.internal.getPageInfo(2).pageContext.mediaBox;
+    assert.ok(page.topRightX < page.topRightY, 'Image page must be portrait');
+    const pageContent = imagePdf.internal.pages[2].join('\n');
+    assert.ok(pageContent.includes('Buchung #123'), 'Attachment references the linked transaction');
+    assert.ok(pageContent.includes('Fahrtbeleg #2'), 'Attachment includes linked trip evidence');
+    assert.ok(pageContent.includes('Item 0'), 'Attachment includes transaction details');
     const imageCommands = imagePdf.internal.pages[2].filter((line) => line.endsWith(' cm'));
     const imageTransform = imageCommands.at(-1)?.match(/^([\d.]+) 0 0 ([\d.]+) /);
     assert.ok(imageTransform, 'PDF must contain image placement dimensions');
     assert.ok(Math.abs(Number(imageTransform[1]) / Number(imageTransform[2]) - ratio) < 0.01, `${name} placement must preserve its aspect ratio`);
   }
+  const detailPdf = await createTaxReportPdf(data, { includedSheets: ['Einzelposten'] });
+  assert.ok(detailPdf.internal.pages.flat().join('\n').includes('Buchung #123'), 'Payment table includes matching transaction reference');
+  const tripPdf = await createTaxReportPdf(data, { includedSheets: ['Fahrtbelege'] });
+  assert.ok(tripPdf.internal.pages.flat().join('\n').includes('Fahrtbeleg #2'), 'Trip evidence table includes matching reference');
 
   let downloaded;
   let name;

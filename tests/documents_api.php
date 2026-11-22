@@ -106,6 +106,10 @@ try {
     $db->exec('DROP TRIGGER fail_document_link');
     $booking = $request('/transactions', 201, 'POST', json_encode($transaction));
     $equal('Expense marker persists', $request('/documents?property_id=1')['documents'][0]['transaction_kind'], 'expense');
+    $report = $request('/tax/euer?property_id=1&year=2026', session: 'documents-reader');
+    $equal('Tax report identifies linked document and transaction', [$report['entries'][0]['document_id'], $report['entries'][0]['transaction_id']], [$id, $booking['id']]);
+    $equal('Different year does not include linked transaction', $request('/tax/euer?property_id=1&year=2025', session: 'documents-reader')['entries'], []);
+    $request('/tax/euer?property_id=2&year=2026', 403, session: 'documents-reader');
     $equal('Repeated booking returns existing transaction', $request('/transactions', 200, 'POST', json_encode($transaction))['id'], $booking['id']);
     $equal('Repeated booking does not insert another transaction', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), 1);
     $request('/transactions', 201, 'POST', json_encode(array_merge($transaction, ['property_id' => 2, 'document_id' => $other['id'], 'kind' => 'income'])));

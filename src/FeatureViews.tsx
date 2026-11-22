@@ -681,7 +681,7 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTrip
         ? await Promise.all(taxDocuments.map(async (document) => {
           const response = await fetch(apiUrl(`/documents/${document.id}/download`), { credentials: 'same-origin' });
           if (!response.ok) throw new Error(`Dokument ${document.original_name} konnte nicht geladen werden.`);
-          return { name: document.original_name, mimeType: document.mime_type, data: await response.arrayBuffer() };
+          return { id: document.id, name: document.original_name, mimeType: document.mime_type, data: await response.arrayBuffer() };
         }))
         : [];
       await exportTaxReport(data, format, format === 'pdf' ? { includedSheets, attachments } : {});
