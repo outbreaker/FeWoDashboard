@@ -6,9 +6,32 @@ import { build } from 'vite';
 import { strFromU8, unzipSync } from 'fflate';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
+import { deflateSync } from 'node:zlib';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const directory = await mkdtemp(resolve(root, '.tax-export-test-'));
+const crcTable = Array.from({ length: 256 }, (_, value) => {
+  let crc = value;
+  for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  return crc >>> 0;
+});
+const pngChunk = (name, data) => {
+  const type = Buffer.from(name);
+  let crc = 0xffffffff;
+  for (const byte of Buffer.concat([type, data])) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  type.copy(chunk, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + data.length);
+  return chunk;
+};
+const makePng = (width, height) => Buffer.concat([
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+  pngChunk('IHDR', Buffer.from([width >>> 24, width >>> 16, width >>> 8, width, height >>> 24, height >>> 16, height >>> 8, height, 8, 0, 0, 0, 0])),
+  pngChunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => Buffer.from([0, ...Array(width).fill(127)]))))),
+  pngChunk('IEND', Buffer.alloc(0)),
+]);
 try {
   await build({
     configFile: false,
@@ -215,12 +238,22 @@ try {
   const rootReference = attachmentContent.match(/\/Root (\d+) 0 R/);
   assert.ok(rootReference, 'PDF must contain a catalog root');
   assert.match(attachmentContent, new RegExp(`${rootReference[1]} 0 obj[\\s\\S]*?/Type /Catalog`), 'PDF root must reference its catalog');
-  const imageData = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')).buffer;
-  const imagePdf = await createTaxReportPdf(data, {
-    includedSheets: ['Jahresübersicht'],
-    attachments: [{ name: 'rechnung.png', mimeType: 'image/png', data: imageData }],
-  });
-  assert.equal(imagePdf.getNumberOfPages(), 2, 'Images must be rendered as report pages');
+  for (const [name, encoded, ratio] of [
+    ['wide.png', 'iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAABYUlEQVR4nO3OoQHAIAAEMUbv5jBB9b2IiM85373AjzwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDMOwBUOW/H29SrakAAAAASUVORK5CYII=', 2],
+    ['portrait.png', 'iVBORw0KGgoAAAANSUhEUgAAAGQAAADICAYAAAAePETBAAAB1ElEQVR4nO3RoQ0AMQDEsI7+m7f4J8gBA/NIOee7lyF5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gB+HqdQvx+jEgRuAAAAAElFTkSuQmCC', 0.5],
+  ]) {
+    const header = Buffer.from(encoded, 'base64');
+    const png = makePng(header.readUInt32BE(16), header.readUInt32BE(20));
+    const imagePdf = await createTaxReportPdf(data, {
+      includedSheets: ['Jahresübersicht'],
+      attachments: [{ name, mimeType: 'image/png', data: Uint8Array.from(png).buffer }],
+    });
+    assert.equal(imagePdf.getNumberOfPages(), 2, 'Images must be rendered as report pages');
+    const imageCommands = imagePdf.internal.pages[2].filter((line) => line.endsWith(' cm'));
+    const imageTransform = imageCommands.at(-1)?.match(/^([\d.]+) 0 0 ([\d.]+) /);
+    assert.ok(imageTransform, 'PDF must contain image placement dimensions');
+    assert.ok(Math.abs(Number(imageTransform[1]) / Number(imageTransform[2]) - ratio) < 0.01, `${name} placement must preserve its aspect ratio`);
+  }
 
   let downloaded;
   let name;

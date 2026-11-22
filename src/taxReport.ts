@@ -361,7 +361,15 @@ export async function createTaxReportPdf(data: TaxData, options: TaxReportExport
     doc.setFontSize(14);
     doc.text(`Anlage: ${attachment.name}`, 12, 14);
     if (['image/jpeg', 'image/png'].includes(attachment.mimeType)) {
-      doc.addImage(new Uint8Array(attachment.data), attachment.mimeType === 'image/png' ? 'PNG' : 'JPEG', 12, 24, 396, 250, undefined, 'FAST');
+      const imageData = new Uint8Array(attachment.data);
+      const image = doc.getImageProperties(imageData);
+      const maxWidth = doc.internal.pageSize.getWidth() - 24;
+      const maxHeight = doc.internal.pageSize.getHeight() - 38;
+      const scale = Math.min(maxWidth / image.width, maxHeight / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      const x = (doc.internal.pageSize.getWidth() - width) / 2;
+      doc.addImage(imageData, attachment.mimeType === 'image/png' ? 'PNG' : 'JPEG', x, 24, width, height, undefined, 'FAST');
     } else {
       doc.setFontSize(10);
       doc.text('Die Originaldatei ist als Anlage beigefügt und kann mit einem PDF-Programm geöffnet werden.', 12, 24);
