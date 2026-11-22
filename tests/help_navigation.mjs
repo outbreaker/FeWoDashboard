@@ -15,6 +15,10 @@ assert.deepEqual(findHelpPages('   '), []);
 assert.deepEqual(findHelpPages('unbekannter Suchbegriff'), []);
 
 assert.match(app, /aria-label="Hilfe und Seiten suchen"/);
+assert.match(app, /const \[helpSearchOpen, setHelpSearchOpen\] = useState\(false\)/);
+assert.match(app, /aria-label="Hilfe und Suche öffnen" aria-expanded=\{helpSearchOpen\}/);
+assert.match(app, /\{helpSearchOpen && <div className="help-search-panel"/);
+assert.match(app, /helpSearchTriggerRef\.current\?\.focus\(\)/);
 assert.match(app, /onClick=\{\(\) => navigateFromHelp\(page\.destination\)\}/);
 assert.match(app, /destination === 'tax-travel' \? 'travel' : 'overview'/);
 assert.match(featureViews, /if \(pageRequest\.page === 'travel'\) setTravelVisited\(true\)/);
