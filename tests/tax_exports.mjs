@@ -78,6 +78,11 @@ try {
   const rentalLoss = estimateGermanIncomeTax({ year: 2026, taxableIncome: 50000, rentalResult: -10000, incomeTaxPaid: 8000, jointAssessment: false });
   assert.ok(rentalLoss.rentalTaxEffect < 0);
   assert.equal(rentalLoss.estimatedRefund, 8000 - rentalLoss.taxWithRental);
+  const withoutPayments = estimateGermanIncomeTax({ year: 2026, taxableIncome: 50000, rentalResult: -10000, jointAssessment: false });
+  assert.equal(withoutPayments.taxWithRental, rentalLoss.taxWithRental);
+  assert.ok(withoutPayments.rentalTaxEffect < 0);
+  assert.equal(withoutPayments.estimatedRefund, null);
+  assert.throws(() => estimateGermanIncomeTax({ year: 2026, taxableIncome: 50000, rentalResult: 0, incomeTaxPaid: -1, jointAssessment: false }), /Einkommensangaben/);
   const joint = estimateGermanIncomeTax({ year: 2026, taxableIncome: 40000, spouseTaxableIncome: 40000, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: true });
   const single = estimateGermanIncomeTax({ year: 2026, taxableIncome: 40000, rentalResult: 0, incomeTaxPaid: 0, jointAssessment: false });
   assert.equal(joint.taxWithRental, single.taxWithRental * 2);

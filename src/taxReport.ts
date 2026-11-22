@@ -40,11 +40,11 @@ export const emptyTaxAdvisorProfile: TaxAdvisorProfile = {
   advisor_name: '', advisor_email: '', advisor_phone: '',
 };
 export interface GermanIncomeTaxEstimate {
-  taxWithoutRental: number; taxWithRental: number; rentalTaxEffect: number; estimatedRefund: number;
+  taxWithoutRental: number; taxWithRental: number; rentalTaxEffect: number; estimatedRefund: number | null;
 }
 interface GermanIncomeTaxEstimateInput {
   year: number; taxableIncome: number; spouseTaxableIncome?: number;
-  rentalResult: number; incomeTaxPaid: number; jointAssessment: boolean;
+  rentalResult: number; incomeTaxPaid?: number | null; jointAssessment: boolean;
 }
 
 function incomeTaxAtTariff(income: number, year: number): number {
@@ -66,9 +66,10 @@ function incomeTaxAtTariff(income: number, year: number): number {
 }
 
 export function estimateGermanIncomeTax(input: GermanIncomeTaxEstimateInput): GermanIncomeTaxEstimate {
-  const values = [input.taxableIncome, input.spouseTaxableIncome ?? 0, input.rentalResult, input.incomeTaxPaid];
+  const values = [input.taxableIncome, input.spouseTaxableIncome ?? 0, input.rentalResult];
   if (![2025, 2026].includes(input.year) || values.some((value) => !Number.isFinite(value))
-    || input.taxableIncome < 0 || (input.spouseTaxableIncome ?? 0) < 0 || input.incomeTaxPaid < 0) {
+    || input.taxableIncome < 0 || (input.spouseTaxableIncome ?? 0) < 0
+    || (input.incomeTaxPaid != null && (!Number.isFinite(input.incomeTaxPaid) || input.incomeTaxPaid < 0))) {
     throw new RangeError('Bitte prüfen Sie Steuerjahr und Einkommensangaben.');
   }
   const householdIncome = input.taxableIncome + (input.jointAssessment ? input.spouseTaxableIncome ?? 0 : 0);
@@ -79,7 +80,7 @@ export function estimateGermanIncomeTax(input: GermanIncomeTaxEstimateInput): Ge
   const taxWithRental = calculate(Math.max(0, householdIncome + input.rentalResult));
   return {
     taxWithoutRental, taxWithRental, rentalTaxEffect: taxWithRental - taxWithoutRental,
-    estimatedRefund: input.incomeTaxPaid - taxWithRental,
+    estimatedRefund: input.incomeTaxPaid == null ? null : input.incomeTaxPaid - taxWithRental,
   };
 }
 export interface TaxTripEvidence {
