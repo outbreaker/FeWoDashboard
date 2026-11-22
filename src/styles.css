@@ -352,7 +352,10 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .document-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
 .document-copy strong { overflow: hidden; color: var(--ink); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .document-copy small { overflow: hidden; color: #929e96; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.tax-toolbar { display: flex; justify-content: flex-end; gap: 12px; }
+.tax-detail-selector { width: 100%; max-width: 420px; min-width: 0; }
+.tax-detail-selector select { width: 100%; min-width: 0; height: 39px; padding: 0 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.tax-detail-selector select:focus-visible { outline: 3px solid #9cc9ae; outline-offset: 2px; }
+.tax-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 .tax-toolbar select { height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .tax-toolbar input { width: 100px; height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
 .tax-metrics { margin: 0; }
@@ -377,6 +380,21 @@ input, .modal-form select, .auth-form select { width: 100%; height: 39px; paddin
 .password-visibility svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 input::placeholder { color: #aeb7b0; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal-form textarea { width: 100%; min-height: 64px; padding: 10px 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; resize: vertical; }
+.tax-estimate-checkbox { display: flex; align-items: center; gap: 8px; }
+.tax-estimate-checkbox input { width: auto; height: auto; margin: 0; }
+.tax-forecast-mode { margin-bottom: 14px; }
+.tax-forecast-mode select { width: 100%; min-height: 39px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.wage-certificate { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; }
+.wage-certificate legend { padding: 0 6px; font-weight: 600; color: var(--ink); }
+.wage-certificate-row { display: grid; grid-template-columns: 55px minmax(0, 1fr) minmax(100px, 170px); align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.wage-certificate-number { font-weight: 700; color: var(--ink); }
+.wage-certificate-row input { text-align: right; }
+@media (max-width: 600px) {
+  .wage-certificate { padding: 12px; }
+  .wage-certificate-row { grid-template-columns: 50px minmax(0, 1fr); }
+  .wage-certificate-row input:not([type="hidden"]) { grid-column: 2; }
+}
 .segmented-control { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 7px; background: #f0f3ef; }
 .segmented-control button { height: 31px; border: 0; border-radius: 5px; background: transparent; color: #758179; font-size: 10px; }
 .segmented-control button.selected { background: white; color: #315d49; box-shadow: 0 1px 3px #1f38251a; font-weight: 600; }

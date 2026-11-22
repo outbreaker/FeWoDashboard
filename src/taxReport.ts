@@ -5,9 +5,15 @@ export interface TaxMonth {
   cash_result: number; taxable_result_after_afa: number;
 }
 export interface TaxData {
-  year: number; properties: Array<{ id: number; name: string }>;
+  year: number; properties: Array<{
+    id: number; name: string; address?: string; description?: string; purchase_price?: number;
+    building_price?: number | null; inventory_price?: number; purchase_date?: string | null;
+    living_area?: number | null; building_share?: number; land_share?: number; depreciation_rate?: number;
+  }>;
+  tax_profile?: TaxAdvisorProfile;
   categories: Array<{ kind: 'income' | 'expense'; category: string; months: number[]; total: number }>;
   entries: Array<{ property_id: number; property_name: string; date: string; kind: 'income' | 'expense'; category: string; amount: number; description: string; deductible: boolean }>;
+  bookings: Array<{ property_id: number; property_name: string; booking_number: string; platform: string; arrival: string; departure: string; amount: number; fees: number; payout: number }>;
   monthly: TaxMonth[];
   income: number; expenses: number; deductible_expenses: number;
   afa: Array<{ property_id: number; property_name: string; annual_afa: number; year_afa: number; cumulative_afa: number; remaining_depreciable: number; months: number[] }>;
@@ -23,6 +29,58 @@ export interface TaxData {
     entries: Array<{ id: number; property_id: number; property_name: string; date: string; return_date: string | null; purpose: string; outbound_km: number; return_km: number; km: number; reported_outbound_km: number; reported_return_km: number; reported_km: number; distance_source: string; route_provider?: string | null; distance_note: string; evidence: TaxTripEvidence[] }>;
     evidence: TaxTripEvidence[];
     monthly: Array<{ month: string; count: number; km: number }>; annual: { count: number; km: number };
+  };
+}
+export interface TaxAdvisorProfile {
+  client_name: string; client_address: string; tax_number: string; tax_id: string;
+  advisor_name: string; advisor_email: string; advisor_phone: string;
+}
+export const emptyTaxAdvisorProfile: TaxAdvisorProfile = {
+  client_name: '', client_address: '', tax_number: '', tax_id: '',
+  advisor_name: '', advisor_email: '', advisor_phone: '',
+};
+export interface GermanIncomeTaxEstimate {
+  taxWithoutRental: number; taxWithRental: number; rentalTaxEffect: number; estimatedRefund: number | null;
+}
+interface GermanIncomeTaxEstimateInput {
+  year: number; taxableIncome: number; spouseTaxableIncome?: number;
+  rentalResult: number; incomeTaxPaid?: number | null; jointAssessment: boolean;
+}
+
+function incomeTaxAtTariff(income: number, year: number): number {
+  const tariff = year === 2025
+    ? { basic: 12096, second: 17443, third: 68480, firstRate: 932.30, secondRate: 176.64, secondOffset: 1015.13, thirdOffset: 10911.92, topOffset: 19246.67 }
+    : { basic: 12348, second: 17799, third: 69878, firstRate: 914.51, secondRate: 173.10, secondOffset: 1034.87, thirdOffset: 11135.63, topOffset: 19470.34 };
+  const x = Math.max(0, Math.floor(income));
+  if (x <= tariff.basic) return 0;
+  if (x <= tariff.second) {
+    const y = (x - tariff.basic) / 10000;
+    return Math.round((tariff.firstRate * y + 1400) * y);
+  }
+  if (x <= tariff.third) {
+    const z = (x - tariff.second) / 10000;
+    return Math.round((tariff.secondRate * z + 2397) * z + tariff.secondOffset);
+  }
+  if (x <= 277825) return Math.round(0.42 * x - tariff.thirdOffset);
+  return Math.round(0.45 * x - tariff.topOffset);
+}
+
+export function estimateGermanIncomeTax(input: GermanIncomeTaxEstimateInput): GermanIncomeTaxEstimate {
+  const values = [input.taxableIncome, input.spouseTaxableIncome ?? 0, input.rentalResult];
+  if (![2025, 2026].includes(input.year) || values.some((value) => !Number.isFinite(value))
+    || input.taxableIncome < 0 || (input.spouseTaxableIncome ?? 0) < 0
+    || (input.incomeTaxPaid != null && (!Number.isFinite(input.incomeTaxPaid) || input.incomeTaxPaid < 0))) {
+    throw new RangeError('Bitte prüfen Sie Steuerjahr und Einkommensangaben.');
+  }
+  const householdIncome = input.taxableIncome + (input.jointAssessment ? input.spouseTaxableIncome ?? 0 : 0);
+  const calculate = (income: number) => input.jointAssessment
+    ? incomeTaxAtTariff(income / 2, input.year) * 2
+    : incomeTaxAtTariff(income, input.year);
+  const taxWithoutRental = calculate(householdIncome);
+  const taxWithRental = calculate(Math.max(0, householdIncome + input.rentalResult));
+  return {
+    taxWithoutRental, taxWithRental, rentalTaxEffect: taxWithRental - taxWithoutRental,
+    estimatedRefund: input.incomeTaxPaid == null ? null : input.incomeTaxPaid - taxWithRental,
   };
 }
 export interface TaxTripEvidence {
@@ -45,7 +103,7 @@ export const taxReportNotes = [
   'Alle Beträge in EUR. Nur erfasste Einnahmen, Ausgaben und Grundsteuerzahlungen; regelmäßige Kosten und Kreditpläne sind keine bezahlten Buchungen.',
   'Tilgung, unaufgeteilte Kreditraten und Anschaffungen werden nicht sofort abgezogen. Tatsächlich gezahlte Kreditzinsen als Zinsen erfassen; Anschaffungen vom Steuerberater auf Sofortabzug/Aktivierung prüfen lassen.',
   'Grundsteuerzahlungen mit identischer Wohnung, Datum und Betrag einer Grundsteuer-Transaktion werden nicht erneut gezählt.',
-  'Die vereinfachte AfA aus den Objektdaten wird ab dem Kaufmonat auf aktive Monate verteilt. Monatswerte ergeben centgenau die Jahres-AfA.',
+  'Die vereinfachte AfA wird nur auf den Gebäudewert berechnet und ab dem Kaufmonat auf aktive Monate verteilt. Inventar ist nicht enthalten; Monatswerte ergeben centgenau die Jahres-AfA.',
   'Kreditplanwerte einschließlich Sondertilgungen sind separat ausgewiesen und nicht in Steuer- oder Zahlungssummen enthalten.',
   'Vereinfachte Auswertung, keine Steuerberatung. Abziehbarkeit und AfA (insbesondere Inventar, Eigennutzung und Kaufnebenkosten) fachlich prüfen lassen.',
   'Mieteinnahmen und Reinigungspauschalen getrennt buchen. Alte Airbnb-/Booking.com-/Direktbuchungsbeträge bleiben unaufgeteilt. Buchungsimporte erzeugen keine Zahlung; Provisionen und Bruttoerlöse zusätzlich korrekt buchen, Nettoauszahlungen nicht doppelt zählen.',
@@ -54,6 +112,7 @@ export const taxReportNotes = [
   'Konflikttage weisen Überschneidungen von Vermietung, Eigennutzung oder Sperrung aus. Für die Tagespartition hat Vermietung Vorrang. Bei Konflikten oder unvollständigen Kalenderdaten keine steuerliche Aufteilung ableiten.',
   'Fahrten enthalten Hin- und Rückfahrtdatum, Zweck, Kilometer und zugeordnete Belege/Nachweise. Die Belegbeträge werden nicht automatisch als bezahlte Ausgaben oder Kilometerpauschale gebucht.',
   'Ausgaben und Ergebnis sind vor individueller steuerlicher Prüfung und Eigennutzungsaufteilung. Reparaturen/Renovierungen können ebenfalls aktivierungspflichtig sein. Keine automatische Kürzung anhand der Belegung.',
+  'Buchungen zeigen Vermietungszeiträume und Plattformwerte; sie sind keine bezahlten Transaktionen und fließen nicht in die EÜR-Summen ein.',
 ];
 
 export function taxSummaryRows(data: TaxData): WorkbookValue[][] {
@@ -100,18 +159,46 @@ export function taxReportSheets(data: TaxData): WorkbookSheet[] {
       ...data.occupancy.properties.flatMap((property) => occupancyRows.map(([label, key]) => ['Belegung', label, property.property_name, property.annual[key], 'Tage'])),
       ...loanRows.map(([label, key]) => ['Kreditplan (nicht gebucht)', label, 'Auswahl gesamt', Math.round(data.loan_monthly.reduce((sum, row) => sum + Math.round(row[key] * 100), 0)) / 100, 'EUR']),
     ] },
+    { name: 'Vermietungen', rows: [
+      ['Ferienwohnung', 'Buchungsnummer', 'Plattform', 'Anreise', 'Abreise', 'Betrag (EUR)', 'Gebühren (EUR)', 'Auszahlung (EUR)', 'Hinweis'],
+      ...data.bookings.map((booking) => [
+        booking.property_name, booking.booking_number, booking.platform, booking.arrival, booking.departure,
+        booking.amount, booking.fees, booking.payout, 'Buchungsdaten, nicht als Zahlung gebucht',
+      ]),
+    ] },
+    { name: 'Objektdaten', rows: [
+      ['Ferienwohnung', 'Adresse', 'Kaufdatum', 'Kaufpreis (EUR)', 'Gebäudewert (EUR)', 'Inventar (EUR)', 'Wohnfläche (m²)', 'Gebäudeanteil (%)', 'Grundanteil (%)', 'AfA-Satz (%)', 'Beschreibung'],
+      ...data.properties.map((property) => [
+        property.name, property.address ?? '', property.purchase_date ?? '', property.purchase_price ?? 0,
+        property.building_price ?? 0, property.inventory_price ?? 0, property.living_area ?? '',
+        property.building_share ?? 0, property.land_share ?? 0, property.depreciation_rate ?? 0, property.description ?? '',
+      ]),
+    ] },
+    { name: 'Mandant & Steuerberater', rows: [
+      ['Angabe', 'Wert'],
+      ['Mandant', data.tax_profile?.client_name ?? ''],
+      ['Anschrift', data.tax_profile?.client_address ?? ''],
+      ['Steuernummer', data.tax_profile?.tax_number ?? ''],
+      ['Steuer-ID', data.tax_profile?.tax_id ?? ''],
+      ['Steuerberater', data.tax_profile?.advisor_name ?? ''],
+      ['E-Mail Steuerberater', data.tax_profile?.advisor_email ?? ''],
+      ['Telefon Steuerberater', data.tax_profile?.advisor_phone ?? ''],
+    ] },
     { name: 'Hinweise', rows: [['Steuerübersicht', String(data.year)], ['Ferienwohnungen', data.properties.map((property) => property.name).join(', ') || 'Keine Ferienwohnungen'], ...taxReportNotes.map((note) => ['Hinweis', note])] },
   ];
   return sheets.map((sheet, index) => ({
     ...sheet,
-    numericFormat: index === 9 ? undefined : 'money',
+    numericFormat: [9, 12, 13].includes(index) ? undefined : 'money',
     columnWidths: [0, 3, 5, 6, 9].includes(index) ? [55, ...Array(13).fill(14)]
       : index === 1 ? [14, 36, 14, 24, 18, 24, 72]
       : index === 2 ? [36, ...Array(15).fill(18)]
       : index === 4 ? [14, 36, 24, ...Array(5).fill(28)]
       : index === 7 ? [14, 14, 36, 55, 18, 18, 18, 24, 55, 80]
       : index === 8 ? [14, 36, 14, 14, 55, 18, 80, 18, 55]
-      : index === 10 ? [28, 64, 36, 20, 18] : [24, 125],
+      : index === 10 ? [28, 64, 36, 20, 18]
+        : index === 11 ? [36, 28, 22, 14, 14, 18, 18, 18, 48]
+          : index === 12 ? [36, 40, 16, 20, 20, 18, 18, 18, 18, 18, 72]
+            : index === 13 ? [36, 80] : [24, 125],
   }));
 }
 
@@ -136,6 +223,26 @@ export function taxReportCsv(data: TaxData): string {
     }
   }
   for (const entry of data.entries) append('Zahlungen', entry.property_name, entry.date, `${entry.kind}: ${entry.category}`, entry.amount, 'EUR', entry.description);
+  for (const booking of data.bookings) {
+    for (const [label, value, unit] of [
+      ['Buchungsnummer', booking.booking_number, ''], ['Plattform', booking.platform, ''],
+      ['Anreise', booking.arrival, ''], ['Abreise', booking.departure, ''],
+      ['Betrag', booking.amount, 'EUR'], ['Gebühren', booking.fees, 'EUR'], ['Auszahlung', booking.payout, 'EUR'],
+    ] as const) append('Vermietungen (keine Zahlungen)', booking.property_name, `${booking.arrival} – ${booking.departure}`, label, value, unit);
+  }
+  for (const property of data.properties) {
+    for (const [label, value, unit] of [
+      ['Adresse', property.address ?? '', ''], ['Kaufdatum', property.purchase_date ?? '', ''],
+      ['Kaufpreis', property.purchase_price ?? 0, 'EUR'], ['Gebäudewert', property.building_price ?? 0, 'EUR'],
+      ['Inventar', property.inventory_price ?? 0, 'EUR'], ['Wohnfläche', property.living_area ?? '', 'm²'],
+      ['Gebäudeanteil', property.building_share ?? 0, '%'], ['Grundanteil', property.land_share ?? 0, '%'],
+      ['AfA-Satz', property.depreciation_rate ?? 0, '%'], ['Beschreibung', property.description ?? '', ''],
+    ] as const) append('Objektdaten', property.name, String(data.year), label, value, unit);
+  }
+  const profile = data.tax_profile ?? emptyTaxAdvisorProfile;
+  for (const [label, value] of Object.entries(profile)) {
+    append('Mandant & Steuerberater', profile.client_name || 'Mandant', String(data.year), label, value, '');
+  }
   for (const property of data.afa) {
     property.months.forEach((value, index) => append('AfA', property.property_name, `${data.year}-${String(index + 1).padStart(2, '0')}`, 'Abschreibung', value, 'EUR'));
     append('AfA', property.property_name, String(data.year), 'Abschreibung', property.year_afa, 'EUR');
