@@ -198,6 +198,18 @@ try {
   assert.ok(content.includes('1.000,11'));
   assert.ok(content.includes(`Seite ${pdf.getNumberOfPages()} / ${pdf.getNumberOfPages()}`));
   assert.ok((content.match(/Datum/g) ?? []).length > 1, 'Item headers must repeat across pages');
+  const selectedPdf = await createTaxReportPdf(data, { includedSheets: ['Jahresübersicht', 'Hinweise'] });
+  assert.equal(selectedPdf.getNumberOfPages(), 2, 'PDF export must contain only selected tables');
+  const selectedContent = Buffer.from(selectedPdf.output('arraybuffer')).toString('latin1');
+  assert.ok(selectedContent.includes('Jahresübersicht'));
+  assert.ok(!selectedContent.includes('Kreditplan Einzelposten'));
+  const attachmentPdf = await createTaxReportPdf(data, {
+    includedSheets: ['Jahresübersicht'],
+    attachments: [{ name: 'rechnung.pdf', mimeType: 'application/pdf', data: new ArrayBuffer(0) }],
+  });
+  const attachmentContent = Buffer.from(attachmentPdf.output('arraybuffer')).toString('latin1');
+  assert.ok(attachmentContent.includes('rechnung.pdf'));
+  assert.ok(attachmentContent.includes('/EmbeddedFiles'), 'PDF attachments must be embedded files');
 
   let downloaded;
   let name;

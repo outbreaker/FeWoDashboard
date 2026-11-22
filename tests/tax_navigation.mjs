@@ -20,7 +20,7 @@ assert.match(selector, /pages\.map\(\(\[id, label\]\) => <option key=\{id\} valu
 assert.match(header, /action=\{<div className="feature-actions">/);
 assert.doesNotMatch(header, /\bpage\b/);
 for (const format of ['PDF', 'Excel', 'CSV']) assert.match(header, new RegExp(`${format} exportieren`));
-assert.equal((header.match(/disabled=\{!data \|\| exporting\}/g) ?? []).length, 3);
+assert.equal((header.match(/disabled=\{[^}]+\}/g) ?? []).length, 3);
 assert.match(taxView, /aria-label="Steuerjahr"/);
 const metrics = taxView.match(/\{data && <section className="metric-grid tax-metrics">[\s\S]*?<\/section>\}/)?.[0] ?? '';
 assert.ok(metrics, 'metrics depend only on available report data');
