@@ -378,8 +378,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .tax-export-options summary { color: var(--ink); cursor: pointer; font-size: 12px; font-weight: 700; }
 .tax-export-options fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
 .tax-export-options legend { padding: 0 5px; color: var(--ink); font-size: 10px; font-weight: 700; }
-.tax-export-options .form-row { display: flex; flex-wrap: wrap; gap: 8px 18px; }
-.tax-export-options label { display: flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 500; }
+.tax-export-options .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 8px 18px; }
+.tax-export-options label { display: flex; align-items: center; min-width: 0; gap: 7px; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
 .tax-export-options input[type='checkbox'] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--green); }
 
 .modal-backdrop { position: fixed; z-index: 5; inset: 0; display: grid; place-items: center; padding: 18px; overflow-y: auto; align-items: start; background: #1d2b2580; }

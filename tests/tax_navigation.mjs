@@ -58,5 +58,7 @@ assert.match(styles, /\.tax-detail-selector select \{[^}]*width: 100%;[^}]*min-w
 assert.match(styles, /\.tax-detail-selector select:focus-visible \{[^}]*outline:/);
 assert.match(styles, /\.tax-export-options input\[type='checkbox'\] \{[^}]*width: 16px; height: 16px; flex: 0 0 16px/);
 assert.match(styles, /\.tax-export-options label \{[^}]*display: flex; align-items: center/);
+assert.match(styles, /\.tax-export-options \.form-row \{[^}]*display: grid; grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 200px\), 1fr\)\)/);
+assert.match(styles, /\.tax-export-options label \{[^}]*overflow-wrap: anywhere/);
 assert.match(styles, /\.feature-stack \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
 console.log('Tax navigation source and state wiring checks passed.');
