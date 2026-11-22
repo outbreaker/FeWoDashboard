@@ -21,9 +21,10 @@ interface EvidenceSuggestion { amount: number | null; date: string | null; descr
 
 type TripType = 'round_trip' | 'outbound' | 'return';
 
-export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest, onOpenTrip, focusedTripId, focusedOnly, onBack }: {
+export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest, onOpenTrip, focusedTripId, focusedOnly, onBack, dataRevision }: {
   properties: Property[]; selectedProperty: string; year: number; onError: (message: string) => void; onRefresh: () => void;
   openTripRequest?: number | null;
+  dataRevision?: number;
   onOpenTrip?: (trip: Trip) => void; focusedTripId?: number | null; focusedOnly?: boolean; onBack?: () => void;
 }) {
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
@@ -73,10 +74,15 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   }, [openTripRequest]);
   useEffect(() => {
     let active = true;
-    setOrigin(''); setSavedOrigin(''); setRoute(null); setOriginReady(false); setPage(0); setTrips([]);
+    setPage(0); setTrips([]);
     const query = new URLSearchParams({ year: String(year) });
     if (propertyId) query.set('property_id', propertyId);
     api<{ trips: Trip[] }>(`/trips?${query}`).then((result) => { if (active) setTrips(result.trips); }).catch((error: unknown) => { if (active) onError(message(error)); });
+    return () => { active = false; };
+  }, [onError, propertyId, revision, year, dataRevision]);
+  useEffect(() => {
+    let active = true;
+    setOrigin(''); setSavedOrigin(''); setRoute(null); setOriginReady(false);
     if (propertyId) {
       api<{ origin_address: string }>(`/properties/${propertyId}/travel-origin`)
         .then((result) => { if (active) { setOrigin(result.origin_address); setSavedOrigin(result.origin_address); setOriginReady(true); } })
