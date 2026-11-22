@@ -1,4 +1,4 @@
-import { DragEvent, FormEvent, useEffect, useState } from 'react';
+import { DragEvent, FormEvent, useEffect, useLayoutEffect, useState } from 'react';
 import { api, apiUrl, Property } from './api';
 import { taxMoney } from './taxReport';
 import CurrencyInput from './CurrencyInput';
@@ -21,10 +21,10 @@ interface EvidenceSuggestion { amount: number | null; date: string | null; descr
 
 type TripType = 'round_trip' | 'outbound' | 'return';
 
-export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest, onOpenTrip, focusedTripId, focusedOnly, onBack, dataRevision }: {
+export default function TravelPanel({ properties, selectedProperty, year, onError, onRefresh, openTripRequest, onOpenTrip, focusedTripId, focusedOnly, onBack, dataRevision, returnRevision }: {
   properties: Property[]; selectedProperty: string; year: number; onError: (message: string) => void; onRefresh: () => void;
   openTripRequest?: number | null;
-  dataRevision?: number;
+  dataRevision?: number; returnRevision?: number;
   onOpenTrip?: (trip: Trip) => void; focusedTripId?: number | null; focusedOnly?: boolean; onBack?: () => void;
 }) {
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
@@ -72,14 +72,14 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     setPropertyId(String(editableSelectedProperty?.id ?? editableProperties[0]?.id ?? ''));
     setShowTripForm(true);
   }, [openTripRequest]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
     setPage(0); setTrips([]);
     const query = new URLSearchParams({ year: String(year) });
     if (propertyId) query.set('property_id', propertyId);
     api<{ trips: Trip[] }>(`/trips?${query}`).then((result) => { if (active) setTrips(result.trips); }).catch((error: unknown) => { if (active) onError(message(error)); });
     return () => { active = false; };
-  }, [onError, propertyId, revision, year, dataRevision]);
+  }, [onError, propertyId, revision, year, dataRevision, returnRevision]);
   useEffect(() => {
     let active = true;
     setOrigin(''); setSavedOrigin(''); setRoute(null); setOriginReady(false);
