@@ -44,28 +44,30 @@ export interface TaxReportExportOptions {
   includedSheets?: string[];
   attachments?: TaxReportAttachment[];
 }
-function embedPdfAttachments(doc: { internal: { events: { subscribe: (topic: string, callback: () => void) => void; }; newObject: () => number; out: (value: string) => void; putStream: (options: { data: string }) => void; pdfEscape: (value: string) => string } }, attachments: TaxReportAttachment[]): void {
-  if (!attachments.length) return;
-  doc.internal.events.subscribe('putCatalog', () => {
-    const references: Array<{ name: string; object: number }> = [];
-    for (const attachment of attachments) {
-      const fileObject = doc.internal.newObject();
-      doc.internal.out(`<< /Type /EmbeddedFile /Subtype /${attachment.mimeType.replace('/', '#2f')} >>`);
-      const bytes = new Uint8Array(attachment.data);
-      let binary = '';
-      for (let offset = 0; offset < bytes.length; offset += 8192) {
-        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-      }
-      doc.internal.putStream({ data: binary });
-      doc.internal.out('endobj');
-      const specification = doc.internal.newObject();
-      doc.internal.out(`<< /Type /Filespec /F (${doc.internal.pdfEscape(attachment.name)}) /EF << /F ${fileObject} 0 R >> >>`);
-      doc.internal.out('endobj');
-      references.push({ name: attachment.name, object: specification });
+function embedPdfAttachments(doc: { internal: { events: { subscribe: (topic: string, callback: () => void) => void; }; newObject: () => number; out: (value: string) => void; putStream: (options: { data: string; filters: string[] }) => void; pdfEscape: (value: string) => string } }, attachments: TaxReportAttachment[]): void {
+  const files = attachments.filter((attachment) => !['image/jpeg', 'image/png'].includes(attachment.mimeType));
+  if (!files.length) return;
+  const references: Array<{ name: string; object: number }> = [];
+  for (const attachment of files) {
+    const fileObject = doc.internal.newObject();
+    doc.internal.out(`<< /Type /EmbeddedFile /Subtype /${attachment.mimeType.replace('/', '#2F')} >>`);
+    const bytes = new Uint8Array(attachment.data);
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
     }
-    const names = doc.internal.newObject();
-    doc.internal.out(`<< /Names [${references.map(({ name, object }) => `(${doc.internal.pdfEscape(name)}) ${object} 0 R`).join(' ')}] >>`);
+    doc.internal.putStream({ data: binary, filters: [] });
     doc.internal.out('endobj');
+    const specification = doc.internal.newObject();
+    const escapedName = doc.internal.pdfEscape(attachment.name);
+    doc.internal.out(`<< /Type /Filespec /F (${escapedName}) /UF (${escapedName}) /EF << /F ${fileObject} 0 R >> >>`);
+    doc.internal.out('endobj');
+    references.push({ name: attachment.name, object: specification });
+  }
+  const names = doc.internal.newObject();
+  doc.internal.out(`<< /Names [${references.map(({ name, object }) => `(${doc.internal.pdfEscape(name)}) ${object} 0 R`).join(' ')}] >>`);
+  doc.internal.out('endobj');
+  doc.internal.events.subscribe('putCatalog', () => {
     doc.internal.out(`/Names << /EmbeddedFiles ${names} 0 R >>`);
   });
 }

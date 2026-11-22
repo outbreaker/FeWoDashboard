@@ -205,11 +205,22 @@ try {
   assert.ok(!selectedContent.includes('Kreditplan Einzelposten'));
   const attachmentPdf = await createTaxReportPdf(data, {
     includedSheets: ['Jahresübersicht'],
-    attachments: [{ name: 'rechnung.pdf', mimeType: 'application/pdf', data: new ArrayBuffer(0) }],
+    attachments: [{ name: 'rechnung.pdf', mimeType: 'application/pdf', data: Uint8Array.from([0, 37, 127, 128, 255]).buffer }],
   });
   const attachmentContent = Buffer.from(attachmentPdf.output('arraybuffer')).toString('latin1');
   assert.ok(attachmentContent.includes('rechnung.pdf'));
   assert.ok(attachmentContent.includes('/EmbeddedFiles'), 'PDF attachments must be embedded files');
+  assert.ok(attachmentContent.includes('/UF (rechnung.pdf)'), 'PDF attachments must have Unicode filenames');
+  assert.ok(attachmentContent.includes('\x00%ÿ'), 'Attachment bytes must remain unmodified');
+  const rootReference = attachmentContent.match(/\/Root (\d+) 0 R/);
+  assert.ok(rootReference, 'PDF must contain a catalog root');
+  assert.match(attachmentContent, new RegExp(`${rootReference[1]} 0 obj[\\s\\S]*?/Type /Catalog`), 'PDF root must reference its catalog');
+  const imageData = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')).buffer;
+  const imagePdf = await createTaxReportPdf(data, {
+    includedSheets: ['Jahresübersicht'],
+    attachments: [{ name: 'rechnung.png', mimeType: 'image/png', data: imageData }],
+  });
+  assert.equal(imagePdf.getNumberOfPages(), 2, 'Images must be rendered as report pages');
 
   let downloaded;
   let name;
