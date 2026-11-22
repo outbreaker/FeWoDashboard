@@ -352,12 +352,9 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .document-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
 .document-copy strong { overflow: hidden; color: var(--ink); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .document-copy small { overflow: hidden; color: #929e96; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.tax-nav-wrap { position: relative; min-width: 0; }
-.tax-nav-wrap::after { content: '›'; position: absolute; right: 0; top: 0; bottom: 0; display: flex; align-items: center; padding: 0 4px 0 12px; background: linear-gradient(90deg, transparent, var(--surface) 45%); color: var(--muted); pointer-events: none; }
-.tax-nav { display: flex; gap: 6px; overflow-x: auto; padding: 3px 25px 6px 3px; scrollbar-width: thin; }
-.tax-nav button { flex: 0 0 auto; padding: 9px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; }
-.tax-nav button[aria-current="page"] { background: #50694c; border-color: #50694c; color: #fff; font-weight: 700; }
-.tax-nav button:focus-visible { outline: 3px solid #9cc9ae; outline-offset: 2px; }
+.tax-detail-selector { width: 100%; max-width: 420px; min-width: 0; }
+.tax-detail-selector select { width: 100%; min-width: 0; height: 39px; padding: 0 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.tax-detail-selector select:focus-visible { outline: 3px solid #9cc9ae; outline-offset: 2px; }
 .tax-toolbar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; }
 .tax-toolbar select { height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
 .tax-toolbar input { width: 100px; height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }

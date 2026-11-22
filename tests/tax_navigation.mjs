@@ -7,20 +7,39 @@ const [features, app, travel, styles] = await Promise.all([
   readFile(new URL('../src/TravelPanel.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
 ]);
-const nav = features.match(/<nav className="tax-nav"[^>]*>[\s\S]*?<\/nav>/)?.[0];
-assert.ok(nav, 'tax navigation is rendered');
+const taxView = features.slice(features.indexOf('function TaxView('), features.indexOf('function TaxReportTable('));
+const header = taxView.match(/<FeatureHeading[\s\S]*? \/>/)?.[0] ?? '';
+const selector = taxView.match(/<label className="tax-detail-selector">[\s\S]*?<\/label>/)?.[0] ?? '';
+assert.ok(selector, 'tax detail selector is rendered');
 const pageConfig = features.match(/const pages = \[([\s\S]*?)\] as const;/)?.[1] ?? '';
 const labels = [...pageConfig.matchAll(/\['[^']+', '([^']+)'\]/g)].map(([, label]) => label);
-assert.deepEqual(labels, ['Übersicht', 'Prognose', 'Auswertung', 'Steuergruppen & Einzelposten', 'Belegung', 'Fahrten', 'AfA', 'Kredite', 'Grundsteuer', 'Mandant & Steuerberater']);
-assert.match(nav, /aria-current=\{page === id \? 'page' : undefined\}/);
-assert.match(nav, /type="button"/);
-for (const format of ['PDF', 'Excel', 'CSV']) assert.match(features, new RegExp(`${format} exportieren`));
-assert.match(features, /aria-label="Steuerjahr"/);
-assert.match(features, /page === 'overview' && <section className="metric-grid tax-metrics"/);
-assert.doesNotMatch(features.match(/page === 'overview'[\s\S]*?\n    \{page === 'summary'/)?.[0] ?? '', /Unverbindliche Steuerprognose|Fälligkeiten &amp; Zahlungen|AfA-Übersicht/);
+assert.deepEqual(labels, ['Nur Übersicht', 'Prognose', 'Auswertung', 'Steuergruppen & Einzelposten', 'Belegung', 'Fahrten', 'AfA', 'Kredite', 'Grundsteuer', 'Mandant & Steuerberater']);
+assert.match(selector, />Detailansicht<select value=\{page\} onChange=/);
+assert.match(selector, /const id = event\.target\.value as TaxPage; setPage\(id\); if \(id === 'travel'\) setTravelVisited\(true\);/);
+assert.match(selector, /pages\.map\(\(\[id, label\]\) => <option key=\{id\} value=\{id\}>\{label\}<\/option>\)/);
+assert.match(header, /action=\{<div className="feature-actions">/);
+assert.doesNotMatch(header, /\bpage\b/);
+for (const format of ['PDF', 'Excel', 'CSV']) assert.match(header, new RegExp(`${format} exportieren`));
+assert.equal((header.match(/disabled=\{!data \|\| exporting\}/g) ?? []).length, 3);
+assert.match(taxView, /aria-label="Steuerjahr"/);
+const metrics = taxView.match(/\{data && <section className="metric-grid tax-metrics">[\s\S]*?<\/section>\}/)?.[0] ?? '';
+assert.ok(metrics, 'metrics depend only on available report data');
+assert.doesNotMatch(metrics, /\bpage\b/);
+assert.equal((metrics.match(/<article className="metric-card/g) ?? []).length, 4);
+const positions = [
+  taxView.indexOf(header),
+  taxView.indexOf('aria-label="Steuerjahr"'),
+  taxView.indexOf(metrics),
+  taxView.indexOf(selector),
+  taxView.indexOf("{['summary', 'groups', 'occupancy', 'travel', 'loans'].includes(page)"),
+  taxView.indexOf("{page === 'profile'"),
+];
+assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])), 'header, shared year, metrics, selector, detail controls and content appear in order');
+assert.doesNotMatch(taxView.slice(taxView.indexOf(header), taxView.indexOf(selector)), /\bpage\b|TaxForecast|TravelPanel/);
+assert.match(taxView, /\['summary', 'groups', 'occupancy', 'travel', 'loans'\]\.includes\(page\) && <div className="tax-toolbar"><label>Ansicht<select value=\{summaryView\}/);
+for (const label of ['Monatsdetails', 'Jahressummen']) assert.ok(taxView.includes(`>${label}</option>`));
 assert.match(features, /useState<TaxPage>\('overview'\)/);
-assert.match(features, /page === 'overview' && <section className="metric-grid tax-metrics"/);
-for (const metric of ['data.income', 'data.deductible_expenses', 'data.afa_total', 'data.taxable_result_after_afa']) assert.ok(features.includes(`taxMoney(${metric})`));
+for (const metric of ['data.income', 'data.deductible_expenses', 'data.afa_total', 'data.taxable_result_after_afa']) assert.ok(metrics.includes(`taxMoney(${metric})`));
 for (const page of ['summary', 'groups', 'occupancy', 'travel', 'afa', 'loans', 'property-tax', 'profile']) assert.ok(features.includes(`page === '${page}'`), `${page} has content`);
 assert.match(features, /<div hidden=\{page !== 'forecast'\}>[\s\S]*?<TaxForecast key=\{`\$\{tenantId\}:\$\{yearInput\}:\$\{selectedProperty\}`\}/);
 assert.match(features, /<div hidden=\{page !== 'travel'\}>\{travelVisited && validYear && <TravelPanel dataRevision=\{dataRevision\}/);
@@ -32,6 +51,9 @@ assert.match(app, /if \(tripReturnView === 'tax'\) setTaxTripReturnRevision\(\(r
 assert.match(app, /taxTripReturnRevision=\{taxTripReturnRevision\}/);
 assert.match(features, /returnRevision=\{taxTripReturnRevision\}/);
 assert.match(travel, /useLayoutEffect\(\(\) => \{\s*let active = true;\s*setPage\(0\); setTrips\(\[\]\);[\s\S]*?\[onError, propertyId, revision, year, dataRevision, returnRevision\]/);
-assert.match(styles, /\.tax-nav \{[^}]*overflow-x: auto/);
-assert.match(styles, /\.tax-nav button:focus-visible/);
+assert.doesNotMatch(features, /tax-nav/);
+assert.doesNotMatch(styles, /tax-nav/);
+assert.match(styles, /\.tax-detail-selector \{[^}]*width: 100%;[^}]*max-width: 420px;[^}]*min-width: 0;/);
+assert.match(styles, /\.tax-detail-selector select \{[^}]*width: 100%;[^}]*min-width: 0;/);
+assert.match(styles, /\.tax-detail-selector select:focus-visible \{[^}]*outline:/);
 console.log('Tax navigation source and state wiring checks passed.');
