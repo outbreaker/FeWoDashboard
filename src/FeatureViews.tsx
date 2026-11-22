@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiUrl, euro, incomeCategories, Property } from './api';
 import { parseFirstWorksheet, WorkbookValue } from './xlsx';
-import { emptyTaxAdvisorProfile, exportTaxReport, TaxAdvisorProfile, TaxData, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
+import { emptyTaxAdvisorProfile, exportTaxReport, loadTaxPdfPreferences, saveTaxPdfPreferences, TaxAdvisorProfile, TaxData, TaxPdfPreferences, TaxReportAttachment, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
 import TravelPanel from './TravelPanel';
 import CurrencyInput from './CurrencyInput';
 import TaxForecast from './TaxForecast';
@@ -39,7 +39,7 @@ interface Booking {
 }
 interface DocumentRecord {
   id: number; property_id: number; document_type: string; description: string;
-  document_date: string | null; original_name: string; created_at: string;
+  document_date: string | null; original_name: string; mime_type: string; created_at: string;
   transaction_kind: 'income' | 'expense' | null;
 }
 
@@ -605,16 +605,23 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTrip
   const [taxSettings, setTaxSettings] = useState<Array<{ id: number; property_id: number; property_name: string; annual_amount: string; interval_months: number; next_due: string }>>([]);
   const [taxPayments, setTaxPayments] = useState<Array<{ id: number; property_id: number; payment_date: string; amount: string; description: string }>>([]);
   const [taxProfile, setTaxProfile] = useState<TaxAdvisorProfile>(emptyTaxAdvisorProfile);
+  const [taxDocuments, setTaxDocuments] = useState<DocumentRecord[]>([]);
+  const [pdfPreferences, setPdfPreferences] = useState(loadTaxPdfPreferences);
+  const [preferencesSaved, setPreferencesSaved] = useState(true);
+  const [showPdfOptions, setShowPdfOptions] = useState(false);
+  const [pdfExportError, setPdfExportError] = useState('');
   const [canEditTaxProfile, setCanEditTaxProfile] = useState(false);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [showSettings, setShowSettings] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
+  useEffect(() => { setShowPdfOptions(false); }, [scope]);
   useEffect(() => {
     let active = true;
     setLoadedData(null);
     setLoadedScope('');
     setDetailPage(0);
     setTaxProfile(emptyTaxAdvisorProfile);
+    setTaxDocuments([]);
     setCanEditTaxProfile(false);
     setTaxSettings([]);
     setTaxPayments([]);
@@ -625,11 +632,13 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTrip
       api<TaxData>(`/tax/euer?${query}`),
       api<{ settings: typeof taxSettings; payments: typeof taxPayments }>('/property-tax'),
       api<{ profile: TaxAdvisorProfile; can_edit: boolean }>('/tax/profile'),
+      api<{ documents: DocumentRecord[] }>(`/documents${selectedProperty === 'all' ? '' : `?property_id=${encodeURIComponent(selectedProperty)}`}`),
     ])
-      .then(([euer, taxes, profile]) => { if (active) {
+      .then(([euer, taxes, profile, documents]) => { if (active) {
         setTaxProfile(profile.profile); setCanEditTaxProfile(profile.can_edit);
         setLoadedData({ ...euer, tax_profile: profile.profile }); setLoadedScope(scope);
         setTaxSettings(taxes.settings); setTaxPayments(taxes.payments);
+        setTaxDocuments(documents.documents);
       } })
       .catch((error: unknown) => { if (active) onError(errorText(error)); });
     return () => { active = false; };
@@ -656,19 +665,37 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTrip
   const visibleSettings = selectedProperty === 'all' ? taxSettings : taxSettings.filter((setting) => String(setting.property_id) === selectedProperty);
   const visiblePayments = taxPayments.filter((payment) => (selectedProperty === 'all' || String(payment.property_id) === selectedProperty) && payment.payment_date.startsWith(String(year)));
   const sheets = data ? taxReportSheets(data) : [];
+  const availableSheets = sheets.map((sheet) => sheet.name);
+  const includedSheets = availableSheets.filter((name) => !pdfPreferences.excludedSheets.includes(name));
+  const updatePdfPreferences = (preferences: TaxPdfPreferences) => {
+    setPdfPreferences(preferences);
+    setPreferencesSaved(saveTaxPdfPreferences(preferences));
+  };
   const summaryRows = (rows: WorkbookValue[][]) => summaryView === 'annual' ? rows.map((row) => [row[0], row[row.length - 1]]) : rows;
   const downloadReport = async (format: 'xlsx' | 'pdf' | 'csv') => {
     if (!data) return;
     setExporting(true);
-    try { await exportTaxReport(data, format); }
-    catch (error) { onError(errorText(error)); }
+    if (format === 'pdf') setPdfExportError('');
+    try {
+      const attachments: TaxReportAttachment[] = format === 'pdf' && pdfPreferences.includeDocuments
+        ? await Promise.all(taxDocuments.map(async (document) => {
+          const response = await fetch(apiUrl(`/documents/${document.id}/download`), { credentials: 'same-origin' });
+          if (!response.ok) throw new Error(`Dokument ${document.original_name} konnte nicht geladen werden.`);
+          return { id: document.id, name: document.original_name, mimeType: document.mime_type, data: await response.arrayBuffer() };
+        }))
+        : [];
+      await exportTaxReport(data, format, format === 'pdf' ? { includedSheets, attachments } : {});
+      if (format === 'pdf') setShowPdfOptions(false);
+    }
+    catch (error) { if (format === 'pdf') setPdfExportError(errorText(error)); else onError(errorText(error)); }
     finally { setExporting(false); }
   };
   return <section className="feature-stack">
-    <FeatureHeading eyebrow="STEUERÜBERSICHT" title="Steuern &amp; EÜR" description="Grundlage für den Steuerberater: Zahlungen, Kostenarten, Fahrten und Belegung im Monat und Jahr." action={<div className="feature-actions"><button className="button button-light" disabled={!data || exporting} onClick={() => void downloadReport('pdf')}>PDF exportieren ↓</button><button className="button button-dark" disabled={!data || exporting} onClick={() => void downloadReport('xlsx')}>Excel exportieren ↓</button><button className="button button-light" disabled={!data || exporting} onClick={() => void downloadReport('csv')}>CSV exportieren ↓</button></div>} />
+    <FeatureHeading eyebrow="STEUERÜBERSICHT" title="Steuern &amp; EÜR" description="Grundlage für den Steuerberater: Zahlungen, Kostenarten, Fahrten und Belegung im Monat und Jahr." action={<div className="feature-actions"><button className="button button-light" disabled={!data || exporting} onClick={() => { setPdfExportError(''); setShowPdfOptions(true); }}>PDF exportieren ↓</button><button className="button button-dark" disabled={!data || exporting} onClick={() => void downloadReport('xlsx')}>Excel exportieren ↓</button><button className="button button-light" disabled={!data || exporting} onClick={() => void downloadReport('csv')}>CSV exportieren ↓</button></div>} />
     <div className="tax-toolbar"><label>Steuerjahr<input aria-label="Steuerjahr" aria-invalid={!validYear} type="number" min="2000" max="2100" value={yearInput} onChange={(event) => setYearInput(event.target.value)} /></label></div>
     {!validYear && <p className="form-error" role="alert">Bitte ein Steuerjahr zwischen 2000 und 2100 eingeben.</p>}
     <p className="feature-note">{data ? `${data.properties.map((property) => property.name).join(', ') || 'Keine Ferienwohnungen'} · Januar bis Dezember ${data.year} · alle Beträge in EUR` : validYear ? 'Steuerübersicht noch nicht verfügbar.' : 'Bitte ein gültiges Steuerjahr wählen.'}</p>
+    {showPdfOptions && data && <Modal title="PDF-Export konfigurieren" onClose={() => { if (!exporting) setShowPdfOptions(false); }}><div className="tax-export-options"><fieldset><legend>Tabellen</legend><div className="form-row">{availableSheets.map((name) => <label key={name}><input type="checkbox" disabled={exporting} checked={includedSheets.includes(name)} onChange={(event) => updatePdfPreferences({ ...pdfPreferences, excludedSheets: event.target.checked ? pdfPreferences.excludedSheets.filter((item) => item !== name) : [...pdfPreferences.excludedSheets, name] })} /> {name}</label>)}</div></fieldset><label><input type="checkbox" disabled={exporting} checked={pdfPreferences.includeDocuments} onChange={(event) => updatePdfPreferences({ ...pdfPreferences, includeDocuments: event.target.checked })} /> Hinterlegte Dokumente als Anlagen anhängen ({taxDocuments.length})</label><p className="feature-note">Die Auswahl wird für spätere PDF-Exporte in diesem Browser gespeichert. Dokumente werden nur aus den aktuell sichtbaren Ferienwohnungen geladen.</p>{!preferencesSaved && <p className="form-error" role="alert">Die Auswahl konnte nicht im Browser gespeichert werden.</p>}{pdfExportError && <p className="form-error" role="alert">{pdfExportError}</p>}{includedSheets.length === 0 && <p className="form-error">Bitte mindestens eine Tabelle auswählen.</p>}<div className="feature-actions"><button type="button" className="button button-light" disabled={exporting} onClick={() => setShowPdfOptions(false)}>Abbrechen</button><button type="button" className="button button-dark" disabled={exporting || includedSheets.length === 0} onClick={() => void downloadReport('pdf')}>{exporting ? 'PDF wird erstellt …' : 'PDF herunterladen ↓'}</button></div></div></Modal>}
     {data && <section className="metric-grid tax-metrics"><article className="metric-card"><div className="metric-top">Einnahmen</div><strong>{taxMoney(data.income)} €</strong><small>Steuerjahr {data.year}</small></article><article className="metric-card"><div className="metric-top">Vorläufige Ausgaben</div><strong>{taxMoney(data.deductible_expenses)} €</strong><small>Vor Prüfung und Eigennutzungsaufteilung</small></article><article className="metric-card"><div className="metric-top">AfA im Jahr</div><strong>{taxMoney(data.afa_total)} €</strong><small>Absetzung für Abnutzung</small></article><article className="metric-card metric-highlight"><div className="metric-top">Vorläufiges Ergebnis nach AfA</div><strong>{taxMoney(data.taxable_result_after_afa)} €</strong><small>Vor individueller Aufteilung</small></article></section>}
     <label className="tax-detail-selector">Detailansicht<select value={page} onChange={(event) => { const id = event.target.value as TaxPage; setPage(id); if (id === 'travel') setTravelVisited(true); }}>{pages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     {['summary', 'groups', 'occupancy', 'travel', 'loans'].includes(page) && <div className="tax-toolbar"><label>Ansicht<select value={summaryView} onChange={(event) => setSummaryView(event.target.value as 'monthly' | 'annual')}><option value="monthly">Monatsdetails</option><option value="annual">Jahressummen</option></select></label></div>}

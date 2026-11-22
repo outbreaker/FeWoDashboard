@@ -77,7 +77,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
 {
     $start = sprintf('%04d-01-01', $year);
     $end = sprintf('%04d-01-01', $year + 1);
-    $statement = $db->prepare("SELECT t.property_id, p.name AS property_name, t.transaction_date AS date, t.kind, t.category, t.amount, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$propertyFilter}) AND t.transaction_date >= ? AND t.transaction_date < ? ORDER BY t.transaction_date, t.id");
+    $statement = $db->prepare("SELECT t.id AS transaction_id, d.id AS document_id, t.property_id, p.name AS property_name, t.transaction_date AS date, t.kind, t.category, t.amount, t.description FROM transactions t JOIN properties p ON p.id = t.property_id LEFT JOIN document_transactions dt ON dt.transaction_id = t.id LEFT JOIN documents d ON d.id = dt.document_id AND d.property_id = t.property_id WHERE t.property_id IN ({$propertyFilter}) AND t.transaction_date >= ? AND t.transaction_date < ? ORDER BY t.transaction_date, t.id");
     $statement->execute([$start, $end]);
     $entries = $statement->fetchAll();
     $taxPayments = $db->prepare("SELECT tp.property_id, p.name AS property_name, tp.payment_date AS date, tp.amount, tp.description FROM property_tax_payments tp JOIN properties p ON p.id = tp.property_id WHERE tp.property_id IN ({$propertyFilter}) AND tp.payment_date >= ? AND tp.payment_date < ? ORDER BY tp.payment_date, tp.id");
@@ -93,6 +93,8 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     $months = array_fill(0, 12, ['income' => 0, 'expenses' => 0, 'deductible_expenses' => 0, 'afa' => 0]);
     $categoryMonths = [];
     foreach ($entries as &$entry) {
+        $entry['transaction_id'] = isset($entry['transaction_id']) ? (int)$entry['transaction_id'] : null;
+        $entry['document_id'] = isset($entry['document_id']) ? (int)$entry['document_id'] : null;
         $entry['amount'] = round((float)$entry['amount'], 2);
         $entry['property_id'] = (int)$entry['property_id'];
         $entry['group'] = tax_entry_group($entry['kind'], $entry['category']);

@@ -6,9 +6,32 @@ import { build } from 'vite';
 import { strFromU8, unzipSync } from 'fflate';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
+import { deflateSync } from 'node:zlib';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const directory = await mkdtemp(resolve(root, '.tax-export-test-'));
+const crcTable = Array.from({ length: 256 }, (_, value) => {
+  let crc = value;
+  for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  return crc >>> 0;
+});
+const pngChunk = (name, data) => {
+  const type = Buffer.from(name);
+  let crc = 0xffffffff;
+  for (const byte of Buffer.concat([type, data])) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  type.copy(chunk, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + data.length);
+  return chunk;
+};
+const makePng = (width, height) => Buffer.concat([
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+  pngChunk('IHDR', Buffer.from([width >>> 24, width >>> 16, width >>> 8, width, height >>> 24, height >>> 16, height >>> 8, height, 8, 0, 0, 0, 0])),
+  pngChunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: height }, () => Buffer.from([0, ...Array(width).fill(127)]))))),
+  pngChunk('IEND', Buffer.alloc(0)),
+]);
 try {
   await build({
     configFile: false,
@@ -25,7 +48,25 @@ try {
       },
     },
   });
-  const { taxReportSheets, taxSummaryRows, createTaxReportPdf, estimateGermanIncomeTax, exportTaxReport, taxReportCsv } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
+  const { taxReportSheets, taxSummaryRows, createTaxReportPdf, estimateGermanIncomeTax, exportTaxReport, taxReportCsv, loadTaxPdfPreferences, saveTaxPdfPreferences } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
+  let stored = null;
+  globalThis.localStorage = { getItem: () => stored, setItem: (_key, value) => { stored = value; } };
+  try {
+    assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    const preferences = { excludedSheets: ['Einzelposten', 'AfA'], includeDocuments: true };
+    assert.equal(saveTaxPdfPreferences(preferences), true);
+    assert.deepEqual(loadTaxPdfPreferences(), preferences);
+    assert.ok(!stored.includes('Erika Muster'), 'Only export preferences should be stored');
+    stored = '{"excludedSheets":[],"includeDocuments":false}';
+    assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    for (const invalid of ['{', '{"excludedSheets":[1],"includeDocuments":true}', '{"excludedSheets":[],"includeDocuments":"true"}']) {
+      stored = invalid;
+      assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    }
+    globalThis.localStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
+    assert.deepEqual(loadTaxPdfPreferences(), { excludedSheets: [], includeDocuments: false });
+    assert.equal(saveTaxPdfPreferences(preferences), false);
+  } finally { delete globalThis.localStorage; }
   const { certificateDeductions, estimateCertificateRentalTax, parseCertificateAmount } = await import(pathToFileURL(resolve(directory, 'certificate.mjs')));
   const { default: TaxForecast } = await import(pathToFileURL(resolve(directory, 'forecast.mjs')));
   const employee = { grossWages: 60000.50, pensionContributions: 5580, healthContributions: 5100.25, careContributions: 1200.10, sicknessBenefit: true };
@@ -128,6 +169,8 @@ try {
       properties: [],
     },
   };
+  data.entries[0].transaction_id = 123;
+  data.entries[0].document_id = 3;
   const sheets = taxReportSheets(data);
   assert.deepEqual(taxReportSheets({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), sheets, 'Salary data and certificate results cannot enter report sheets');
   assert.equal(taxReportCsv({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), taxReportCsv(data), 'Salary data and results cannot enter CSV');
@@ -198,6 +241,63 @@ try {
   assert.ok(content.includes('1.000,11'));
   assert.ok(content.includes(`Seite ${pdf.getNumberOfPages()} / ${pdf.getNumberOfPages()}`));
   assert.ok((content.match(/Datum/g) ?? []).length > 1, 'Item headers must repeat across pages');
+  const selectedPdf = await createTaxReportPdf(data, { includedSheets: ['Jahresübersicht', 'Hinweise'] });
+  assert.equal(selectedPdf.getNumberOfPages(), 2, 'PDF export must contain only selected tables');
+  const selectedContent = Buffer.from(selectedPdf.output('arraybuffer')).toString('latin1');
+  assert.ok(selectedContent.includes('Jahresübersicht'));
+  assert.ok(!selectedContent.includes('Kreditplan Einzelposten'));
+  const attachmentPdf = await createTaxReportPdf(data, {
+    includedSheets: ['Jahresübersicht'],
+    attachments: [{ name: 'rechnung.pdf', mimeType: 'application/pdf', data: Uint8Array.from([0, 37, 127, 128, 255]).buffer }],
+  });
+  const attachmentContent = Buffer.from(attachmentPdf.output('arraybuffer')).toString('latin1');
+  assert.ok(attachmentPdf.internal.getPageInfo(1).pageContext.mediaBox.topRightX > attachmentPdf.internal.getPageInfo(1).pageContext.mediaBox.topRightY, 'Report pages stay landscape');
+  assert.ok(attachmentPdf.internal.getPageInfo(2).pageContext.mediaBox.topRightX < attachmentPdf.internal.getPageInfo(2).pageContext.mediaBox.topRightY, 'Attachment pages are portrait');
+  assert.ok(attachmentContent.includes('Keine zugeordnete Buchung oder Fahrtbeleg'), 'Unlinked files must be labeled honestly');
+  assert.ok(attachmentContent.includes('rechnung.pdf'));
+  assert.ok(attachmentContent.includes('/EmbeddedFiles'), 'PDF attachments must be embedded files');
+  assert.ok(attachmentContent.includes('/UF (rechnung.pdf)'), 'PDF attachments must have Unicode filenames');
+  assert.ok(attachmentContent.includes('\x00%ÿ'), 'Attachment bytes must remain unmodified');
+  const rootReference = attachmentContent.match(/\/Root (\d+) 0 R/);
+  assert.ok(rootReference, 'PDF must contain a catalog root');
+  assert.match(attachmentContent, new RegExp(`${rootReference[1]} 0 obj[\\s\\S]*?/Type /Catalog`), 'PDF root must reference its catalog');
+  for (const [name, encoded, ratio] of [
+    ['wide.png', 'iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAABYUlEQVR4nO3OoQHAIAAEMUbv5jBB9b2IiM85373AjzwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDMOwBUOW/H29SrakAAAAASUVORK5CYII=', 2],
+    ['portrait.png', 'iVBORw0KGgoAAAANSUhEUgAAAGQAAADICAYAAAAePETBAAAB1ElEQVR4nO3RoQ0AMQDEsI7+m7f4J8gBA/NIOee7lyF5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gB+HqdQvx+jEgRuAAAAAElFTkSuQmCC', 0.5],
+  ]) {
+    const header = Buffer.from(encoded, 'base64');
+    const png = makePng(header.readUInt32BE(16), header.readUInt32BE(20));
+    const imagePdf = await createTaxReportPdf(data, {
+      includedSheets: ['Jahresübersicht'],
+      attachments: [{ id: 3, name, mimeType: 'image/png', data: Uint8Array.from(png).buffer }],
+    });
+    assert.equal(imagePdf.getNumberOfPages(), 2, 'Images must be rendered as report pages');
+    const page = imagePdf.internal.getPageInfo(2).pageContext.mediaBox;
+    assert.ok(page.topRightX < page.topRightY, 'Image page must be portrait');
+    const pageContent = imagePdf.internal.pages[2].join('\n');
+    assert.ok(pageContent.includes('Buchung #123'), 'Attachment references the linked transaction');
+    assert.ok(pageContent.includes('Fahrtbeleg #2'), 'Attachment includes linked trip evidence');
+    assert.ok(pageContent.includes('Item 0'), 'Attachment includes transaction details');
+    const imageCommands = imagePdf.internal.pages[2].filter((line) => line.endsWith(' cm'));
+    const imageTransform = imageCommands.at(-1)?.match(/^([\d.]+) 0 0 ([\d.]+) /);
+    assert.ok(imageTransform, 'PDF must contain image placement dimensions');
+    assert.ok(Math.abs(Number(imageTransform[1]) / Number(imageTransform[2]) - ratio) < 0.01, `${name} placement must preserve its aspect ratio`);
+  }
+  const detailPdf = await createTaxReportPdf(data, { includedSheets: ['Einzelposten'] });
+  assert.ok(detailPdf.internal.pages.flat().join('\n').includes('Buchung #123'), 'Payment table includes matching transaction reference');
+  const tripPdf = await createTaxReportPdf(data, { includedSheets: ['Fahrtbelege'] });
+  assert.ok(tripPdf.internal.pages.flat().join('\n').includes('Fahrtbeleg #2'), 'Trip evidence table includes matching reference');
+  const manyEvidence = Array.from({ length: 60 }, (_, i) => ({ ...data.trips.evidence[0], id: i + 1, description: `Beleg ${i} `.repeat(8) }));
+  const paginatedPdf = await createTaxReportPdf({ ...data, trips: { ...data.trips, evidence: manyEvidence } }, {
+    includedSheets: ['Jahresübersicht'],
+    attachments: [{ id: 3, name: 'beleg-viele.png', mimeType: 'image/png', data: Uint8Array.from(makePng(100, 200)).buffer }],
+  });
+  assert.ok(paginatedPdf.getNumberOfPages() > 2);
+  for (let page = 2; page <= paginatedPdf.getNumberOfPages(); page++) {
+    assert.ok(paginatedPdf.internal.pages[page].join('\n').includes('beleg-viele.png'), 'Every attachment continuation page identifies the file');
+    const box = paginatedPdf.internal.getPageInfo(page).pageContext.mediaBox;
+    assert.ok(box.topRightX < box.topRightY, 'Attachment continuation pages remain portrait');
+  }
 
   let downloaded;
   let name;
