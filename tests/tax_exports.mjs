@@ -1,24 +1,90 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import { strFromU8, unzipSync } from 'fflate';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createElement } from 'react';
 
-const directory = await mkdtemp(resolve('.tax-export-test-'));
+const root = fileURLToPath(new URL('..', import.meta.url));
+const directory = await mkdtemp(resolve(root, '.tax-export-test-'));
 try {
   await build({
     configFile: false,
     publicDir: false,
     logLevel: 'silent',
+    esbuild: { jsx: 'automatic' },
     build: {
-      ssr: resolve('src/taxReport.ts'),
+      ssr: true,
       outDir: directory,
       emptyOutDir: false,
-      rollupOptions: { output: { entryFileNames: 'report.mjs' } },
+      rollupOptions: {
+        input: { report: resolve(root, 'src/taxReport.ts'), certificate: resolve(root, 'src/wageCertificate.ts'), forecast: resolve(root, 'src/TaxForecast.tsx') },
+        output: { entryFileNames: '[name].mjs' },
+      },
     },
   });
   const { taxReportSheets, taxSummaryRows, createTaxReportPdf, estimateGermanIncomeTax, exportTaxReport, taxReportCsv } = await import(pathToFileURL(resolve(directory, 'report.mjs')));
+  const { certificateDeductions, estimateCertificateRentalTax, parseCertificateAmount } = await import(pathToFileURL(resolve(directory, 'certificate.mjs')));
+  const { default: TaxForecast } = await import(pathToFileURL(resolve(directory, 'forecast.mjs')));
+  const employee = { grossWages: 60000.50, pensionContributions: 5580, healthContributions: 5100.25, careContributions: 1200.10, sicknessBenefit: true };
+  const noWages = { grossWages: 0, pensionContributions: 0, healthContributions: 0, careContributions: 0, sicknessBenefit: true };
+  assert.equal(parseCertificateAmount('60.000,50'), 60000.50);
+  assert.equal(parseCertificateAmount('60000.50'), 60000.50);
+  assert.equal(parseCertificateAmount('0,01'), 0.01);
+  for (const invalid of ['', '-1', 'NaN', 'Infinity', '1,234', '12.34,56', '1e6']) assert.throws(() => parseCertificateAmount(invalid), /Einkommensangaben/);
+  assert.deepEqual(certificateDeductions(employee, 2026), {
+    employeeExpenses: 1230, pension: 5580, health: 4896.24, care: 1200.10, total: 12906.34,
+  });
+  assert.equal(certificateDeductions({ ...employee, sicknessBenefit: false }, 2026).health, 5100.25);
+  assert.equal(certificateDeductions({ ...noWages, grossWages: 100 }, 2026).employeeExpenses, 100);
+  assert.equal(certificateDeductions(noWages, 2026).employeeExpenses, 0);
+  assert.equal(certificateDeductions({ ...employee, pensionContributions: 8983.80 }, 2025).pension, 8983.80);
+  assert.equal(certificateDeductions({ ...employee, pensionContributions: 9430.20 }, 2026).pension, 9430.20);
+  assert.throws(() => certificateDeductions({ ...employee, pensionContributions: 8983.81 }, 2025), /Jahreshöchstbeitrag/);
+  assert.throws(() => certificateDeductions({ ...employee, pensionContributions: 9430.21 }, 2026), /Jahreshöchstbeitrag/);
+  assert.throws(() => certificateDeductions({ ...employee, grossWages: 100 }, 2026), /Bruttoarbeitslohn/);
+  const certificateInput = { year: 2026, self: employee, jointAssessment: false, rentalResult: -10000 };
+  const certificateLoss = estimateCertificateRentalTax(certificateInput);
+  assert.equal(certificateLoss.specialExpenses, 36);
+  assert.equal(certificateLoss.deductions, 12942.34);
+  assert.equal(certificateLoss.taxableIncomeWithoutRental, 47058.16);
+  assert.equal(certificateLoss.taxableIncomeWithRental, 37058.16);
+  assert.ok(certificateLoss.rentalTaxEffect < 0);
+  assert.equal(certificateLoss.estimatedRefund, null);
+  assert.deepEqual(certificateLoss, estimateCertificateRentalTax({ ...certificateInput, spouse: { ...employee, grossWages: NaN } }), 'Hidden spouse must not be validated or included in single assessment');
+  assert.equal(estimateCertificateRentalTax({ ...certificateInput, rentalResult: 0 }).rentalTaxEffect, 0);
+  assert.ok(estimateCertificateRentalTax({ ...certificateInput, rentalResult: 10000 }).rentalTaxEffect > 0);
+  assert.equal(estimateCertificateRentalTax({ ...certificateInput, self: noWages }).rentalTaxEffect, 0);
+  const floor = estimateCertificateRentalTax({ ...certificateInput, rentalResult: -1000000 });
+  assert.equal(floor.taxWithRental, 0);
+  assert.equal(floor.rentalTaxEffect, -floor.taxWithoutRental);
+  const twoEmployees = estimateCertificateRentalTax({ ...certificateInput, spouse: employee, jointAssessment: true, rentalResult: 0 });
+  assert.equal(twoEmployees.specialExpenses, 72);
+  assert.equal(twoEmployees.deductions, certificateLoss.deductions * 2);
+  assert.equal(twoEmployees.taxWithoutRental, certificateLoss.taxWithoutRental * 2);
+  const oneEmployeeJoint = estimateCertificateRentalTax({ ...certificateInput, spouse: noWages, jointAssessment: true });
+  assert.equal(oneEmployeeJoint.deductions, 12978.34, 'No employee allowance for non-working partner; household special allowance is 72');
+  assert.equal(estimateCertificateRentalTax({ ...certificateInput, self: noWages, rentalResult: 20000 }).taxableIncomeWithRental, 19964, 'Apply unused deductions before flooring rental profit');
+  for (const field of ['grossWages', 'pensionContributions', 'healthContributions', 'careContributions']) {
+    for (const value of [-1, NaN, Infinity]) assert.throws(() => certificateDeductions({ ...employee, [field]: value }, 2026), /Einkommensangaben/);
+  }
+  assert.throws(() => estimateCertificateRentalTax({ ...certificateInput, rentalResult: NaN }), /Vermietungsergebnis/);
+  assert.throws(() => estimateCertificateRentalTax({ ...certificateInput, year: 2024 }), /Steuerjahr/);
+  const markup = renderToStaticMarkup(createElement(TaxForecast, { year: 2026, rentalResult: -10000 }));
+  for (const number of ['3', '23a', '25', '26']) assert.ok(markup.includes(`Nr. ${number}`));
+  assert.ok(markup.includes('Bekanntes zu versteuerndes Einkommen'));
+  assert.ok(markup.includes('value="2025"'), 'Reference year defaults to prior year');
+  assert.ok(markup.includes('<fieldset') && markup.includes('<legend'));
+  assert.ok(!markup.includes('Ehe-/Lebenspartner · Lohnsteuerbescheinigung'), 'Spouse form hidden by default');
+  const forecastSource = await readFile(resolve(root, 'src/TaxForecast.tsx'), 'utf8');
+  assert.ok(!/\b(?:api|fetch|localStorage|sessionStorage|tax_profile|TaxData|exportTaxReport)\b/.test(forecastSource), 'Salary component must have no persistence/API/export access');
+  assert.ok(forecastSource.includes('onChange={invalidate}'), 'Edits invalidate calculated results');
+  assert.ok(forecastSource.includes('setSpouse(emptyCertificate())'), 'Changing assessment clears spouse');
+  const featureSource = await readFile(resolve(root, 'src/FeatureViews.tsx'), 'utf8');
+  assert.ok(featureSource.includes('key={`${tenantId}:${yearInput}:${selectedProperty}`}'), 'Forecast remounts for each scope');
+  assert.ok(featureSource.includes('loadedScope === scope'), 'Old results immediately hidden during scoped reload');
   const monthly = Array.from({ length: 12 }, (_, index) => ({
     month: `2026-${String(index + 1).padStart(2, '0')}`,
     income: index === 0 ? 1000.11 : 0, expenses: index === 0 ? 30.01 : 0,
@@ -63,6 +129,8 @@ try {
     },
   };
   const sheets = taxReportSheets(data);
+  assert.deepEqual(taxReportSheets({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), sheets, 'Salary data and certificate results cannot enter report sheets');
+  assert.equal(taxReportCsv({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), taxReportCsv(data), 'Salary data and results cannot enter CSV');
   assert.equal(sheets.length, 15);
   assert.equal(sheets[0].rows[0].length, 14);
   assert.equal(sheets[1].rows.length, 610);
@@ -176,7 +244,7 @@ try {
     delete globalThis.window;
     delete globalThis.document;
   }
-  console.log('Tax export checks passed: numeric XLSX cells, complete items, monthly/year sums, multi-page PDF, separated loan forecasts.');
+  console.log('Tax export checks passed: wage-certificate deductions, rental-only effects and privacy guards, numeric XLSX cells, complete items, monthly/year sums, multi-page PDF, separated loan forecasts.');
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

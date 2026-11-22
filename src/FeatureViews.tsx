@@ -1,9 +1,10 @@
 import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiUrl, euro, incomeCategories, Property } from './api';
 import { parseFirstWorksheet, WorkbookValue } from './xlsx';
-import { emptyTaxAdvisorProfile, estimateGermanIncomeTax, exportTaxReport, TaxAdvisorProfile, TaxData, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
+import { emptyTaxAdvisorProfile, exportTaxReport, TaxAdvisorProfile, TaxData, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
 import TravelPanel from './TravelPanel';
 import CurrencyInput from './CurrencyInput';
+import TaxForecast from './TaxForecast';
 
 type View = 'loans' | 'bookings' | 'documents' | 'tax';
 interface LoanExtraPayment { id: number; payment_date: string; amount: string; }
@@ -56,7 +57,7 @@ function FeatureViews({ tenantId, view, properties, selectedProperty, selectedMo
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} bookingAction={bookingAction} onBookingActionHandled={onBookingActionHandled} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
   if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
-  return <TaxView tenantId={tenantId} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
+  return <TaxView key={tenantId} tenantId={tenantId} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
 }
 
 function LoansView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
@@ -585,24 +586,21 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, onError
   const [exporting, setExporting] = useState(false);
   const [detailPage, setDetailPage] = useState(0);
   const [summaryView, setSummaryView] = useState<'monthly' | 'annual'>('monthly');
-  const data = validYear && loadedData?.year === year && loadedScope === selectedProperty ? loadedData : null;
+  const [refresh, setRefresh] = useState(0);
+  const scope = `${tenantId}:${yearInput}:${selectedProperty}:${dataRevision}:${refresh}`;
+  const data = validYear && loadedData?.year === year && loadedScope === scope ? loadedData : null;
   const [taxSettings, setTaxSettings] = useState<Array<{ id: number; property_id: number; property_name: string; annual_amount: string; interval_months: number; next_due: string }>>([]);
   const [taxPayments, setTaxPayments] = useState<Array<{ id: number; property_id: number; payment_date: string; amount: string; description: string }>>([]);
   const [taxProfile, setTaxProfile] = useState<TaxAdvisorProfile>(emptyTaxAdvisorProfile);
   const [canEditTaxProfile, setCanEditTaxProfile] = useState(false);
-  const [estimateTaxClass, setEstimateTaxClass] = useState('1');
-  const [jointAssessment, setJointAssessment] = useState(false);
-  const [taxEstimate, setTaxEstimate] = useState<ReturnType<typeof estimateGermanIncomeTax> | null>(null);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [showSettings, setShowSettings] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
-  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
     setLoadedData(null);
     setLoadedScope('');
     setDetailPage(0);
-    setTaxEstimate(null);
     setTaxProfile(emptyTaxAdvisorProfile);
     setCanEditTaxProfile(false);
     setTaxSettings([]);
@@ -617,7 +615,7 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, onError
     ])
       .then(([euer, taxes, profile]) => { if (active) {
         setTaxProfile(profile.profile); setCanEditTaxProfile(profile.can_edit);
-        setLoadedData({ ...euer, tax_profile: profile.profile }); setLoadedScope(selectedProperty);
+        setLoadedData({ ...euer, tax_profile: profile.profile }); setLoadedScope(scope);
         setTaxSettings(taxes.settings); setTaxPayments(taxes.payments);
       } })
       .catch((error: unknown) => { if (active) onError(errorText(error)); });
@@ -635,20 +633,6 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, onError
       setTaxProfile(response.profile);
       setLoadedData((current) => current ? { ...current, tax_profile: response.profile } : current);
       onRefresh();
-    } catch (error) { onError(errorText(error)); }
-  };
-  const calculateTaxEstimate = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!data) return;
-    const form = new FormData(event.currentTarget);
-    try {
-      setTaxEstimate(estimateGermanIncomeTax({
-        year: data.year, taxableIncome: Number(form.get('taxable_income')),
-        spouseTaxableIncome: jointAssessment ? Number(form.get('spouse_taxable_income') || 0) : 0,
-        rentalResult: data.taxable_result_after_afa,
-        incomeTaxPaid: String(form.get('income_tax_paid') ?? '').trim() === '' ? null : Number(form.get('income_tax_paid')),
-        jointAssessment,
-      }));
     } catch (error) { onError(errorText(error)); }
   };
   const addTaxPayment = async (event: FormEvent<HTMLFormElement>) => {
@@ -679,18 +663,7 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, onError
       <div className="form-row"><label>E-Mail Steuerberater<input type="email" value={taxProfile.advisor_email} maxLength={254} onChange={(event) => setTaxProfile({ ...taxProfile, advisor_email: event.target.value })} /></label><label>Telefon Steuerberater<input type="tel" value={taxProfile.advisor_phone} maxLength={80} onChange={(event) => setTaxProfile({ ...taxProfile, advisor_phone: event.target.value })} /></label></div>
       <button className="button button-dark" type="submit" disabled={!canEditTaxProfile}>Angaben speichern</button>
     </form><p className="feature-note">Diese Mandantenangaben werden im Steuerberaterexport mit ausgegeben. Steuer-ID und Steuernummer nur hinterlegen, wenn Sie sie im Export benötigen.</p></article>
-    {data && [2025, 2026].includes(data.year) && <article className="panel feature-card"><h2>Unverbindliche Steuerprognose</h2><p className="feature-note">Vereinfachte Einkommensteuer-Schätzung nach § 32a EStG für 2025/2026. Als Ausgangswert das voraussichtliche zu versteuernde Einkommen ohne Ferienwohnung angeben; der letzte Steuerbescheid kann als Orientierung dienen. Die Steuerklasse beeinflusst die Jahressteuer nicht, sondern nur den Lohnsteuerabzug. Die erwarteten Steuerzahlungen lassen sich daher nicht allein aus der Steuerklasse ableiten.</p>
-      <form className="modal-form" onSubmit={calculateTaxEstimate}>
-        <div className="form-row"><label>Steuerklasse<select value={estimateTaxClass} onChange={(event) => setEstimateTaxClass(event.target.value)}>{[1, 2, 3, 4, 5, 6].map((taxClass) => <option key={taxClass} value={taxClass}>{taxClass}</option>)}</select></label><label>Voraussichtliches zu versteuerndes Einkommen ohne Vermietung (€)<input name="taxable_income" type="number" min="0" step="1" defaultValue="0" required /></label></div>
-        {jointAssessment && <label>Zu versteuerndes Einkommen Ehe-/Lebenspartner (€)<input name="spouse_taxable_income" type="number" min="0" step="1" defaultValue="0" /></label>}
-        <label className="tax-estimate-checkbox"><input type="checkbox" checked={jointAssessment} onChange={(event) => { setJointAssessment(event.target.checked); setTaxEstimate(null); }} /> Zusammenveranlagung</label>
-        <label>Voraussichtliche Einkommensteuerzahlungen für das Gesamtjahr (Lohnsteuer + Vorauszahlungen, €; optional)<input name="income_tax_paid" type="number" min="0" step="1" /></label>
-        <button className="button button-dark" type="submit">Prognose berechnen</button>
-      </form>
-      {taxEstimate && <div className="metric-grid tax-metrics"><article className="metric-card"><div className="metric-top">Einkommensteuer ohne Vermietung</div><strong>{taxMoney(taxEstimate.taxWithoutRental)} €</strong></article><article className="metric-card"><div className="metric-top">Einkommensteuer mit Vermietung</div><strong>{taxMoney(taxEstimate.taxWithRental)} €</strong></article><article className="metric-card"><div className="metric-top">Steuereffekt Vermietung</div><strong>{taxMoney(taxEstimate.rentalTaxEffect)} €</strong></article>{taxEstimate.estimatedRefund !== null && <article className="metric-card metric-highlight"><div className="metric-top">{taxEstimate.estimatedRefund >= 0 ? 'Einkommensteuer-Überschuss (Schätzung)' : 'Einkommensteuer-Nachzahlung (Schätzung)'}</div><strong>{taxMoney(Math.abs(taxEstimate.estimatedRefund))} €</strong></article>}</div>}
-      {taxEstimate?.estimatedRefund === null && <p className="feature-note">Ohne Angabe der voraussichtlichen Steuerzahlungen wird kein Erstattungs- oder Nachzahlungsbetrag berechnet. Angezeigt werden die geschätzte Jahressteuer und der Steuereffekt aus der Vermietung.</p>}
-      <p className="feature-note">Nur grobe Orientierung auf Basis des Einkommensteuertarifs. Solidaritätszuschlag, Kirchensteuer, Steuerermäßigungen, Sonderausgaben, außergewöhnliche Belastungen, weitere Einkünfte und individuelle Vermietungsaufteilung sind nicht enthalten. Keine Steuerberatung; mit dem Steuerberater prüfen.</p>
-    </article>}
+    {data && [2025, 2026].includes(data.year) && <TaxForecast key={`${tenantId}:${yearInput}:${selectedProperty}`} year={data.year} rentalResult={data.taxable_result_after_afa} />}
     {data && ![2025, 2026].includes(data.year) && <p className="feature-note">Die vereinfachte Steuerprognose ist nur für die Steuerjahre 2025 und 2026 verfügbar.</p>}
     {data && <>
     <section className="metric-grid tax-metrics"><article className="metric-card"><div className="metric-top">Einnahmen</div><strong>{taxMoney(data.income)} €</strong><small>Steuerjahr {data.year}</small></article><article className="metric-card"><div className="metric-top">Vorläufige Ausgaben</div><strong>{taxMoney(data.deductible_expenses)} €</strong><small>Vor Prüfung und Eigennutzungsaufteilung</small></article><article className="metric-card"><div className="metric-top">AfA im Jahr</div><strong>{taxMoney(data.afa_total)} €</strong><small>Absetzung für Abnutzung</small></article><article className="metric-card metric-highlight"><div className="metric-top">Vorläufiges Ergebnis nach AfA</div><strong>{taxMoney(data.taxable_result_after_afa)} €</strong><small>Vor individueller Aufteilung</small></article></section>
