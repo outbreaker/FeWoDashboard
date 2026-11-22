@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { findHelpPages } from '../src/helpSearch.js';
+
+const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+const featureViews = await readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8');
+
+assert.equal(findHelpPages('Buchung')[0]?.destination, 'bookings');
+assert.equal(findHelpPages('Fahrt zur Wohnung')[0]?.destination, 'tax-travel');
+assert.equal(findHelpPages('Rechnung')[0]?.destination, 'documents');
+assert.equal(findHelpPages('Rechnungen hochladen')[0]?.destination, 'documents');
+assert.equal(findHelpPages('Handwerker')[0]?.destination, 'documents');
+assert.equal(findHelpPages('KREDITE')[0]?.destination, 'loans');
+assert.deepEqual(findHelpPages('   '), []);
+assert.deepEqual(findHelpPages('unbekannter Suchbegriff'), []);
+
+assert.match(app, /aria-label="Hilfe und Seiten suchen"/);
+assert.match(app, /onClick=\{\(\) => navigateFromHelp\(page\.destination\)\}/);
+assert.match(app, /destination === 'tax-travel' \? 'travel' : 'overview'/);
+assert.match(featureViews, /if \(pageRequest\.page === 'travel'\) setTravelVisited\(true\)/);
+
+console.log('Help search matches queries and routes to the expected pages.');

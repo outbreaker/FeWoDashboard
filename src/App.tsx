@@ -16,6 +16,7 @@ import CurrencyInput from './CurrencyInput';
 import PropertyAllocationFields from './PropertyAllocationFields';
 import PasswordInput from './PasswordInput';
 import { LegalLinks } from './LegalPages';
+import { findHelpPages, HelpDestination } from './helpSearch';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
 
@@ -232,6 +233,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const [loading, setLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [helpQuery, setHelpQuery] = useState('');
+  const [taxPageRequest, setTaxPageRequest] = useState<{ page: 'overview' | 'travel'; revision: number }>({ page: 'overview', revision: 0 });
   const [avatarKey, setAvatarKey] = useState(user.avatar_key);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -396,6 +399,15 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
     if (tripReturnView === 'tax') setTaxTripReturnRevision((revision) => revision + 1);
     setView(tripReturnView);
   };
+  const navigateFromHelp = (destination: HelpDestination) => {
+    if (destination === 'tax' || destination === 'tax-travel') {
+      setTaxPageRequest((current) => ({ page: destination === 'tax-travel' ? 'travel' : 'overview', revision: current.revision + 1 }));
+      setView('tax');
+    } else {
+      setView(destination);
+    }
+    setHelpQuery('');
+  };
   const acknowledgeBookingAction = useCallback(() => setBookingAction(null), []);
 
   return (
@@ -424,6 +436,12 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
             const id = Number(event.target.value) || null;
             selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
           }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
+          <div className="help-search">
+            <input type="search" aria-label="Hilfe und Seiten suchen" placeholder="z. B. Buchung, Fahrt, Rechnung" value={helpQuery} onChange={(event) => setHelpQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Escape') setHelpQuery(''); }} />
+            {helpQuery.trim() && <div className="help-search-results" role="group" aria-label="Passende Seiten">
+              {findHelpPages(helpQuery).length > 0 ? findHelpPages(helpQuery).map((page) => <button key={page.destination} type="button" onClick={() => navigateFromHelp(page.destination)}><strong>{page.label}</strong><small>{page.description}</small></button>) : <p>Keine passende Seite gefunden.</p>}
+            </div>}
+          </div>
           <div className="topbar-actions"><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
         </header>
 
@@ -474,7 +492,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
           {view === 'trip' && focusedTrip && <TravelPanel focusedOnly focusedTripId={focusedTrip.id} properties={properties} selectedProperty={String(focusedTrip.propertyId)} year={focusedTrip.year} onBack={closeTrip} onError={reportError} onRefresh={() => { void loadData(); }} />}
           {(['loans', 'bookings', 'documents'] as const).includes(view as 'loans' | 'bookings' | 'documents') && <FeatureViews tenantId={selectedTenant} view={view as 'loans' | 'bookings' | 'documents'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} />}
-          {(view === 'tax' || (view === 'trip' && tripReturnView === 'tax')) && <div hidden={view !== 'tax'}><FeatureViews tenantId={selectedTenant} view="tax" properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} /></div>}
+          {(view === 'tax' || (view === 'trip' && tripReturnView === 'tax')) && <div hidden={view !== 'tax'}><FeatureViews tenantId={selectedTenant} view="tax" properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} taxPageRequest={taxPageRequest} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} /></div>}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
           <footer><LegalLinks /><DeploymentTimestamp /></footer>

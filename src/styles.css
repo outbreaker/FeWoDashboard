@@ -69,6 +69,14 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .breadcrumb span { margin: 0 9px; color: #c3cac5; }
 .breadcrumb strong { color: #506058; font-weight: 600; }
 .topbar-actions { display: flex; align-items: center; gap: 18px; }
+.help-search { position: relative; flex: 0 1 310px; min-width: 130px; margin-left: auto; margin-right: 20px; }
+.help-search input { width: 100%; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 11px; }
+.help-search-results { position: absolute; z-index: 9; top: calc(100% + 7px); right: 0; left: 0; display: grid; gap: 3px; padding: 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: 0 12px 32px #243f3526; }
+.help-search-results button { display: grid; gap: 4px; padding: 9px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; }
+.help-search-results button:hover { background: var(--soft-green); }
+.help-search-results strong { font-size: 11px; }
+.help-search-results small, .help-search-results p { margin: 0; color: var(--muted); font-size: 10px; }
+.help-search-results p { padding: 9px 10px; }
 .account-menu { position: relative; }
 .account-menu-trigger { display: flex; align-items: center; gap: 4px; padding: 3px; border: 0; border-radius: 20px; background: transparent; color: var(--muted); }
 .account-menu-trigger:hover, .account-menu-trigger[aria-expanded='true'] { background: var(--soft-green); }
@@ -494,6 +502,10 @@ input::placeholder { color: #aeb7b0; }
   .topbar { height: 56px; padding: 0 17px; }
   .topbar-date { display: none; }
   .topbar-actions { gap: 10px; }
+  .tenant-selector { max-width: 110px; }
+  .tenant-selector select { max-width: 100%; }
+  .help-search { flex: 1 1 auto; min-width: 0; margin: 0 8px; }
+  .help-search input { height: 34px; padding: 0 7px; font-size: 10px; }
   .page-content { padding: 27px 17px 83px; }
   .page-heading { align-items: flex-start; flex-direction: column; gap: 14px; margin-bottom: 20px; }
   .page-heading h1 { font-size: 25px; }

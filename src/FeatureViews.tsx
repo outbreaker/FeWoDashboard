@@ -47,17 +47,17 @@ const today = () => new Date().toISOString().slice(0, 10);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Die Anfrage ist fehlgeschlagen.';
 const propertyParam = (propertyId: string) => propertyId === 'all' ? '' : `?property_id=${encodeURIComponent(propertyId)}`;
 
-function FeatureViews({ tenantId, view, properties, selectedProperty, selectedMonth, selectedYear, bookingAction, onBookingActionHandled, onPeriodChange, dataRevision, taxTripReturnRevision, onError, onRefresh, onOpenTrip }: {
+function FeatureViews({ tenantId, view, properties, selectedProperty, selectedMonth, selectedYear, bookingAction, onBookingActionHandled, onPeriodChange, dataRevision, taxTripReturnRevision, taxPageRequest, onError, onRefresh, onOpenTrip }: {
   tenantId: number | null;
   view: View; properties: Property[]; selectedProperty: string; selectedMonth: string; selectedYear: string;
   bookingAction: { type: 'booking' | 'trip'; id: number } | null; onBookingActionHandled: () => void;
-  onPeriodChange: (month: string, year: string) => void; dataRevision: number; taxTripReturnRevision?: number; onError: (message: string) => void; onRefresh: () => void;
+  onPeriodChange: (month: string, year: string) => void; dataRevision: number; taxTripReturnRevision?: number; taxPageRequest?: { page: 'overview' | 'travel'; revision: number }; onError: (message: string) => void; onRefresh: () => void;
   onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void;
 }) {
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} bookingAction={bookingAction} onBookingActionHandled={onBookingActionHandled} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
   if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
-  return <TaxView key={tenantId} tenantId={tenantId} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
+  return <TaxView key={tenantId} tenantId={tenantId} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} pageRequest={taxPageRequest} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
 }
 
 function LoansView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
@@ -576,7 +576,7 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
   </>;
 }
 
-function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTripReturnRevision, onError, onRefresh, onOpenTrip }: { tenantId: number | null; properties: Property[]; selectedProperty: string; dataRevision: number; taxTripReturnRevision?: number; onError: (message: string) => void; onRefresh: () => void; onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void }) {
+function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTripReturnRevision, pageRequest, onError, onRefresh, onOpenTrip }: { tenantId: number | null; properties: Property[]; selectedProperty: string; dataRevision: number; taxTripReturnRevision?: number; pageRequest?: { page: 'overview' | 'travel'; revision: number }; onError: (message: string) => void; onRefresh: () => void; onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void }) {
   const pages = [
     ['overview', 'Nur Übersicht'], ['forecast', 'Prognose'], ['summary', 'Auswertung'],
     ['groups', 'Steuergruppen & Einzelposten'], ['occupancy', 'Belegung'], ['travel', 'Fahrten'],
@@ -585,6 +585,11 @@ function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTrip
   type TaxPage = typeof pages[number][0];
   const [page, setPage] = useState<TaxPage>('overview');
   const [travelVisited, setTravelVisited] = useState(false);
+  useEffect(() => {
+    if (!pageRequest) return;
+    setPage(pageRequest.page);
+    if (pageRequest.page === 'travel') setTravelVisited(true);
+  }, [pageRequest?.page, pageRequest?.revision]);
   const writableProperties = properties.filter((property) => property.can_edit && (selectedProperty === 'all' || String(property.id) === selectedProperty));
   const [yearInput, setYearInput] = useState(String(new Date().getFullYear()));
   const year = Number(yearInput);
