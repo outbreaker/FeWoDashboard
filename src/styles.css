@@ -209,6 +209,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .transactions-panel { margin-top: 15px; }
 .transactions-panel .panel-heading { margin-bottom: 14px; }
 .table-scroll { overflow-x: auto; }
+.travel-table-scroll { width: 100%; min-width: 0; max-width: 100%; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.travel-table-scroll:focus-visible { outline: 3px solid #9cc9ae; outline-offset: 2px; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th { padding: 9px 8px; border-bottom: 1px solid var(--line); color: #9ba59e; font-size: 8px; font-weight: 600; letter-spacing: .45px; text-transform: uppercase; }
 td { padding: 11px 8px; border-bottom: 1px solid #f1f3f0; color: #69766e; font-size: 9px; white-space: nowrap; }
@@ -531,6 +533,8 @@ input::placeholder { color: #aeb7b0; }
   .feature-heading { align-items: flex-start; flex-direction: column; }
   .feature-heading h1 { font-size: 22px; }
   .feature-card { padding: 14px 12px; }
+  .travel-overview-heading { align-items: flex-start; flex-wrap: wrap; }
+  .travel-overview-heading > .button { width: 100%; }
   .feature-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px; }
   .feature-actions { flex-wrap: wrap; }
   .calendar-toolbar { align-items: stretch; flex-direction: column; }
