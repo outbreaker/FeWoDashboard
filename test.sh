@@ -168,7 +168,7 @@ post_json /api/transactions "{\"property_id\":$afa_property_id,\"kind\":\"expens
 post_json /api/property-tax/payments "{\"property_id\":$afa_property_id,\"payment_date\":\"2026-03-01\",\"amount\":100,\"description\":\"Bereits als Ausgabe erfasst\"}" >/dev/null
 post_json /api/property-tax/payments "{\"property_id\":$afa_property_id,\"payment_date\":\"2026-03-02\",\"amount\":50,\"description\":\"Separate Grundsteuerzahlung\"}" >/dev/null
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/tax/euer?year=2026&property_id=$afa_property_id" >"$temp_dir/euer-tax.json"
-container_php '$data=json_decode(stream_get_contents(STDIN), true); if (($data["expenses"] ?? 0) != 950 || ($data["deductible_expenses"] ?? 0) != 250 || ($data["taxable_result_before_afa"] ?? 0) != 750 || ($data["afa_total"] ?? 0) != 4987.5) exit(1);' <"$temp_dir/euer-tax.json"
+container_php '$data=json_decode(stream_get_contents(STDIN), true); foreach (["expenses" => 950, "deductible_expenses" => 250, "taxable_result_before_afa" => 750, "afa_total" => 4687.5, "taxable_result_after_afa" => -3937.5] as $field => $expected) { if (!isset($data[$field]) || $data[$field] != $expected) { fwrite(STDERR, "Steuerreport: $field erwartet $expected, erhalten " . json_encode($data[$field] ?? null) . "\n"); exit(1); } }' <"$temp_dir/euer-tax.json"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/export.euer.csv?year=2026" >"$temp_dir/euer.csv"
 grep -q 'Grundsteuer' "$temp_dir/euer.csv"
 grep -q 'AfA' "$temp_dir/euer.csv"
