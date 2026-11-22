@@ -390,7 +390,9 @@ export async function createTaxReportPdf(data: TaxData, options: TaxReportExport
   for (const attachment of options.attachments ?? []) {
     doc.addPage('a3', 'portrait');
     doc.setFontSize(14);
-    doc.text(doc.splitTextToSize(`Anlage: ${attachment.name}`, doc.internal.pageSize.getWidth() - 24), 12, 14);
+    const title = doc.splitTextToSize(`Anlage: ${attachment.name}`, doc.internal.pageSize.getWidth() - 24) as string[];
+    const titleBottom = 18 + title.length * 6;
+    const drawAttachmentTitle = () => { doc.setFontSize(14); doc.text(title, 12, 14); };
     const references = [
       ...data.entries.filter((entry) => attachment.id != null && entry.document_id === attachment.id).map((entry) =>
         `Buchung #${entry.transaction_id}: ${entry.date} | ${entry.property_name} | ${entry.kind === 'income' ? 'Einnahme' : 'Ausgabe'} | ${entry.category} | ${taxMoney(entry.amount)} EUR | ${entry.description}`),
@@ -400,15 +402,17 @@ export async function createTaxReportPdf(data: TaxData, options: TaxReportExport
     autoTable(doc, {
       head: [['Zuordnung im Steuerjahr ' + data.year]],
       body: (references.length ? references : ['Keine zugeordnete Buchung oder Fahrtbeleg im ausgewählten Steuerjahr.']).map((reference) => [reference]),
-      startY: 24 + Math.max(0, doc.splitTextToSize(`Anlage: ${attachment.name}`, doc.internal.pageSize.getWidth() - 24).length - 1) * 6,
-      margin: { left: 12, right: 12, top: 20, bottom: 14 },
+      startY: titleBottom,
+      margin: { left: 12, right: 12, top: titleBottom, bottom: 14 },
       styles: { fontSize: 9, cellPadding: 2, overflow: 'linebreak' },
       headStyles: { fillColor: [49, 93, 73] },
+      didDrawPage: drawAttachmentTitle,
     });
     let imageTop = (doc as typeof doc & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
     if (doc.internal.pageSize.getHeight() - imageTop < 50) {
       doc.addPage('a3', 'portrait');
-      imageTop = 14;
+      drawAttachmentTitle();
+      imageTop = titleBottom;
     }
     if (['image/jpeg', 'image/png'].includes(attachment.mimeType)) {
       const imageData = new Uint8Array(attachment.data);

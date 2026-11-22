@@ -287,6 +287,17 @@ try {
   assert.ok(detailPdf.internal.pages.flat().join('\n').includes('Buchung #123'), 'Payment table includes matching transaction reference');
   const tripPdf = await createTaxReportPdf(data, { includedSheets: ['Fahrtbelege'] });
   assert.ok(tripPdf.internal.pages.flat().join('\n').includes('Fahrtbeleg #2'), 'Trip evidence table includes matching reference');
+  const manyEvidence = Array.from({ length: 60 }, (_, i) => ({ ...data.trips.evidence[0], id: i + 1, description: `Beleg ${i} `.repeat(8) }));
+  const paginatedPdf = await createTaxReportPdf({ ...data, trips: { ...data.trips, evidence: manyEvidence } }, {
+    includedSheets: ['Jahresübersicht'],
+    attachments: [{ id: 3, name: 'beleg-viele.png', mimeType: 'image/png', data: Uint8Array.from(makePng(100, 200)).buffer }],
+  });
+  assert.ok(paginatedPdf.getNumberOfPages() > 2);
+  for (let page = 2; page <= paginatedPdf.getNumberOfPages(); page++) {
+    assert.ok(paginatedPdf.internal.pages[page].join('\n').includes('beleg-viele.png'), 'Every attachment continuation page identifies the file');
+    const box = paginatedPdf.internal.getPageInfo(page).pageContext.mediaBox;
+    assert.ok(box.topRightX < box.topRightY, 'Attachment continuation pages remain portrait');
+  }
 
   let downloaded;
   let name;
