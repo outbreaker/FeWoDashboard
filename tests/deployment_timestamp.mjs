@@ -11,6 +11,7 @@ try {
   const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const prodDeploy = workflow.split('\n  deploy:\n')[1]?.split('\n  build-pr:\n')[0];
   assert.ok(prodDeploy, 'Production deploy job exists');
+  assert.match(prodDeploy, /'APP_STORAGE_PATH' => application_root\(\) \. '\/storage'/, 'Production storage follows the PHP application root');
   const prodMirror = prodDeploy.match(/mirror --reverse[^;]*/)?.[0];
   assert.ok(prodMirror, 'Production upload uses reverse mirror');
   assert.match(prodMirror, /--exclude-glob storage\/(?:\s|$)/, 'Production mirror excludes storage');
@@ -18,6 +19,7 @@ try {
   assert.match(prodDeploy, /\(cd \\"\$FTP_TARGET_DIR\/storage\\"\) \|\| mkdir \\"\$FTP_TARGET_DIR\/storage\\"; put \\"\$RUNNER_TEMP\/\$probe\\"/, 'Production deploy reuses an existing storage directory or creates it before uploading the probe');
   assert.match(prodDeploy, /if \[\[ "\$status" != 403 \]\]; then[\s\S]*?exit 1[\s\S]*?fi/, 'Production deployment requires storage to be inaccessible over HTTP');
   assert.match(prodDeploy, /rm \\"\$FTP_TARGET_DIR\/storage\/\$probe\\"/, 'Only the generated access probe is removed from storage');
+  assert.ok(prodDeploy.indexOf('mirror --reverse') < prodDeploy.indexOf('put \\"$RUNNER_TEMP/fewodashboard-config.php\\"'), 'Deploy bootstrap before configuration that calls application_root');
 
   await build({
     logLevel: 'silent',
