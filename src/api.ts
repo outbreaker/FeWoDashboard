@@ -1,3 +1,5 @@
+import { copyDocumentUpload, documentUploadFailure } from './uploadDiagnostics.js';
+
 export const incomeCategories = ['Mieteinnahmen', 'Reinigungspauschale', 'Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
 
 export interface User {
@@ -71,6 +73,9 @@ export async function initializeSession(): Promise<User | null> {
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const upload = path === '/documents' && method === 'POST' && isFormData && body instanceof FormData
+    ? await copyDocumentUpload(body) : null;
+  const startedAt = Date.now();
   const response = await fetch(apiUrl(path), {
     method,
     credentials: 'same-origin',
@@ -78,8 +83,17 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
       ...(body === undefined || isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(method === 'GET' ? {} : { 'X-CSRF-Token': csrfToken }),
     },
-    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-  }).catch(() => { throw new Error('Server nicht erreichbar oder Zeitüberschreitung. Bitte erneut versuchen.'); });
+    body: body === undefined ? undefined : upload ? upload.form : isFormData ? body : JSON.stringify(body),
+  }).catch(async (error: unknown) => {
+    if (upload) {
+      const file = upload.form.get('file');
+      throw new Error(await documentUploadFailure(
+        file instanceof File ? file : null, error, Date.now() - startedAt,
+        typeof navigator === 'undefined' ? undefined : navigator.onLine, upload.copied,
+      ));
+    }
+    throw new Error('Server nicht erreichbar oder Zeitüberschreitung. Bitte erneut versuchen.');
+  });
   const data = (await response.json().catch(() => { throw new Error(`Unerwartete Serverantwort (HTTP ${response.status}).`); })) as T & { error?: string };
   if (!response.ok) {
     throw new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.');
