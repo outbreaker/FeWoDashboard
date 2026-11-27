@@ -338,8 +338,24 @@ try {
     $invitations = $request("/tenants/$alpha/invitations")['invitations'];
     $revokedId = $invitations[0]['id'];
     $request("/tenants/$alpha/invitations/$revokedId", 200, 'DELETE');
+    $equal('Revoking invitation retains the record', (int)$db->query('SELECT COUNT(*) FROM tenant_invitations WHERE id = ' . (int)$revokedId)->fetchColumn(), 1);
     $register('revoked-code', ['invitation_code' => $revoked], 422);
     $equal('Revoked invitation creates no user', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'revoked-code@example.test'")->fetchColumn(), 0);
+    $db->prepare("UPDATE tenant_invitations SET revoked_at = datetime('now', '-31 days') WHERE id = ?")->execute([$revokedId]);
+    $request("/tenants/$alpha/invitations", actor: 'owner');
+    $equal('Revoked invitation is automatically deleted after 30 days', (int)$db->query('SELECT COUNT(*) FROM tenant_invitations WHERE id = ' . (int)$revokedId)->fetchColumn(), 0);
+
+    $manuallyDeleted = $invite($alpha, 'viewer');
+    $manualInvitation = $db->prepare('SELECT id FROM tenant_invitations WHERE token_hash = ?');
+    $manualInvitation->execute([hash('sha256', $manuallyDeleted)]);
+    $manualId = (int)$manualInvitation->fetchColumn();
+    $manualInvitation->closeCursor();
+    $request("/tenants/$alpha/invitations/$manualId", 403, 'DELETE', actor: 'foreign');
+    $request("/tenants/$alpha/invitations/$manualId", 200, 'DELETE');
+    $equal('Revoking invitation preserves its details', (int)$db->query('SELECT COUNT(*) FROM tenant_invitation_details WHERE invitation_id = ' . $manualId)->fetchColumn(), 1);
+    $request("/tenants/$alpha/invitations/$manualId", 200, 'DELETE');
+    $equal('Owner can delete revoked invitation', (int)$db->query('SELECT COUNT(*) FROM tenant_invitations WHERE id = ' . $manualId)->fetchColumn(), 0);
+    $equal('Deleting invitation cascades to its details', (int)$db->query('SELECT COUNT(*) FROM tenant_invitation_details WHERE invitation_id = ' . $manualId)->fetchColumn(), 0);
 
     $transaction = ['property_id' => $propertyA, 'kind' => 'income', 'category' => 'Mieteinnahmen', 'amount' => 123, 'transaction_date' => '2026-03-01'];
     $transactionA = $request('/transactions', 201, 'POST', $transaction, 'editor')['id'];
