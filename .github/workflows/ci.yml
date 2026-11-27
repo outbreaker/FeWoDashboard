@@ -151,7 +151,7 @@ jobs:
             exit 1
           fi
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; rm \"$FTP_TARGET_DIR/storage/$probe\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; rm \"$FTP_TARGET_DIR/storage/$probe\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose --exclude-glob storage/ public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"
 
   build-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

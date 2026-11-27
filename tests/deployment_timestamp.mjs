@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createElement } from 'react';
@@ -8,6 +8,15 @@ import { build } from 'vite';
 
 const directory = await mkdtemp(resolve('.deployment-test-'));
 try {
+  const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const prodDeploy = workflow.split('\n  deploy:\n')[1]?.split('\n  build-pr:\n')[0];
+  assert.ok(prodDeploy, 'Production deploy job exists');
+  const prodMirror = prodDeploy.match(/mirror --reverse[^;]*/)?.[0];
+  assert.ok(prodMirror, 'Production upload uses reverse mirror');
+  assert.match(prodMirror, /--exclude-glob storage\/(?:\s|$)/, 'Production mirror excludes storage');
+  assert.doesNotMatch(prodMirror, /(?:^|\s)(?:--delete(?:-first|-excluded)?|-e)(?:\s|$)/, 'Production mirror does not delete remote files');
+  assert.match(prodDeploy, /rm \\"\$FTP_TARGET_DIR\/storage\/\$probe\\"/, 'Only the generated access probe is removed from storage');
+
   await build({
     logLevel: 'silent',
     build: {
