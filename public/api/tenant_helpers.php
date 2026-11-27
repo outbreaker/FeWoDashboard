@@ -42,6 +42,17 @@ function default_tenant_invitation_email_template(): string
     return "Hallo,\n\n{tenant} lädt dich ein, dem Mandanten bei Salz & Kiefer beizutreten. Melde dich über diesen Link an, um die Einladung anzunehmen:\n{link}\n\nDer Link ist sieben Tage gültig. Falls du diese Einladung nicht erwartest, kannst du diese E-Mail ignorieren.";
 }
 
+function encode_invitation_sender_name(string $name): string
+{
+    $words = [];
+    for ($offset = 0, $length = strlen($name); $offset < $length;) {
+        $chunk = mb_strcut($name, $offset, 42, 'UTF-8');
+        $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+        $offset += strlen($chunk);
+    }
+    return implode("\r\n ", $words);
+}
+
 function invitation_encryption_key(): string
 {
     $key = getenv('INVITATION_ENCRYPTION_KEY') ?: '';

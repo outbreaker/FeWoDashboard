@@ -215,9 +215,15 @@ try {
     $equal('Invitation text is retained', $detail['email_template'], 'Hallo {recipient}, {tenant}: {link}');
     $mail = (string)file_get_contents($directory . '/mail.log');
     $equal('Sent message uses the selected sender', str_contains($mail, '<sender@example.test>'), true);
-    $equal('Sent message uses the selected sender name', str_contains($mail, mb_encode_mimeheader('Ferienwohnung Küste', 'UTF-8', 'B', "\r\n") . ' <sender@example.test>'), true);
+    $equal('Sent message uses the selected sender name', str_contains($mail, '=?UTF-8?B?' . base64_encode('Ferienwohnung Küste') . '?= <sender@example.test>'), true);
     $equal('Sent message uses the selected subject', str_contains($mail, 'Subject: ' . mb_encode_mimeheader('Willkommen bei Salz & Kiefer', 'UTF-8', 'B', "\r\n")), true);
     $equal('Sent message substitutes tenant, recipient and original link', str_contains($mail, 'Hallo guest@example.test, Alpha: http://example.test/?invite=' . $sent['code']), true);
+    $request("/tenants/$alpha/invitations", 201, 'POST', [
+        'role' => 'viewer', 'email' => 'punctuation@example.test', 'sender_email' => 'sender@example.test',
+        'sender_name' => 'Smith, Inc.',
+    ]);
+    $mail = (string)file_get_contents($directory . '/mail.log');
+    $equal('ASCII sender punctuation remains inside its encoded name', str_contains($mail, '=?UTF-8?B?' . base64_encode('Smith, Inc.') . '?= <sender@example.test>'), true);
     $savedSettings = $request("/tenants/$alpha/invitation-settings");
     $equal('One-off sender does not overwrite default', $savedSettings['sender_email'], $customInvitationSettings['sender_email']);
     $equal('One-off message does not overwrite template', $savedSettings['email_template'], $customInvitationSettings['email_template']);

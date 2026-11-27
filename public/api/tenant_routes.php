@@ -171,7 +171,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                         '{recipient}' => $email,
                     ]);
                     $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
-                    $displayName = $senderName !== '' ? mb_encode_mimeheader($senderName, 'UTF-8', 'B', "\r\n") . ' ' : '';
+                    $displayName = $senderName !== '' ? encode_invitation_sender_name($senderName) . ' ' : '';
                     $headers .= "From: {$displayName}<{$actualSender}>\r\n";
                     $encodedSubject = mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n");
                     if (!@mail($email, $encodedSubject, $message, $headers)) {
