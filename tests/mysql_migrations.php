@@ -125,9 +125,13 @@ try {
     $propertiesBefore = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/012_tenants.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/023_tenant_tax_profiles.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/024_tenant_invitation_settings.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/025_invitation_details.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/019_user_session_versions.sql'));
     $db->exec("INSERT INTO tenant_tax_profiles (tenant_id, client_name) VALUES (1, 'Tax profile fixture')");
     $equal('Tenant tax profile is stored per tenant', $db->query('SELECT client_name FROM tenant_tax_profiles WHERE tenant_id = 1')->fetchColumn(), 'Tax profile fixture');
+    $db->exec("INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (1, 'invite@example.test', 'Welcome {link}')");
+    $equal('Tenant invitation sender and template are stored per tenant', $db->query('SELECT sender_email, email_template FROM tenant_invitation_settings WHERE tenant_id = 1')->fetch(), ['sender_email' => 'invite@example.test', 'email_template' => 'Welcome {link}']);
     $equal('User session version defaults to zero', (int)$db->query('SELECT session_version FROM users WHERE id = 1')->fetchColumn(), 0);
     $db->exec("INSERT INTO property_trips (user_id, property_id, trip_date, purpose, origin_address, destination_address, outbound_km, return_km, distance_source) VALUES (1, 1, '2026-01-30', 'Trip fixture', 'Origin', 'Destination', 10, 10, 'manual')");
     $tripId = (int)$db->lastInsertId();
@@ -159,8 +163,11 @@ try {
     }
     $codeHash = hash('sha256', 'one-time-code');
     $db->exec("INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (1, '$codeHash', 'viewer', 1)");
+    $inviteId = (int)$db->lastInsertId();
+    $db->prepare('INSERT INTO tenant_invitation_details (invitation_id, recipient_email, sender_email, email_template, tenant_name, link_base, encrypted_code) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute([$inviteId, 'guest@example.test', 'owner@example.test', '{link}', 'Tenant', '/', 'ciphertext']);
     $db->exec('DELETE FROM tenants WHERE id = 1');
-    foreach (['properties' => 'tenant_id = 1', 'tenant_memberships' => 'tenant_id = 1', 'tenant_invitations' => 'tenant_id = 1', 'tenant_tax_profiles' => 'tenant_id = 1', 'documents' => 'property_id IN (1, 2)', 'transactions' => 'property_id IN (1, 2)', 'document_file_hashes' => 'property_id IN (1, 2)'] as $table => $where) {
+    $equal('MySQL tenant deletion cascades invitation details', (int)$db->query('SELECT COUNT(*) FROM tenant_invitation_details')->fetchColumn(), 0);
+    foreach (['properties' => 'tenant_id = 1', 'tenant_memberships' => 'tenant_id = 1', 'tenant_invitations' => 'tenant_id = 1', 'tenant_tax_profiles' => 'tenant_id = 1', 'tenant_invitation_settings' => 'tenant_id = 1', 'documents' => 'property_id IN (1, 2)', 'transactions' => 'property_id IN (1, 2)', 'document_file_hashes' => 'property_id IN (1, 2)'] as $table => $where) {
         $equal("MySQL tenant deletion cascades $table", (int)$db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn(), 0);
     }
     $equal('MySQL tenant deletion cascades trip evidence', (int)$db->query('SELECT COUNT(*) FROM property_trip_evidence')->fetchColumn(), 0);

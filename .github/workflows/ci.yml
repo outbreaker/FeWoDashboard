@@ -83,6 +83,7 @@ jobs:
       GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
       OPENROUTESERVICE_API_KEY: ${{ secrets.OPENROUTESERVICE_API_KEY }}
       ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
+      INVITATION_ENCRYPTION_KEY: ${{ secrets.INVITATION_ENCRYPTION_KEY }}
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: actions/setup-node@v4.4.0
@@ -118,6 +119,7 @@ jobs:
               'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
               'APP_STORAGE_PATH' => '/www/salzkieferdashboard/storage',
               'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
+              'INVITATION_ENCRYPTION_KEY' => base64_decode('$(encode_secret "$INVITATION_ENCRYPTION_KEY")'),
               'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
               'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
               'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
@@ -202,6 +204,7 @@ jobs:
       FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
       DEV_BASE_URL: ${{ secrets.DEV_BASE_URL }}
       ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
+      INVITATION_ENCRYPTION_KEY: ${{ secrets.INVITATION_ENCRYPTION_KEY }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
@@ -247,6 +250,7 @@ jobs:
              'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
              'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
              'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
+             'INVITATION_ENCRYPTION_KEY' => base64_decode('$(encode_secret "$INVITATION_ENCRYPTION_KEY")'),
              'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
              'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
              'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),

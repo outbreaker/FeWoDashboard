@@ -7,6 +7,7 @@ require __DIR__ . '/../public/api/bootstrap.php';
 require __DIR__ . '/../public/api/invoice_ocr.php';
 require __DIR__ . '/../public/api/document_helpers.php';
 require __DIR__ . '/../public/api/finance_helpers.php';
+require __DIR__ . '/../public/api/tenant_helpers.php';
 
 $cases = [
     ['valid ISO date', valid_date('2026-10-30'), true],
@@ -14,6 +15,14 @@ $cases = [
     ['reject impossible date', valid_date('2026-02-30'), false],
     ['reject non-string date', valid_date(20261030), false],
 ];
+putenv('INVITATION_ENCRYPTION_KEY=' . str_repeat('ab', 32));
+$encryptedInvite = encrypt_invitation_code(str_repeat('1a', 32), 1, 2);
+$cases[] = ['encrypted invitation can be recovered for its tenant and id', decrypt_invitation_code($encryptedInvite, 1, 2), str_repeat('1a', 32)];
+$cases[] = ['encrypted invitation cannot be moved to another tenant', decrypt_invitation_code($encryptedInvite, 2, 2), null];
+$cases[] = ['encrypted invitation cannot be moved to another invitation', decrypt_invitation_code($encryptedInvite, 1, 3), null];
+$tamperedInvite = base64_decode($encryptedInvite, true);
+$tamperedInvite[30] = chr(ord($tamperedInvite[30]) ^ 1);
+$cases[] = ['tampered invitation ciphertext is rejected', decrypt_invitation_code(base64_encode($tamperedInvite), 1, 2), null];
 
 $pdfPath = tempnam(sys_get_temp_dir(), 'fewodashboard-pdf-');
 file_put_contents($pdfPath, "leading bytes\n%PDF-1.7\nInvoice");
@@ -60,10 +69,10 @@ $cases[] = ['invoice integer thousands', parse_invoice_amount('1.234'), 1234.0];
 $db = database();
 $sqliteSchema = file_get_contents(__DIR__ . '/../database/migrations/001_initial_schema.sqlite.sql');
 $db->exec($sqliteSchema);
-foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql', '009_trips_and_own_use.sqlite.sql', '010_google_login_emails.sqlite.sql', '011_document_tracking.sqlite.sql', '012_tenants.sqlite.sql', '013_trip_evidence.sqlite.sql', '014_loan_closures.sqlite.sql', '015_custom_recurring_expense_intervals.sqlite.sql', '016_weekly_recurring_expenses.sqlite.sql', '017_trip_route_provider.sqlite.sql', '018_user_avatars.sqlite.sql', '019_user_session_versions.sqlite.sql', '020_registration_acknowledgements.sqlite.sql', '021_registration_settings.sqlite.sql', '022_property_building_price.sqlite.sql', '023_tenant_tax_profiles.sqlite.sql'] as $migration) {
+foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql', '009_trips_and_own_use.sqlite.sql', '010_google_login_emails.sqlite.sql', '011_document_tracking.sqlite.sql', '012_tenants.sqlite.sql', '013_trip_evidence.sqlite.sql', '014_loan_closures.sqlite.sql', '015_custom_recurring_expense_intervals.sqlite.sql', '016_weekly_recurring_expenses.sqlite.sql', '017_trip_route_provider.sqlite.sql', '018_user_avatars.sqlite.sql', '019_user_session_versions.sqlite.sql', '020_registration_acknowledgements.sqlite.sql', '021_registration_settings.sqlite.sql', '022_property_building_price.sqlite.sql', '023_tenant_tax_profiles.sqlite.sql', '024_tenant_invitation_settings.sqlite.sql', '025_invitation_details.sqlite.sql', '026_invitation_email_headers.sqlite.sql', '027_invitation_default_subject.sqlite.sql'] as $migration) {
     $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/' . $migration));
 }
-foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations', 'tenant_tax_profiles'] as $tableName) {
+foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations', 'tenant_tax_profiles', 'tenant_invitation_settings'] as $tableName) {
     $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
     $table->execute([$tableName]);
     $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];

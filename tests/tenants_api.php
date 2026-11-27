@@ -68,12 +68,12 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-S', $address, __DIR__ . '/../public/api/index.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/../public/api/index.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes, null, array_merge(getenv(), [
             'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
             'APP_STORAGE_PATH' => $directory, 'ADMIN_REGISTRATION_CODE' => 'tenant-admin-code',
-            'APP_ENV' => 'local', 'XDEBUG_MODE' => 'off',
+            'APP_ENV' => 'local', 'APP_URL' => 'http://example.test', 'INVITATION_ENCRYPTION_KEY' => str_repeat('a1', 32), 'XDEBUG_MODE' => 'off',
         ])
     );
     if (!is_resource($server)) throw new RuntimeException('Could not start tenant API server');
@@ -130,7 +130,9 @@ try {
         return $data['user'] ?? [];
     };
     $invite = static function (int $tenant, string $role, string $actor = 'owner') use ($request, $equal, $db): string {
-        $code = $request("/tenants/$tenant/invitations", 201, 'POST', ['role' => $role], $actor)['code'];
+        $result = $request("/tenants/$tenant/invitations", 201, 'POST', ['role' => $role, 'sender_email' => 'smoke-sender@example.test'], $actor);
+        $equal('Invitation email is optional', $result['email_sent'], false);
+        $code = $result['code'];
         $equal('Invitation is a 256-bit hex code', preg_match('/^[a-f0-9]{64}$/D', $code), 1);
         $statement = $db->prepare('SELECT token_hash FROM tenant_invitations WHERE token_hash = ?');
         $statement->execute([hash('sha256', $code)]);
@@ -174,6 +176,104 @@ try {
     $equal('Tenant owner saves own tax profile', $request('/tax/profile', 200, 'PUT', $profileInput, 'owner', $alpha)['profile'], $profileInput);
     $equal('Other tenant cannot read tax profile', isset($request('/tax/profile', 403, actor: 'foreign', tenant: $alpha)['error']), true);
     $equal('Other tenant tax profile remains separate', $request('/tax/profile', actor: 'foreign', tenant: $beta)['profile'], array_fill_keys(array_keys($profileInput), ''));
+    $defaultInvitationSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
+    $equal('Invitation settings expose the standard subject', $defaultInvitationSettings['subject'], 'Einladung zu Salz & Kiefer');
+    $equal('Invitation settings expose default message template', str_contains($defaultInvitationSettings['email_template'], '{link}'), true);
+    $equal('Invitation settings start with tenant-specific sender unset', $defaultInvitationSettings['sender_email'], '');
+    $equal('Invitation settings do not expose server sender fallback', array_key_exists('default_sender_email', $defaultInvitationSettings), false);
+    $detailColumns = array_column($db->query('PRAGMA table_info(tenant_invitation_details)')->fetchAll(), 'name');
+    $equal('Invitation details schema stores custom subject and sender name', in_array('subject', $detailColumns, true) && in_array('sender_name', $detailColumns, true), true);
+    $request("/tenants/$beta/invitations", 422, 'POST', ['role' => 'viewer'], 'foreign');
+    $customInvitationSettings = [
+        'sender_email' => 'einladung@alpha.example.test',
+        'email_template' => "Hallo {recipient},\n{tenant} lädt dich ein: {link}",
+    ];
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', $customInvitationSettings, 'owner');
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['subject' => 'Willkommen im Urlaub'], 'owner');
+    $subjectSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
+    $equal('Saved subject can be loaded', $subjectSettings['subject'], 'Willkommen im Urlaub');
+    $equal('Saving subject preserves sender', $subjectSettings['sender_email'], $customInvitationSettings['sender_email']);
+    $equal('Saving subject preserves template', $subjectSettings['email_template'], $customInvitationSettings['email_template']);
+    $equal('Subject defaults are tenant-specific', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['subject'], 'Einladung zu Salz & Kiefer');
+    $request("/tenants/$alpha/invitation-settings", 403, 'PUT', ['subject' => 'Unberechtigt'], 'foreign');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['subject' => "Text\r\nBcc: other@example.test"], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['subject' => str_repeat('a', 201)], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['subject' => null], 'owner');
+    $equal('Invalid subject updates preserve default', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['subject'], 'Willkommen im Urlaub');
+    $equal('Owner saves invitation sender and template', array_intersect_key($request("/tenants/$alpha/invitation-settings", actor: 'owner'), $customInvitationSettings), $customInvitationSettings);
+    $equal('Invitation settings remain separate per tenant', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['sender_email'], '');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => "valid@example.test\r\nBcc: other@example.test", 'email_template' => 'Hello'], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => ''], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 403, 'PUT', $customInvitationSettings, 'foreign');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => '', 'email_template' => 'Ohne Link'], 'owner');
+    $sent = $request("/tenants/$alpha/invitations", 201, 'POST', [
+        'role' => 'viewer', 'email' => 'guest@example.test', 'sender_email' => 'sender@example.test',
+        'email_template' => "Hallo {recipient}, {tenant}: {link}", 'subject' => 'Willkommen bei Salz & Kiefer',
+        'sender_name' => 'Ferienwohnung Küste',
+    ]);
+    $equal('Invitation email is sent', $sent['email_sent'], true);
+    $sentRow = $db->prepare('SELECT i.id, d.encrypted_code FROM tenant_invitations i JOIN tenant_invitation_details d ON d.invitation_id = i.id WHERE i.token_hash = ?');
+    $sentRow->execute([hash('sha256', $sent['code'])]);
+    $sentDetails = $sentRow->fetch();
+    $sentRow->closeCursor();
+    $sentId = (int)$sentDetails['id'];
+    $equal('Database does not store raw invitation code', str_contains($sentDetails['encrypted_code'], $sent['code']), false);
+    $detail = $request("/tenants/$alpha/invitations/$sentId")['invitation'];
+    $equal('Owner can recover original invitation code', $detail['code'], $sent['code']);
+    $equal('Invitation recipient is retained', $detail['recipient_email'], 'guest@example.test');
+    $equal('Invitation sender is retained', $detail['sender_email'], 'sender@example.test');
+    $equal('Invitation sender name is retained', $detail['sender_name'], 'Ferienwohnung Küste');
+    $equal('Invitation subject is retained', $detail['subject'], 'Willkommen bei Salz & Kiefer');
+    $equal('One-off subject does not overwrite default', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['subject'], 'Willkommen im Urlaub');
+    $equal('Invitation text is retained', $detail['email_template'], 'Hallo {recipient}, {tenant}: {link}');
+    $mail = (string)file_get_contents($directory . '/mail.log');
+    $equal('Sent message uses the selected sender', str_contains($mail, '<sender@example.test>'), true);
+    $equal('Sent message uses the selected sender name', str_contains($mail, '=?UTF-8?B?' . base64_encode('Ferienwohnung Küste') . '?= <sender@example.test>'), true);
+    $equal('Sent message uses the selected subject', str_contains($mail, 'Subject: ' . mb_encode_mimeheader('Willkommen bei Salz & Kiefer', 'UTF-8', 'B', "\r\n")), true);
+    $equal('Sent message substitutes tenant, recipient and original link', str_contains($mail, 'Hallo guest@example.test, Alpha: http://example.test/?invite=' . $sent['code']), true);
+    $request("/tenants/$alpha/invitations", 201, 'POST', [
+        'role' => 'viewer', 'email' => 'punctuation@example.test', 'sender_email' => 'sender@example.test',
+        'sender_name' => 'Smith, Inc.',
+    ]);
+    $mail = (string)file_get_contents($directory . '/mail.log');
+    $equal('ASCII sender punctuation remains inside its encoded name', str_contains($mail, '=?UTF-8?B?' . base64_encode('Smith, Inc.') . '?= <sender@example.test>'), true);
+    $savedSettings = $request("/tenants/$alpha/invitation-settings");
+    $equal('One-off sender does not overwrite default', $savedSettings['sender_email'], $customInvitationSettings['sender_email']);
+    $equal('One-off message does not overwrite template', $savedSettings['email_template'], $customInvitationSettings['email_template']);
+    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'email_template' => 'New template: {link}', 'save_template' => true]);
+    $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'subject' => "Valid\r\nBcc: other@example.test"]);
+    $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'sender_name' => "Valid\r\nBcc: other@example.test"]);
+    $equal('Template is saved when requested', $request("/tenants/$alpha/invitation-settings")['email_template'], 'New template: {link}');
+    $equal('Saving template with invitation preserves sender default', $request("/tenants/$alpha/invitation-settings")['sender_email'], $customInvitationSettings['sender_email']);
+    $equal('Saving template with invitation preserves subject default', $request("/tenants/$alpha/invitation-settings")['subject'], 'Willkommen im Urlaub');
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['sender_email' => 'new-default@example.test'], 'owner');
+    $savedSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
+    $equal('Sender default is saved independently', $savedSettings['sender_email'], 'new-default@example.test');
+    $equal('Saving sender leaves template unchanged', $savedSettings['email_template'], 'New template: {link}');
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['email_template' => 'Saved default: {link}'], 'owner');
+    $savedSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
+    $equal('Template default can be reloaded', $savedSettings['email_template'], 'Saved default: {link}');
+    $equal('Saving template leaves sender unchanged', $savedSettings['sender_email'], 'new-default@example.test');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => null], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['email_template' => 'Missing link'], 'owner');
+    $equal('Invalid default update leaves settings unchanged', $request("/tenants/$alpha/invitation-settings", actor: 'owner'), $savedSettings);
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['email_template' => ''], 'owner');
+    $equal('Empty template reloads server default', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['email_template'], $defaultInvitationSettings['email_template']);
+    $defaultSubjectInvite = $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer'], 'owner');
+    $defaultSubjectId = $db->prepare('SELECT id FROM tenant_invitations WHERE token_hash = ?');
+    $defaultSubjectId->execute([hash('sha256', $defaultSubjectInvite['code'])]);
+    $defaultSubjectInvitationId = $defaultSubjectId->fetchColumn();
+    $defaultSubjectId->closeCursor();
+    $equal('Invitation without explicit subject uses tenant default', $request("/tenants/$alpha/invitations/$defaultSubjectInvitationId", actor: 'owner')['invitation']['subject'], 'Willkommen im Urlaub');
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['subject' => ''], 'owner');
+    $equal('Empty subject restores standard subject', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['subject'], 'Einladung zu Salz & Kiefer');
+    $equal('Default updates remain tenant scoped', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['sender_email'], '');
+    $request("/tenants/$alpha/invitations/$sentId", 403, actor: 'foreign');
+    $request("/tenants/$beta/invitations/$sentId", 404, actor: 'foreign');
+    $db->prepare('INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (?, ?, ?, ?)')->execute([$alpha, hash('sha256', 'legacy-invite'), 'viewer', $owner['id']]);
+    $legacyId = (int)$db->lastInsertId();
+    $legacy = $request("/tenants/$alpha/invitations/$legacyId")['invitation'];
+    $equal('Legacy invitation data is explicitly unavailable', $legacy['code'], null);
 
     $usersBefore = (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn();
     $register('bad-code', ['invitation_code' => str_repeat('0', 64)], 422);
@@ -191,12 +291,17 @@ try {
     $equal('Reused invitation rolls back account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'reused-code@example.test'")->fetchColumn(), 0);
     $editor = $register('editor', ['invitation_code' => $invite($alpha, 'user')]);
     $coowner = $register('coowner', ['invitation_code' => $invite($alpha, 'owner')]);
-    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer'], 'coowner');
+    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer', 'sender_email' => 'coowner-sender@example.test'], 'coowner');
     $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'admin']);
+    $invitationsBeforeInvalidEmail = (int)$db->query("SELECT COUNT(*) FROM tenant_invitations WHERE tenant_id = $alpha")->fetchColumn();
+    $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'email' => "bad\r\n@example.test"]);
+    $equal('Invalid invitation email creates no invitation', (int)$db->query("SELECT COUNT(*) FROM tenant_invitations WHERE tenant_id = $alpha")->fetchColumn(), $invitationsBeforeInvalidEmail);
     $request("/tenants/$alpha/invitations", 403, 'POST', ['role' => 'owner'], 'editor');
     $request("/tenants/$alpha/members/{$editor['id']}", 403, 'PUT', ['role' => 'owner'], 'editor');
     $request("/tenants/$alpha/members", 403, actor: 'editor');
     $request("/tenants/$alpha/invitations", 403, actor: 'viewer');
+    $request("/tenants/$alpha/invitation-settings", 403, actor: 'editor');
+    $request("/tenants/$alpha/invitations/$sentId", 403, actor: 'editor');
     $request('/properties', 403, 'POST', ['name' => 'User must not create'], 'editor', $alpha);
     $db->exec('UPDATE users SET can_create_properties = 1 WHERE id = ' . (int)$editor['id']);
     $request('/properties', 403, 'POST', ['name' => 'Legacy flag must not grant'], 'editor', $alpha);
@@ -207,8 +312,8 @@ try {
     $request("/tenants/$alpha/members/{$bare['id']}", 200, 'PUT', ['role' => 'owner']);
     $request("/tenants/$beta/members/{$bare['id']}", 200, 'PUT', ['role' => 'owner'], 'foreign');
     $equal('Different owners can promote one account in multiple tenants', array_column($request('/tenants', actor: 'bare')['tenants'], 'role'), ['owner', 'owner']);
-    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'user'], 'bare');
-    $request("/tenants/$beta/invitations", 201, 'POST', ['role' => 'user'], 'bare');
+    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'user', 'sender_email' => 'bare-sender@example.test'], 'bare');
+    $request("/tenants/$beta/invitations", 201, 'POST', ['role' => 'user', 'sender_email' => 'bare-sender@example.test'], 'bare');
     $request("/tenants/$alpha/members/{$bare['id']}", 200, 'PUT', ['role' => 'user']);
     $request("/tenants/$beta/members/{$bare['id']}", 200, 'PUT', ['role' => 'viewer'], 'foreign');
     $duplicate = $invite($alpha, 'owner');
@@ -218,6 +323,17 @@ try {
     $equal('Duplicate membership does not consume invitation', $statement->fetchColumn(), null);
     $statement->closeCursor();
     $equal('Invitation listing never discloses usable code', str_contains(json_encode($request("/tenants/$alpha/invitations")), $duplicate), false);
+    $expired = $invite($alpha, 'viewer');
+    $statement = $db->prepare("UPDATE tenant_invitations SET created_at = datetime('now', '-8 days') WHERE token_hash = ?");
+    $statement->execute([hash('sha256', $expired)]);
+    $expiredInvitation = $db->prepare('SELECT id FROM tenant_invitations WHERE token_hash = ?');
+    $expiredInvitation->execute([hash('sha256', $expired)]);
+    $expiredId = (int)$expiredInvitation->fetchColumn();
+    $expiredInvitation->closeCursor();
+    $listedInvitations = $request("/tenants/$alpha/invitations", actor: 'owner')['invitations'];
+    $listedExpired = array_values(array_filter($listedInvitations, static fn(array $invitation): bool => (int)$invitation['id'] === $expiredId))[0];
+    $equal('Invitation expires after seven days', $listedExpired['expired'], true);
+    $request('/tenants/join', 422, 'POST', ['invitation_code' => $expired], 'admin');
     $revoked = $invite($alpha, 'viewer');
     $invitations = $request("/tenants/$alpha/invitations")['invitations'];
     $revokedId = $invitations[0]['id'];
