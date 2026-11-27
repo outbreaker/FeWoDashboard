@@ -116,6 +116,7 @@ jobs:
               'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
               'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
               'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
+              'APP_STORAGE_PATH' => '/www/salzkieferdashboard/storage',
               'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
               'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
               'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
@@ -140,8 +141,17 @@ jobs:
           if [[ "$FTP_CONFIG_DIR" == "$FTP_TARGET_DIR" ]]; then FTP_CONFIG_DIR=.; fi
           DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           sed -i "s/name=\"deployment-time\" content=\"\"/name=\"deployment-time\" content=\"$DEPLOYED_AT\"/" public/index.html
+          probe="storage-access-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
+          printf 'storage access check\n' > "$RUNNER_TEMP/$probe"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-            "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; mkdir -p \"$FTP_TARGET_DIR/storage\"; put \"$RUNNER_TEMP/$probe\" -o \"$FTP_TARGET_DIR/storage/$probe\"; bye"
+          status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 30 "$APP_URL/storage/$probe")"
+          if [[ "$status" != 403 ]]; then
+            echo "Storage access protection check failed (HTTP $status); production configuration was not changed." >&2
+            exit 1
+          fi
+          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; rm \"$FTP_TARGET_DIR/storage/$probe\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; mirror --reverse --verbose public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; bye"
 
   build-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
