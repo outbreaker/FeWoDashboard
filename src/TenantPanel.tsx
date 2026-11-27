@@ -17,6 +17,9 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   const [invitationLink, setInvitationLink] = useState('');
   const [emailSent, setEmailSent] = useState(false);
   const [invitationSettings, setInvitationSettings] = useState<InvitationSettings>({ sender_email: '', email_template: '', default_sender_email: '' });
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState('');
+  const settingsRequest = useRef(0);
   const [detail, setDetail] = useState<InvitationDetail | null>(null);
   const detailRequest = useRef(0);
   const [busy, setBusy] = useState(false);
@@ -28,6 +31,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
     detailRequest.current++;
     setMembers([]);
     setInvitations([]);
+    setSettingsReady(false);
     if (!managing) return;
     let active = true;
     Promise.all([
@@ -35,11 +39,13 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
       managing.status === 'active' ? api<{ invitations: Invitation[] }>(`/tenants/${managing.id}/invitations`) : Promise.resolve({ invitations: [] }),
       api<InvitationSettings>(`/tenants/${managing.id}/invitation-settings`),
     ]).then(([memberData, invitationData, settings]) => {
-      if (active) { setMembers(memberData.members); setInvitations(invitationData.invitations); setInvitationSettings(settings); }
+      if (active) { setMembers(memberData.members); setInvitations(invitationData.invitations); setInvitationSettings(settings); setSettingsReady(true); }
     }).catch((issue) => { if (active) fail(issue); });
     return () => { active = false; };
   }, [managing]);
   useEffect(() => {
+    settingsRequest.current++;
+    setSettingsMessage('');
     setCode('');
     setInvitationLink('');
     setEmailSent(false);
@@ -50,6 +56,21 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   const perform = async (action: () => Promise<void>) => {
     setBusy(true);
     try { await action(); await onChange(); } catch (issue) { fail(issue); } finally { setBusy(false); }
+  };
+  const invitationDefault = async (field: 'sender_email' | 'email_template', save: boolean) => {
+    if (!managing) return;
+    const request = settingsRequest.current;
+    setBusy(true);
+    setSettingsMessage('');
+    try {
+      if (save) {
+        await api(`/tenants/${managing.id}/invitation-settings`, 'PUT', { [field]: invitationSettings[field] });
+      } else {
+        const settings = await api<InvitationSettings>(`/tenants/${managing.id}/invitation-settings`);
+        if (request === settingsRequest.current) setInvitationSettings((current) => ({ ...current, [field]: settings[field] }));
+      }
+      if (request === settingsRequest.current) setSettingsMessage(save ? 'Als Default gespeichert.' : 'Default geladen.');
+    } catch (issue) { if (request === settingsRequest.current) fail(issue); } finally { setBusy(false); }
   };
   const createOrJoin = (event: React.FormEvent<HTMLFormElement>, join: boolean) => {
     event.preventDefault();
@@ -109,22 +130,6 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
         }}>Entfernen</button></td>
       </tr>)}</tbody></table></div>
       {managing.status === 'active' && <>
-        {managing.role === 'owner' && <>
-          <h3>Einladungs-E-Mail</h3>
-          <form className="modal-form" onSubmit={(event) => {
-            event.preventDefault();
-            void perform(async () => {
-              await api(`/tenants/${managing.id}/invitation-settings`, 'PUT', {
-                sender_email: invitationSettings.sender_email,
-                email_template: invitationSettings.email_template,
-              });
-            });
-          }}>
-            <label>Absender-Adresse<input type="email" autoComplete="email" maxLength={254} value={invitationSettings.sender_email} onChange={(event) => setInvitationSettings({ ...invitationSettings, sender_email: event.target.value })} /><small>Leer lassen für die Standardadresse{invitationSettings.default_sender_email ? ` ${invitationSettings.default_sender_email}` : ' des Servers'}.</small></label>
-            <label>E-Mail-Text<small>Verfügbare Platzhalter: {'{tenant}'}, {'{link}'}, {'{recipient}'}. Ein leerer Text verwendet die Standardvorlage.</small><textarea rows={8} maxLength={10000} value={invitationSettings.email_template} onChange={(event) => setInvitationSettings({ ...invitationSettings, email_template: event.target.value })} /></label>
-            <button className="button button-light" disabled={busy}>Einladungseinstellungen speichern</button>
-          </form>
-        </>}
         <h3>Einladungen</h3>
         <form className="modal-form" onSubmit={(event) => {
           event.preventDefault();
@@ -136,7 +141,6 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
             const result = await api<{ code: string; email_sent: boolean }>(`/tenants/${managing.id}/invitations`, 'POST', {
               role, email, sender_email: invitationSettings.sender_email,
               email_template: invitationSettings.email_template,
-              save_template: data.get('save_template') === 'on',
             });
             const url = new URL(window.location.href);
             url.search = '';
@@ -146,7 +150,25 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
             setInvitationLink(url.toString());
             setEmailSent(result.email_sent);
           });
-        }}><label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label><label>E-Mail-Adresse (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label><label>Absender-Adresse<input type="email" maxLength={254} value={invitationSettings.sender_email} onChange={(event) => setInvitationSettings({ ...invitationSettings, sender_email: event.target.value })} /><small>Wird für spätere Einladungen gespeichert.</small></label><label>Text für diese Einladung<textarea rows={8} maxLength={10000} value={invitationSettings.email_template} onChange={(event) => setInvitationSettings({ ...invitationSettings, email_template: event.target.value })} /><small>Platzhalter: {'{tenant}'}, {'{recipient}'}, {'{link}'} (erforderlich).</small></label><label><input type="checkbox" name="save_template" /> Text als Vorlage für spätere Einladungen speichern</label><button className="button button-dark" disabled={busy}>Einladungslink erzeugen</button></form>
+        }}>
+          <label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label>
+          <label>E-Mail-Adresse (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
+          <div>
+            <label htmlFor="invitation-sender">Absender-E-Mail-Adresse</label>
+            <div className="invitation-sender-row">
+              <input id="invitation-sender" type="email" autoComplete="email" maxLength={254} disabled={busy || !settingsReady} value={invitationSettings.sender_email} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, sender_email: event.target.value }); }} />
+              <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('sender_email', true)}>Als Default speichern</button>
+            </div>
+            <small>Leer lassen für die Standardadresse{invitationSettings.default_sender_email ? ` ${invitationSettings.default_sender_email}` : ' des Servers'}.</small>
+          </div>
+          <label>Text für diese Einladung<textarea rows={8} maxLength={10000} disabled={busy || !settingsReady} value={invitationSettings.email_template} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, email_template: event.target.value }); }} /><small>Platzhalter: {'{tenant}'}, {'{recipient}'}, {'{link}'} (erforderlich). Ein leerer Text verwendet die Standardvorlage.</small></label>
+          <div className="feature-actions tenant-actions">
+            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('email_template', true)}>Speichern als Default</button>
+            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('email_template', false)}>Default laden</button>
+          </div>
+          {settingsMessage && <p className="success-message" role="status">{settingsMessage}</p>}
+          <button className="button button-dark" disabled={busy || !settingsReady}>Einladungslink erzeugen</button>
+        </form>
           {code && <>
             <label className="invitation-code">Einmalcode – wird nur einmal angezeigt<input readOnly value={code} onFocus={(event) => event.target.select()} /></label>
             <label className="invitation-code">Einladungslink – sieben Tage gültig<input readOnly value={invitationLink} onFocus={(event) => event.target.select()} /></label>

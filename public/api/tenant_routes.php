@@ -100,8 +100,11 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 }
             } elseif ($resource === 'invitation-settings' && $method === 'PUT' && $targetId === null) {
                 tenant_access($db, $user, $tenantId, 'manage');
-                $senderEmail = $input['sender_email'] ?? '';
-                $emailTemplate = $input['email_template'] ?? '';
+                $settingsQuery = $db->prepare('SELECT sender_email, email_template FROM tenant_invitation_settings WHERE tenant_id = ?');
+                $settingsQuery->execute([$tenantId]);
+                $settings = $settingsQuery->fetch() ?: ['sender_email' => '', 'email_template' => ''];
+                $senderEmail = array_key_exists('sender_email', $input) ? $input['sender_email'] : $settings['sender_email'];
+                $emailTemplate = array_key_exists('email_template', $input) ? $input['email_template'] : $settings['email_template'];
                 if (!is_string($senderEmail) || !is_string($emailTemplate)) {
                     throw new DomainException('Bitte Absenderadresse und E-Mail-Text gültig eingeben.', 422);
                 }
@@ -136,11 +139,12 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 if (mb_strlen($template) > 10000 || !str_contains($template, '{link}')) throw new DomainException('Der E-Mail-Text darf höchstens 10.000 Zeichen enthalten und muss {link} enthalten.', 422);
                 $saveTemplate = ($input['save_template'] ?? false);
                 if (!is_bool($saveTemplate)) throw new DomainException('Ungültige Vorlagenauswahl.', 422);
-                $newTemplate = $saveTemplate ? $template : $settings['email_template'];
-                $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
-                    ? 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON CONFLICT(tenant_id) DO UPDATE SET sender_email = excluded.sender_email, email_template = excluded.email_template'
-                    : 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE sender_email = VALUES(sender_email), email_template = VALUES(email_template)';
-                $db->prepare($sql)->execute([$tenantId, $senderEmail, $newTemplate]);
+                if ($saveTemplate) {
+                    $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+                        ? 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON CONFLICT(tenant_id) DO UPDATE SET email_template = excluded.email_template'
+                        : 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE email_template = VALUES(email_template)';
+                    $db->prepare($sql)->execute([$tenantId, $settings['sender_email'], $template]);
+                }
                 $code = bin2hex(random_bytes(32));
                 $db->prepare('INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (?, ?, ?, ?)')->execute([$tenantId, hash('sha256', $code), $role, $userId]);
                 $invitationId = (int)$db->lastInsertId();
