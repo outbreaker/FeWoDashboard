@@ -19,6 +19,7 @@ docker run --detach \
   --name "$container" \
   --publish "${port}:80" \
   --env ADMIN_REGISTRATION_CODE=smoke-admin-code \
+  --env INVITATION_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
   --env APP_STORAGE_PATH=/var/www/html/storage \
   --tmpfs /var/lib/fewodashboard:rw,noexec,nosuid,size=64m \
   "$image"
