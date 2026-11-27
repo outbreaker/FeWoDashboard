@@ -70,7 +70,6 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
         respond([
             'sender_email' => $settings['sender_email'],
             'email_template' => $settings['email_template'] !== '' ? $settings['email_template'] : default_tenant_invitation_email_template(),
-            'default_sender_email' => getenv('APP_MAIL_FROM') ?: '',
         ]);
     }
     if (in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
@@ -109,7 +108,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                     throw new DomainException('Bitte Absenderadresse und E-Mail-Text gültig eingeben.', 422);
                 }
                 $senderEmail = trim($senderEmail);
-                if ($senderEmail !== '' && (strlen($senderEmail) > 254 || filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false)) {
+                if (array_key_exists('sender_email', $input) && ($senderEmail === '' || strlen($senderEmail) > 254 || filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false)) {
                     throw new DomainException('Bitte eine gültige Absenderadresse eingeben.', 422);
                 }
                 if (mb_strlen($emailTemplate) > 10000 || ($emailTemplate !== '' && !str_contains($emailTemplate, '{link}'))) {
@@ -134,7 +133,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 $template = $input['email_template'] ?? $settings['email_template'];
                 if (!is_string($senderEmail) || !is_string($template)) throw new DomainException('Bitte Absenderadresse und E-Mail-Text gültig eingeben.', 422);
                 $senderEmail = trim($senderEmail);
-                if ($senderEmail !== '' && (strlen($senderEmail) > 254 || filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false)) throw new DomainException('Bitte eine gültige Absenderadresse eingeben.', 422);
+                if ($senderEmail === '' || strlen($senderEmail) > 254 || filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false) throw new DomainException('Bitte eine gültige Absenderadresse eingeben.', 422);
                 if ($template === '') $template = default_tenant_invitation_email_template();
                 if (mb_strlen($template) > 10000 || !str_contains($template, '{link}')) throw new DomainException('Der E-Mail-Text darf höchstens 10.000 Zeichen enthalten und muss {link} enthalten.', 422);
                 $saveTemplate = ($input['save_template'] ?? false);
@@ -150,7 +149,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 $invitationId = (int)$db->lastInsertId();
                 $encryptedCode = encrypt_invitation_code($code, $tenantId, $invitationId);
                 $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
-                $actualSender = $senderEmail ?: (getenv('APP_MAIL_FROM') ?: '');
+                $actualSender = $senderEmail;
                 $db->prepare('INSERT INTO tenant_invitation_details (invitation_id, recipient_email, sender_email, email_template, tenant_name, link_base, encrypted_code) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute([$invitationId, $email, $actualSender, $template, $tenant['name'], $email !== '' ? $appUrl . '/' : $appBasePath . '/', $encryptedCode]);
                 if ($email !== '') {
                     if ($appUrl === '') throw new DomainException('Die Anwendungs-URL ist nicht konfiguriert.', 503);

@@ -130,7 +130,7 @@ try {
         return $data['user'] ?? [];
     };
     $invite = static function (int $tenant, string $role, string $actor = 'owner') use ($request, $equal, $db): string {
-        $result = $request("/tenants/$tenant/invitations", 201, 'POST', ['role' => $role], $actor);
+        $result = $request("/tenants/$tenant/invitations", 201, 'POST', ['role' => $role, 'sender_email' => 'smoke-sender@example.test'], $actor);
         $equal('Invitation email is optional', $result['email_sent'], false);
         $code = $result['code'];
         $equal('Invitation is a 256-bit hex code', preg_match('/^[a-f0-9]{64}$/D', $code), 1);
@@ -179,6 +179,8 @@ try {
     $defaultInvitationSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
     $equal('Invitation settings expose default message template', str_contains($defaultInvitationSettings['email_template'], '{link}'), true);
     $equal('Invitation settings start with tenant-specific sender unset', $defaultInvitationSettings['sender_email'], '');
+    $equal('Invitation settings do not expose server sender fallback', array_key_exists('default_sender_email', $defaultInvitationSettings), false);
+    $request("/tenants/$beta/invitations", 422, 'POST', ['role' => 'viewer'], 'foreign');
     $customInvitationSettings = [
         'sender_email' => 'einladung@alpha.example.test',
         'email_template' => "Hallo {recipient},\n{tenant} lädt dich ein: {link}",
@@ -187,6 +189,7 @@ try {
     $equal('Owner saves invitation sender and template', array_intersect_key($request("/tenants/$alpha/invitation-settings", actor: 'owner'), $customInvitationSettings), $customInvitationSettings);
     $equal('Invitation settings remain separate per tenant', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['sender_email'], '');
     $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => "valid@example.test\r\nBcc: other@example.test", 'email_template' => 'Hello'], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => ''], 'owner');
     $request("/tenants/$alpha/invitation-settings", 403, 'PUT', $customInvitationSettings, 'foreign');
     $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => '', 'email_template' => 'Ohne Link'], 'owner');
     $sent = $request("/tenants/$alpha/invitations", 201, 'POST', [
@@ -251,7 +254,7 @@ try {
     $equal('Reused invitation rolls back account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'reused-code@example.test'")->fetchColumn(), 0);
     $editor = $register('editor', ['invitation_code' => $invite($alpha, 'user')]);
     $coowner = $register('coowner', ['invitation_code' => $invite($alpha, 'owner')]);
-    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer'], 'coowner');
+    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer', 'sender_email' => 'coowner-sender@example.test'], 'coowner');
     $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'admin']);
     $invitationsBeforeInvalidEmail = (int)$db->query("SELECT COUNT(*) FROM tenant_invitations WHERE tenant_id = $alpha")->fetchColumn();
     $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'email' => "bad\r\n@example.test"]);
@@ -272,8 +275,8 @@ try {
     $request("/tenants/$alpha/members/{$bare['id']}", 200, 'PUT', ['role' => 'owner']);
     $request("/tenants/$beta/members/{$bare['id']}", 200, 'PUT', ['role' => 'owner'], 'foreign');
     $equal('Different owners can promote one account in multiple tenants', array_column($request('/tenants', actor: 'bare')['tenants'], 'role'), ['owner', 'owner']);
-    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'user'], 'bare');
-    $request("/tenants/$beta/invitations", 201, 'POST', ['role' => 'user'], 'bare');
+    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'user', 'sender_email' => 'bare-sender@example.test'], 'bare');
+    $request("/tenants/$beta/invitations", 201, 'POST', ['role' => 'user', 'sender_email' => 'bare-sender@example.test'], 'bare');
     $request("/tenants/$alpha/members/{$bare['id']}", 200, 'PUT', ['role' => 'user']);
     $request("/tenants/$beta/members/{$bare['id']}", 200, 'PUT', ['role' => 'viewer'], 'foreign');
     $duplicate = $invite($alpha, 'owner');

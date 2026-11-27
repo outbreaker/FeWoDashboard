@@ -3,7 +3,7 @@ import { api, Tenant, TenantRole, tenantRoleLabels, User } from './api';
 
 interface Member { id: number; name: string; email: string; role: TenantRole }
 interface Invitation { id: number; role: TenantRole; created_at: string; expires_at: string; expired: boolean; used_at: string | null; revoked_at: string | null }
-interface InvitationSettings { sender_email: string; email_template: string; default_sender_email: string }
+interface InvitationSettings { sender_email: string; email_template: string }
 interface InvitationDetail { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null; recipient_email: string | null; sender_email: string | null; email_template: string | null; tenant_name: string | null; link_base: string | null; code: string | null }
 const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
@@ -16,12 +16,13 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   const [code, setCode] = useState('');
   const [invitationLink, setInvitationLink] = useState('');
   const [emailSent, setEmailSent] = useState(false);
-  const [invitationSettings, setInvitationSettings] = useState<InvitationSettings>({ sender_email: '', email_template: '', default_sender_email: '' });
+  const [invitationSettings, setInvitationSettings] = useState<InvitationSettings>({ sender_email: '', email_template: '' });
   const [settingsReady, setSettingsReady] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
   const settingsRequest = useRef(0);
   const [detail, setDetail] = useState<InvitationDetail | null>(null);
   const detailRequest = useRef(0);
+  const managingSectionRef = useRef<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
   const isAdmin = user.role === 'admin';
   const managing = tenants.find((tenant) => tenant.id === managingId && (isAdmin || tenant.role === 'owner'));
@@ -50,7 +51,10 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
     setInvitationLink('');
     setEmailSent(false);
     setDetail(null);
-    setInvitationSettings({ sender_email: '', email_template: '', default_sender_email: '' });
+    setInvitationSettings({ sender_email: '', email_template: '' });
+  }, [managingId]);
+  useEffect(() => {
+    if (managingId !== null) managingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [managingId]);
 
   const perform = async (action: () => Promise<void>) => {
@@ -71,6 +75,10 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
       }
       if (request === settingsRequest.current) setSettingsMessage(save ? 'Als Default gespeichert.' : 'Default geladen.');
     } catch (issue) { if (request === settingsRequest.current) fail(issue); } finally { setBusy(false); }
+  };
+  const openTenantManagement = (tenantId: number) => {
+    if (managingId === tenantId) managingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else setManagingId(tenantId);
   };
   const createOrJoin = (event: React.FormEvent<HTMLFormElement>, join: boolean) => {
     event.preventDefault();
@@ -94,14 +102,14 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
       <div className="panel-heading"><div><span className="eyebrow">DEINE ARBEITSBEREICHE</span><h2>Mandanten</h2></div><button className="button button-light" disabled={busy} onClick={() => void perform(async () => {})}>Aktualisieren</button></div>
       <p className="muted">Owner verwalten Mitglieder und legen Ferienwohnungen an. Editor bearbeiten bestehende Wohnungen, Dokumente und Berichte. Viewer haben ausschließlich Lesezugriff.</p>
       {isAdmin && <p className="muted">Als Plattform-Admin kannst du alle Mandanten und Mitglieder verwalten. Zugriff auf Wohnungen, Buchungen, Kredite, Dokumente und Finanzen erhältst du nur durch eine zusätzliche Owner-, Editor- oder Viewer-Mitgliedschaft.</p>}
-      <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td>{(tenant.role === 'owner' || isAdmin) && <button className="button button-light" onClick={() => setManagingId(tenant.id)}>Verwalten</button>}</td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td>{(tenant.role === 'owner' || isAdmin) && <button className="button button-light" onClick={() => openTenantManagement(tenant.id)}>Verwalten</button>}</td></tr>)}</tbody></table></div>
       {tenants.length === 0 && <p>Noch kein Mandant zugeordnet. Erstelle einen Mandanten oder verwende einen Einladungscode.</p>}
       <div className="tenant-forms">
         <form className="modal-form" onSubmit={(event) => createOrJoin(event, false)}><h3>Neuen Mandanten erstellen</h3><label>Mandantenname<input name="name" required maxLength={160} /></label><button className="button button-dark" disabled={busy}>Erstellen &amp; Owner werden</button></form>
         <form className="modal-form" onSubmit={(event) => createOrJoin(event, true)}><h3>Einladung annehmen</h3><label>Einmalcode<input name="invitation_code" required minLength={64} maxLength={64} autoComplete="off" /></label><button className="button button-dark" disabled={busy}>Mandant beitreten</button></form>
       </div>
     </section>
-    {managing && <section className="panel admin-section" key={managing.id}>
+    {managing && <section className="panel admin-section" key={managing.id} ref={managingSectionRef}>
       <div className="panel-heading"><h2>{managing.name} verwalten</h2><button className="text-button" onClick={() => setManagingId(null)}>Schließen</button></div>
       <form className="modal-form" onSubmit={(event) => {
         event.preventDefault();
@@ -156,10 +164,10 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
           <div>
             <label htmlFor="invitation-sender">Absender-E-Mail-Adresse</label>
             <div className="invitation-sender-row">
-              <input id="invitation-sender" type="email" autoComplete="email" maxLength={254} disabled={busy || !settingsReady} value={invitationSettings.sender_email} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, sender_email: event.target.value }); }} />
+              <input id="invitation-sender" type="email" autoComplete="email" maxLength={254} required disabled={busy || !settingsReady} value={invitationSettings.sender_email} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, sender_email: event.target.value }); }} />
               <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('sender_email', true)}>Als Default speichern</button>
             </div>
-            <small>Leer lassen für die Standardadresse{invitationSettings.default_sender_email ? ` ${invitationSettings.default_sender_email}` : ' des Servers'}.</small>
+            <small>Eine Absender-E-Mail-Adresse ist erforderlich.</small>
           </div>
           <label>Text für diese Einladung<textarea rows={8} maxLength={10000} disabled={busy || !settingsReady} value={invitationSettings.email_template} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, email_template: event.target.value }); }} /><small>Platzhalter: {'{tenant}'}, {'{recipient}'}, {'{link}'} (erforderlich). Ein leerer Text verwendet die Standardvorlage.</small></label>
           <div className="feature-actions tenant-actions">
@@ -184,7 +192,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
             <p>Rolle: {tenantRoleLabels[detail.role]}</p>
             {detail.email_template === null ? <p>Für ältere Einladungen wurden Link und E-Mail-Daten nicht gespeichert. Bitte erstelle bei Bedarf eine neue Einladung.</p> : <>
               <label>Empfänger-Adresse<input readOnly value={detail.recipient_email || 'Keine E-Mail versendet'} /></label>
-              <label>Absender-Adresse<input readOnly value={detail.sender_email || 'Standardadresse des Servers'} /></label>
+              <label>Absender-Adresse<input readOnly value={detail.sender_email || 'Keine Absenderadresse gespeichert'} /></label>
               <label>Einladungslink<input readOnly value={detailUrl(detail) || 'Link nicht verfügbar'} onFocus={(event) => event.target.select()} /></label>
               <label>E-Mail-Text<textarea readOnly rows={8} value={detail.email_template.replace(/\{tenant\}|\{recipient\}|\{link\}/g, (key) => ({ '{tenant}': detail.tenant_name ?? '', '{recipient}': detail.recipient_email ?? '', '{link}': detailUrl(detail) || '[Link nicht verfügbar]' }[key] ?? key))} /></label>
             </>}
