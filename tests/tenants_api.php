@@ -73,7 +73,7 @@ try {
         $pipes, null, array_merge(getenv(), [
             'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
             'APP_STORAGE_PATH' => $directory, 'ADMIN_REGISTRATION_CODE' => 'tenant-admin-code',
-            'APP_ENV' => 'local', 'XDEBUG_MODE' => 'off',
+            'APP_ENV' => 'local', 'APP_URL' => 'http://example.test', 'XDEBUG_MODE' => 'off',
         ])
     );
     if (!is_resource($server)) throw new RuntimeException('Could not start tenant API server');
@@ -130,7 +130,9 @@ try {
         return $data['user'] ?? [];
     };
     $invite = static function (int $tenant, string $role, string $actor = 'owner') use ($request, $equal, $db): string {
-        $code = $request("/tenants/$tenant/invitations", 201, 'POST', ['role' => $role], $actor)['code'];
+        $result = $request("/tenants/$tenant/invitations", 201, 'POST', ['role' => $role], $actor);
+        $equal('Invitation email is optional', $result['email_sent'], false);
+        $code = $result['code'];
         $equal('Invitation is a 256-bit hex code', preg_match('/^[a-f0-9]{64}$/D', $code), 1);
         $statement = $db->prepare('SELECT token_hash FROM tenant_invitations WHERE token_hash = ?');
         $statement->execute([hash('sha256', $code)]);
@@ -193,6 +195,9 @@ try {
     $coowner = $register('coowner', ['invitation_code' => $invite($alpha, 'owner')]);
     $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer'], 'coowner');
     $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'admin']);
+    $invitationsBeforeInvalidEmail = (int)$db->query("SELECT COUNT(*) FROM tenant_invitations WHERE tenant_id = $alpha")->fetchColumn();
+    $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'email' => "bad\r\n@example.test"]);
+    $equal('Invalid invitation email creates no invitation', (int)$db->query("SELECT COUNT(*) FROM tenant_invitations WHERE tenant_id = $alpha")->fetchColumn(), $invitationsBeforeInvalidEmail);
     $request("/tenants/$alpha/invitations", 403, 'POST', ['role' => 'owner'], 'editor');
     $request("/tenants/$alpha/members/{$editor['id']}", 403, 'PUT', ['role' => 'owner'], 'editor');
     $request("/tenants/$alpha/members", 403, actor: 'editor');
@@ -218,6 +223,17 @@ try {
     $equal('Duplicate membership does not consume invitation', $statement->fetchColumn(), null);
     $statement->closeCursor();
     $equal('Invitation listing never discloses usable code', str_contains(json_encode($request("/tenants/$alpha/invitations")), $duplicate), false);
+    $expired = $invite($alpha, 'viewer');
+    $statement = $db->prepare("UPDATE tenant_invitations SET created_at = datetime('now', '-8 days') WHERE token_hash = ?");
+    $statement->execute([hash('sha256', $expired)]);
+    $expiredInvitation = $db->prepare('SELECT id FROM tenant_invitations WHERE token_hash = ?');
+    $expiredInvitation->execute([hash('sha256', $expired)]);
+    $expiredId = (int)$expiredInvitation->fetchColumn();
+    $expiredInvitation->closeCursor();
+    $listedInvitations = $request("/tenants/$alpha/invitations", actor: 'owner')['invitations'];
+    $listedExpired = array_values(array_filter($listedInvitations, static fn(array $invitation): bool => (int)$invitation['id'] === $expiredId))[0];
+    $equal('Invitation expires after seven days', $listedExpired['expired'], true);
+    $request('/tenants/join', 422, 'POST', ['invitation_code' => $expired], 'admin');
     $revoked = $invite($alpha, 'viewer');
     $invitations = $request("/tenants/$alpha/invitations")['invitations'];
     $revokedId = $invitations[0]['id'];

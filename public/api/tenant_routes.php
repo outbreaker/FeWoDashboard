@@ -42,9 +42,15 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
     }
     if ($method === 'GET' && $resource === 'invitations' && $targetId === null) {
         tenant_access($db, $user, $tenantId, 'manage');
-        $query = $db->prepare('SELECT id, role, created_at, used_at, revoked_at FROM tenant_invitations WHERE tenant_id = ? ORDER BY id DESC');
+        $expiration = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "datetime(created_at, '+7 days')"
+            : 'DATE_ADD(created_at, INTERVAL 7 DAY)';
+        $query = $db->prepare("SELECT id, role, created_at, $expiration AS expires_at, CASE WHEN $expiration <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END AS expired, used_at, revoked_at FROM tenant_invitations WHERE tenant_id = ? ORDER BY id DESC");
         $query->execute([$tenantId]);
-        respond(['invitations' => $query->fetchAll()]);
+        $invitations = $query->fetchAll();
+        foreach ($invitations as &$invitation) $invitation['expired'] = (bool)$invitation['expired'];
+        unset($invitation);
+        respond(['invitations' => $invitations]);
     }
     if (in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
         $input = request_data();
@@ -75,10 +81,24 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
                 tenant_access($db, $user, $tenantId, 'manage');
                 $role = $input['role'] ?? 'user';
                 if (!in_array($role, ['owner', 'user', 'viewer'], true)) throw new DomainException('Ungültige Mandantenrolle.', 422);
+                $email = trim((string)($input['email'] ?? ''));
+                if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+                    throw new DomainException('Bitte eine gültige E-Mail-Adresse eingeben.', 422);
+                }
                 $code = bin2hex(random_bytes(32));
                 $db->prepare('INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (?, ?, ?, ?)')->execute([$tenantId, hash('sha256', $code), $role, $userId]);
+                if ($email !== '') {
+                    $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
+                    if ($appUrl === '') throw new DomainException('Die Anwendungs-URL ist nicht konfiguriert.', 503);
+                    $link = $appUrl . '/?invite=' . rawurlencode($code);
+                    $subject = 'Einladung zu Salz & Kiefer';
+                    $message = "Hallo,\n\ndu wurdest eingeladen, einem Mandanten in Salz & Kiefer beizutreten. Melde dich über diesen Link an, um die Einladung anzunehmen. Der Link ist sieben Tage gültig:\n{$link}\n\nFalls du diese Einladung nicht erwartest, kannst du diese E-Mail ignorieren.";
+                    if (!@mail($email, $subject, $message, "Content-Type: text/plain; charset=UTF-8\r\n")) {
+                        throw new DomainException('Die Einladungs-E-Mail konnte nicht versendet werden.', 502);
+                    }
+                }
                 $db->commit();
-                respond(['code' => $code], 201);
+                respond(['code' => $code, 'email_sent' => $email !== ''], 201);
             } elseif ($resource === 'invitations' && $method === 'DELETE' && $targetId !== null) {
                 $db->prepare('UPDATE tenant_invitations SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND used_at IS NULL')->execute([$targetId, $tenantId]);
             } elseif ($resource === 'members' && $targetId !== null && in_array($method, ['PUT', 'DELETE'], true)) {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, Tenant, TenantRole, tenantRoleLabels, User } from './api';
 
 interface Member { id: number; name: string; email: string; role: TenantRole }
-interface Invitation { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null }
+interface Invitation { id: number; role: TenantRole; created_at: string; expires_at: string; expired: boolean; used_at: string | null; revoked_at: string | null }
 const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
 export default function TenantPanel({ tenants, user, onChange, onError }: {
@@ -12,6 +12,8 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [code, setCode] = useState('');
+  const [invitationLink, setInvitationLink] = useState('');
+  const [emailSent, setEmailSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const isAdmin = user.role === 'admin';
   const managing = tenants.find((tenant) => tenant.id === managingId && (isAdmin || tenant.role === 'owner'));
@@ -30,7 +32,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
     }).catch((issue) => { if (active) fail(issue); });
     return () => { active = false; };
   }, [managing]);
-  useEffect(() => { setCode(''); }, [managingId]);
+  useEffect(() => { setCode(''); setInvitationLink(''); setEmailSent(false); }, [managingId]);
 
   const perform = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -89,11 +91,27 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
         <h3>Einladungen</h3>
         <form className="modal-form" onSubmit={(event) => {
           event.preventDefault();
-          const role = new FormData(event.currentTarget).get('role');
-          void perform(async () => { setCode((await api<{ code: string }>(`/tenants/${managing.id}/invitations`, 'POST', { role })).code); });
-        }}><label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label><button className="button button-dark" disabled={busy}>Einmalcode erzeugen</button></form>
-        {code && <label className="invitation-code">Einmalcode – jetzt kopieren, er wird nur einmal angezeigt<input readOnly value={code} onFocus={(event) => event.target.select()} /></label>}
-        <div className="table-scroll"><table><thead><tr><th>Erstellt</th><th>Rolle</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td>{invitation.created_at}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : 'Offen'}</td><td>{!invitation.used_at && !invitation.revoked_at && <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>}</td></tr>)}</tbody></table></div>
+          const form = event.currentTarget;
+          const data = new FormData(form);
+          const role = data.get('role');
+          const email = data.get('email');
+          void perform(async () => {
+            const result = await api<{ code: string; email_sent: boolean }>(`/tenants/${managing.id}/invitations`, 'POST', { role, email });
+            const url = new URL(window.location.href);
+            url.search = '';
+            url.hash = '';
+            url.searchParams.set('invite', result.code);
+            setCode(result.code);
+            setInvitationLink(url.toString());
+            setEmailSent(result.email_sent);
+          });
+        }}><label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label><label>E-Mail-Adresse (optional)<input name="email" type="email" autoComplete="email" /></label><button className="button button-dark" disabled={busy}>Einladungslink erzeugen</button></form>
+          {code && <>
+            <label className="invitation-code">Einmalcode – wird nur einmal angezeigt<input readOnly value={code} onFocus={(event) => event.target.select()} /></label>
+            <label className="invitation-code">Einladungslink – sieben Tage gültig<input readOnly value={invitationLink} onFocus={(event) => event.target.select()} /></label>
+            {emailSent && <p className="success-message" role="status">Die Einladung wurde per E-Mail versendet.</p>}
+          </>}
+          <div className="table-scroll"><table><thead><tr><th>Erstellt</th><th>Gültig bis</th><th>Rolle</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td>{invitation.created_at}</td><td>{invitation.expires_at}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : invitation.expired ? 'Abgelaufen' : 'Offen'}</td><td>{!invitation.used_at && !invitation.revoked_at && <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>}</td></tr>)}</tbody></table></div>
       </>}
     </section>}
   </div>;

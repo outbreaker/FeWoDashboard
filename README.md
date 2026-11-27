@@ -42,7 +42,7 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 
 - Registrierung und Anmeldung mit PHP-Sessions, `password_hash`, SameSite-/HttpOnly-Cookies und CSRF-Prüfung; Datenschutzerklärung und Nutzungshinweis müssen bei der Registrierung bestätigt werden
 - Erstes Administratorkonto nur mit `ADMIN_REGISTRATION_CODE`; weitere Registrierungen sind direkt aktiv und erhalten nur Zugriff auf ihre Mandanten
-- Mandantenverwaltung mit Owner-/Editor-/Viewer-Rollen, einmalig verwendbaren Einladungen und zusätzlicher Plattform-Adminrolle
+- Mandantenverwaltung mit Owner-/Editor-/Viewer-Rollen, einmalig verwendbaren Einladungslinks mit sieben Tagen Gültigkeit und zusätzlicher Plattform-Adminrolle
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
 - Mandantenbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
 - Kreditverwaltung mit Tilgungsplan und Sondertilgungen; regelmäßige Ausgaben mit monatlichem, vierteljährlichem, halbjährlichem oder jährlichem Intervall
@@ -69,7 +69,7 @@ Ein Konto kann in beliebig vielen Mandanten unterschiedliche Rollen besitzen. Ad
 
 Die Arbeitsbereichsauswahl zeigt nur aktive Mandanten mit eigener Owner-/Editor-/Viewer-Mitgliedschaft. Alle übrigen Mandanten bleiben für Plattformadministratoren unter **Mandanten & Mitglieder** verwaltbar, ohne ihre Wohnungs- oder Finanzdaten zu laden. Bestehende explizite Mitgliedschaften bleiben unverändert; eine Migration ist für diese Trennung nicht erforderlich.
 
-Einladungscodes sind zufällige 256-Bit-Werte, werden nur direkt nach dem Erzeugen angezeigt und ausschließlich gehasht gespeichert. Die erfolgreiche Registrierung bzw. Annahme durch ein bestehendes Konto verbraucht den Code atomar zusammen mit der Mitgliedschaft. Fehlgeschlagene Registrierungen verbrauchen ihn nicht. Die Liste zeigt offene, verbrauchte und widerrufene Einladungen. Wer bereits Mitglied ist, ändert seine Rolle nicht über einen weiteren Code, sondern durch einen Owner.
+Einladungslinks enthalten zufällige 256-Bit-Codes, die nur direkt nach dem Erzeugen angezeigt und ausschließlich gehasht gespeichert werden. Sie können kopiert oder optional an eine E-Mail-Adresse versendet werden. Beim Öffnen nimmt ein angemeldeter Nutzer die Einladung direkt an; andernfalls kann er sich zuerst anmelden oder registrieren. Die erfolgreiche Annahme verbraucht den Code atomar zusammen mit der Mitgliedschaft. Jeder Link ist sieben Tage gültig. Fehlgeschlagene Annahmen verbrauchen ihn nicht. Die Liste zeigt offene, verbrauchte, widerrufene und abgelaufene Einladungen. Für den E-Mail-Versand müssen PHP-Mail und `APP_URL` konfiguriert sein. Wer bereits Mitglied ist, ändert seine Rolle nicht über einen weiteren Code, sondern durch einen Owner.
 
 Gesperrte Mandanten sind für alle Rollen vom Wohnungsdatenzugriff ausgeschlossen; Admins können sie weiterhin verwalten, entsperren oder löschen. Das Entfernen eines Mitglieds und Rollenänderungen wirken serverseitig auch auf bestehende Sitzungen. Das Löschen eines Mandanten erhält die Benutzerkonten und andere Mandanten.
 

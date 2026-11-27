@@ -191,6 +191,18 @@ function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
   const [resetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') ?? '');
+  const [inviteCode] = useState(() => {
+    const url = new URL(window.location.href);
+    const fromUrl = url.searchParams.get('invite');
+    if (fromUrl) {
+      if (/^[a-f0-9]{64}$/.test(fromUrl)) sessionStorage.setItem('fewo-invitation', fromUrl);
+      else sessionStorage.removeItem('fewo-invitation');
+      url.searchParams.delete('invite');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    const code = fromUrl ?? sessionStorage.getItem('fewo-invitation') ?? '';
+    return /^[a-f0-9]{64}$/.test(code) ? code : '';
+  });
   const [error, setError] = useState('');
   useEffect(() => {
     selectTenant(null);
@@ -203,10 +215,10 @@ function App() {
   if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
   if (!user) return <>{error && <p className="form-error" role="alert">{error}</p>}<AuthScreen onLogin={setUser} resetToken={resetToken} /></>;
   if (user.account_status !== 'active') return <main className="account-pending"><h1>Konto nicht freigegeben</h1><p>Bitte den Plattformadministrator kontaktieren.</p>{error && <p role="alert">{error}</p>}<button className="button button-dark" onClick={() => void logout()}>Abmelden</button><LegalLinks /></main>;
-  return <Workspace key={user.id} user={user} onLogout={logout} />;
+  return <Workspace key={user.id} user={user} onLogout={logout} invitationCode={inviteCode} />;
 }
 
-function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
+function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: () => Promise<void>; invitationCode: string }) {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantReady, setTenantReady] = useState(false);
   const [selectedTenant, setSelectedTenant] = useState<number | null>(null);
@@ -238,6 +250,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
   const [helpSearchOpen, setHelpSearchOpen] = useState(false);
   const [taxPageRequest, setTaxPageRequest] = useState<{ page: 'overview' | 'travel'; revision: number }>({ page: 'overview', revision: 0 });
   const [avatarKey, setAvatarKey] = useState(user.avatar_key);
+  const invitationAttempted = useRef(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const helpSearchRef = useRef<HTMLDivElement>(null);
@@ -307,7 +320,26 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => Promise<voi
     setTenants(data.tenants);
     setTenantReady(true);
   };
-  useEffect(() => { void refreshTenants().catch((issue) => reportError(issue instanceof Error ? issue.message : 'Mandanten konnten nicht geladen werden.')); }, []);
+  useEffect(() => {
+    const initializeTenants = async () => {
+      if (invitationCode && !invitationAttempted.current) {
+        invitationAttempted.current = true;
+        try {
+          await api('/tenants/join', 'POST', { invitation_code: invitationCode });
+          sessionStorage.removeItem('fewo-invitation');
+          setView('tenants');
+        } catch (issue) {
+          if (!(issue instanceof Error) || !issue.message.startsWith('Server nicht erreichbar')) sessionStorage.removeItem('fewo-invitation');
+          reportError(issue instanceof Error ? issue.message : 'Die Einladung konnte nicht angenommen werden.');
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.delete('invite');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+      await refreshTenants();
+    };
+    void initializeTenants().catch((issue) => reportError(issue instanceof Error ? issue.message : 'Mandanten konnten nicht geladen werden.'));
+  }, [invitationCode]);
 
   const loadData = useCallback(async () => {
     if (!tenantReady || !canAccessTenantData || selectedTenant === null || selectedTenant !== tenantScope.current) return;

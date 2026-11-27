@@ -44,14 +44,20 @@ function consume_tenant_invitation(PDO $db, int $userId, string $code): void
         throw new DomainException('Der Einladungscode ist ungültig oder bereits verbraucht.', 422);
     }
     // The caller holds admin_bootstrap_lock throughout registration/join and membership changes.
-    $query = $db->prepare("SELECT i.* FROM tenant_invitations i JOIN tenants t ON t.id = i.tenant_id WHERE i.token_hash = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND t.status = 'active'");
+    $expiration = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? "datetime(i.created_at, '+7 days')"
+        : 'DATE_ADD(i.created_at, INTERVAL 7 DAY)';
+    $query = $db->prepare("SELECT i.* FROM tenant_invitations i JOIN tenants t ON t.id = i.tenant_id WHERE i.token_hash = ? AND i.used_at IS NULL AND i.revoked_at IS NULL AND $expiration > CURRENT_TIMESTAMP AND t.status = 'active'");
     $query->execute([hash('sha256', $code)]);
     $invitation = $query->fetch();
     if (!$invitation) throw new DomainException('Der Einladungscode ist ungültig oder bereits verbraucht.', 422);
     $member = $db->prepare('SELECT 1 FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?');
     $member->execute([$invitation['tenant_id'], $userId]);
     if ($member->fetchColumn()) throw new DomainException('Du bist bereits Mitglied dieses Mandanten.', 409);
-    $consume = $db->prepare('UPDATE tenant_invitations SET used_at = CURRENT_TIMESTAMP, used_by = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL');
+    $consumeExpiration = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? "datetime(created_at, '+7 days')"
+        : 'DATE_ADD(created_at, INTERVAL 7 DAY)';
+    $consume = $db->prepare("UPDATE tenant_invitations SET used_at = CURRENT_TIMESTAMP, used_by = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL AND $consumeExpiration > CURRENT_TIMESTAMP");
     $consume->execute([$userId, $invitation['id']]);
     if ($consume->rowCount() !== 1) throw new DomainException('Der Einladungscode wurde bereits verbraucht.', 422);
     $db->prepare('INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (?, ?, ?)')->execute([$invitation['tenant_id'], $userId, $invitation['role']]);
