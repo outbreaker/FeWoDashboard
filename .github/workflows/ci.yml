@@ -146,7 +146,7 @@ jobs:
           probe="storage-access-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
           printf 'storage access check\n' > "$RUNNER_TEMP/$probe"
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; mkdir -p \"$FTP_TARGET_DIR/storage\"; put \"$RUNNER_TEMP/$probe\" -o \"$FTP_TARGET_DIR/storage/$probe\"; bye"
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; (cd \"$FTP_TARGET_DIR/storage\") || mkdir \"$FTP_TARGET_DIR/storage\"; put \"$RUNNER_TEMP/$probe\" -o \"$FTP_TARGET_DIR/storage/$probe\"; bye"
           status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 30 "$APP_URL/storage/$probe")"
           if [[ "$status" != 403 ]]; then
             echo "Storage access protection check failed (HTTP $status); production configuration was not changed." >&2
