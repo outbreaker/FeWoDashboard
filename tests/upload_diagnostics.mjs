@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { documentUploadFailure } from '../src/uploadDiagnostics.js';
+import { copyDocumentUpload, documentUploadFailure } from '../src/uploadDiagnostics.js';
 
 const readable = { size: 3, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
 const failure = await documentUploadFailure(readable, new TypeError('secret URL and file name'), 12, true);
@@ -16,8 +16,55 @@ assert.match(await documentUploadFailure({ size: 3, arrayBuffer: async () => new
 assert.match(await documentUploadFailure({ size: 10 * 1024 * 1024 + 1, arrayBuffer: () => { throw new Error('must not read'); } }, null, 0, undefined), /Datei nicht geprüft/);
 assert.match(await documentUploadFailure(null, null, 0, undefined), /Verbindung unbekannt; Datei nicht geprüft/);
 
+assert.match(await documentUploadFailure(readable, new TypeError(), 5, true, true), /Datei vollständig lesbar; als Browser-Kopie gesendet\./);
+
+const original = new File([new Uint8Array([37, 80, 68, 70, 45, 1])], 'Rechnung.pdf', { type: '', lastModified: 1234 });
+const form = new FormData();
+form.append('property_id', '7');
+form.append('file', original);
+form.append('description', 'Test');
+const prepared = await copyDocumentUpload(form);
+assert.equal(prepared.copied, true);
+assert.deepEqual([...prepared.form.keys()], ['property_id', 'file', 'description']);
+assert.equal(prepared.form.get('property_id'), '7');
+assert.equal(prepared.form.get('description'), 'Test');
+const copy = prepared.form.get('file');
+assert.notEqual(copy, original);
+assert.equal(copy.name, 'Rechnung.pdf');
+assert.equal(copy.type, 'application/pdf');
+assert.equal(copy.lastModified, 1234);
+assert.deepEqual(new Uint8Array(await copy.arrayBuffer()), new Uint8Array([37, 80, 68, 70, 45, 1]));
+assert.equal((await copyDocumentUpload(form)).form.get('file').type, 'application/pdf');
+const image = new FormData();
+image.append('file', new File([new Uint8Array([1])], 'Foto.JPG', { type: 'image/jpeg' }));
+assert.equal((await copyDocumentUpload(image)).form.get('file').type, 'image/jpeg');
+
+const failing = new File([new Uint8Array([1, 2])], 'privat.pdf');
+Object.defineProperty(failing, 'arrayBuffer', { value: async () => { throw new DOMException('private path', 'NotReadableError'); } });
+const failingForm = new FormData();
+failingForm.append('file', failing);
+await assert.rejects(copyDocumentUpload(failingForm), (error) => /vor dem Upload nicht vollständig gelesen werden \(NotReadableError\)/.test(error.message) && !/privat/.test(error.message));
+const hanging = new File([new Uint8Array([1])], 'a.pdf');
+Object.defineProperty(hanging, 'arrayBuffer', { value: () => new Promise(() => {}) });
+const hangingForm = new FormData();
+hangingForm.append('file', hanging);
+await assert.rejects(copyDocumentUpload(hangingForm, 5), /Zeitüberschreitung beim Lesen/);
+const truncated = new File([new Uint8Array([1, 2])], 'a.pdf');
+Object.defineProperty(truncated, 'arrayBuffer', { value: async () => new ArrayBuffer(1) });
+const truncatedForm = new FormData();
+truncatedForm.append('file', truncated);
+await assert.rejects(copyDocumentUpload(truncatedForm), /unvollständig gelesen/);
+const large = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'gross.pdf');
+const largeForm = new FormData();
+largeForm.append('file', large);
+const largeResult = await copyDocumentUpload(largeForm);
+assert.equal(largeResult.copied, false);
+assert.equal(largeResult.form.get('file').size, large.size);
+
 const api = await readFile(new URL('../src/api.ts', import.meta.url), 'utf8');
 assert.match(api, /path === '\/documents' && method === 'POST' && isFormData/);
+assert.match(api, /await copyDocumentUpload\(body\)/);
+assert.match(api, /upload \? upload\.form :/);
 assert.match(api, /throw new Error\('Server nicht erreichbar oder Zeitüberschreitung\. Bitte erneut versuchen\.'\)/);
 assert.match(api, /if \(!response\.ok\)/);
 console.log('Document upload diagnostics checks passed.');
