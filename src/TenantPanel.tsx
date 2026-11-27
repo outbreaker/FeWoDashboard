@@ -4,7 +4,7 @@ import { api, Tenant, TenantRole, tenantRoleLabels, User } from './api';
 interface Member { id: number; name: string; email: string; role: TenantRole }
 interface Invitation { id: number; role: TenantRole; created_at: string; expires_at: string; expired: boolean; used_at: string | null; revoked_at: string | null }
 interface InvitationSettings { sender_email: string; email_template: string }
-interface InvitationDetail { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null; recipient_email: string | null; sender_email: string | null; email_template: string | null; tenant_name: string | null; link_base: string | null; code: string | null }
+interface InvitationDetail { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null; recipient_email: string | null; sender_email: string | null; sender_name: string | null; subject: string | null; email_template: string | null; tenant_name: string | null; link_base: string | null; code: string | null }
 const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
 export default function TenantPanel({ tenants, user, onChange, onError }: {
@@ -145,10 +145,12 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
           const data = new FormData(form);
           const role = data.get('role');
           const email = data.get('email');
+          const subject = data.get('subject');
+          const senderName = data.get('sender_name');
           void perform(async () => {
             const result = await api<{ code: string; email_sent: boolean }>(`/tenants/${managing.id}/invitations`, 'POST', {
               role, email, sender_email: invitationSettings.sender_email,
-              email_template: invitationSettings.email_template,
+              email_template: invitationSettings.email_template, subject, sender_name: senderName,
             });
             const url = new URL(window.location.href);
             url.search = '';
@@ -161,6 +163,8 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
         }}>
           <label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label>
           <label>E-Mail-Adresse (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
+          <label>Betreff (optional)<input name="subject" type="text" maxLength={200} placeholder="Einladung zu Salz &amp; Kiefer" /><small>Leer lassen für den Standardbetreff.</small></label>
+          <label>Absendername (optional)<input name="sender_name" type="text" maxLength={120} autoComplete="organization" /><small>Wird zusammen mit der Absenderadresse angezeigt.</small></label>
           <div>
             <label htmlFor="invitation-sender">Absender-E-Mail-Adresse</label>
             <div className="invitation-sender-row">
@@ -193,6 +197,8 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
             {detail.email_template === null ? <p>Für ältere Einladungen wurden Link und E-Mail-Daten nicht gespeichert. Bitte erstelle bei Bedarf eine neue Einladung.</p> : <>
               <label>Empfänger-Adresse<input readOnly value={detail.recipient_email || 'Keine E-Mail versendet'} /></label>
               <label>Absender-Adresse<input readOnly value={detail.sender_email || 'Keine Absenderadresse gespeichert'} /></label>
+              <label>Absendername<input readOnly value={detail.sender_name ?? 'Für ältere Einladungen nicht gespeichert'} /></label>
+              <label>Betreff<input readOnly value={detail.subject ?? 'Für ältere Einladungen nicht gespeichert'} /></label>
               <label>Einladungslink<input readOnly value={detailUrl(detail) || 'Link nicht verfügbar'} onFocus={(event) => event.target.select()} /></label>
               <label>E-Mail-Text<textarea readOnly rows={8} value={detail.email_template.replace(/\{tenant\}|\{recipient\}|\{link\}/g, (key) => ({ '{tenant}': detail.tenant_name ?? '', '{recipient}': detail.recipient_email ?? '', '{link}': detailUrl(detail) || '[Link nicht verfügbar]' }[key] ?? key))} /></label>
             </>}

@@ -54,7 +54,7 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
     }
     if ($method === 'GET' && $resource === 'invitations' && $targetId !== null) {
         tenant_access($db, $user, $tenantId, 'manage');
-        $query = $db->prepare('SELECT i.id, i.role, i.created_at, i.used_at, i.revoked_at, d.recipient_email, d.sender_email, d.email_template, d.tenant_name, d.link_base, d.encrypted_code FROM tenant_invitations i LEFT JOIN tenant_invitation_details d ON d.invitation_id = i.id WHERE i.tenant_id = ? AND i.id = ?');
+        $query = $db->prepare('SELECT i.id, i.role, i.created_at, i.used_at, i.revoked_at, d.recipient_email, d.sender_email, d.sender_name, d.subject, d.email_template, d.tenant_name, d.link_base, d.encrypted_code FROM tenant_invitations i LEFT JOIN tenant_invitation_details d ON d.invitation_id = i.id WHERE i.tenant_id = ? AND i.id = ?');
         $query->execute([$tenantId, $targetId]);
         $invitation = $query->fetch();
         if (!$invitation) respond(['error' => 'Einladung nicht gefunden.'], 404);
@@ -136,6 +136,14 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 if ($senderEmail === '' || strlen($senderEmail) > 254 || filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false) throw new DomainException('Bitte eine gültige Absenderadresse eingeben.', 422);
                 if ($template === '') $template = default_tenant_invitation_email_template();
                 if (mb_strlen($template) > 10000 || !str_contains($template, '{link}')) throw new DomainException('Der E-Mail-Text darf höchstens 10.000 Zeichen enthalten und muss {link} enthalten.', 422);
+                $subject = $input['subject'] ?? '';
+                $senderName = $input['sender_name'] ?? '';
+                if (!is_string($subject) || !is_string($senderName)) throw new DomainException('Bitte Betreff und Absendername gültig eingeben.', 422);
+                $subject = trim($subject);
+                $senderName = trim($senderName);
+                if (preg_match('/[\x00-\x1F\x7F]/', $subject) || mb_strlen($subject) > 200) throw new DomainException('Der Betreff darf höchstens 200 Zeichen enthalten und keine Steuerzeichen.', 422);
+                if (preg_match('/[\x00-\x1F\x7F]/', $senderName) || mb_strlen($senderName) > 120) throw new DomainException('Der Absendername darf höchstens 120 Zeichen enthalten und keine Steuerzeichen.', 422);
+                if ($subject === '') $subject = 'Einladung zu Salz & Kiefer';
                 $saveTemplate = ($input['save_template'] ?? false);
                 if (!is_bool($saveTemplate)) throw new DomainException('Ungültige Vorlagenauswahl.', 422);
                 if ($saveTemplate) {
@@ -150,22 +158,23 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 $encryptedCode = encrypt_invitation_code($code, $tenantId, $invitationId);
                 $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
                 $actualSender = $senderEmail;
-                $db->prepare('INSERT INTO tenant_invitation_details (invitation_id, recipient_email, sender_email, email_template, tenant_name, link_base, encrypted_code) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute([$invitationId, $email, $actualSender, $template, $tenant['name'], $email !== '' ? $appUrl . '/' : $appBasePath . '/', $encryptedCode]);
+                $db->prepare('INSERT INTO tenant_invitation_details (invitation_id, recipient_email, sender_email, sender_name, subject, email_template, tenant_name, link_base, encrypted_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')->execute([$invitationId, $email, $actualSender, $senderName, $subject, $template, $tenant['name'], $email !== '' ? $appUrl . '/' : $appBasePath . '/', $encryptedCode]);
                 if ($email !== '') {
                     if ($appUrl === '') throw new DomainException('Die Anwendungs-URL ist nicht konfiguriert.', 503);
                     $link = $appUrl . '/?invite=' . rawurlencode($code);
                     if ($actualSender !== '' && filter_var($actualSender, FILTER_VALIDATE_EMAIL) === false) {
                         throw new DomainException('Die konfigurierte Absenderadresse ist ungültig.', 503);
                     }
-                    $subject = 'Einladung zu Salz & Kiefer';
                     $message = strtr($template, [
                         '{tenant}' => (string)$tenant['name'],
                         '{link}' => $link,
                         '{recipient}' => $email,
                     ]);
                     $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
-                    if ($actualSender !== '') $headers .= "From: {$actualSender}\r\n";
-                    if (!@mail($email, $subject, $message, $headers)) {
+                    $displayName = $senderName !== '' ? mb_encode_mimeheader($senderName, 'UTF-8', 'B', "\r\n") . ' ' : '';
+                    $headers .= "From: {$displayName}<{$actualSender}>\r\n";
+                    $encodedSubject = mb_encode_mimeheader($subject, 'UTF-8', 'B', "\r\n");
+                    if (!@mail($email, $encodedSubject, $message, $headers)) {
                         throw new DomainException('Die Einladungs-E-Mail konnte nicht versendet werden.', 502);
                     }
                 }

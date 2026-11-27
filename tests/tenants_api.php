@@ -180,6 +180,8 @@ try {
     $equal('Invitation settings expose default message template', str_contains($defaultInvitationSettings['email_template'], '{link}'), true);
     $equal('Invitation settings start with tenant-specific sender unset', $defaultInvitationSettings['sender_email'], '');
     $equal('Invitation settings do not expose server sender fallback', array_key_exists('default_sender_email', $defaultInvitationSettings), false);
+    $detailColumns = array_column($db->query('PRAGMA table_info(tenant_invitation_details)')->fetchAll(), 'name');
+    $equal('Invitation details schema stores custom subject and sender name', in_array('subject', $detailColumns, true) && in_array('sender_name', $detailColumns, true), true);
     $request("/tenants/$beta/invitations", 422, 'POST', ['role' => 'viewer'], 'foreign');
     $customInvitationSettings = [
         'sender_email' => 'einladung@alpha.example.test',
@@ -194,7 +196,8 @@ try {
     $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => '', 'email_template' => 'Ohne Link'], 'owner');
     $sent = $request("/tenants/$alpha/invitations", 201, 'POST', [
         'role' => 'viewer', 'email' => 'guest@example.test', 'sender_email' => 'sender@example.test',
-        'email_template' => "Hallo {recipient}, {tenant}: {link}", 'save_template' => false,
+        'email_template' => "Hallo {recipient}, {tenant}: {link}", 'subject' => 'Willkommen bei Salz & Kiefer',
+        'sender_name' => 'Ferienwohnung Küste',
     ]);
     $equal('Invitation email is sent', $sent['email_sent'], true);
     $sentRow = $db->prepare('SELECT i.id, d.encrypted_code FROM tenant_invitations i JOIN tenant_invitation_details d ON d.invitation_id = i.id WHERE i.token_hash = ?');
@@ -207,14 +210,20 @@ try {
     $equal('Owner can recover original invitation code', $detail['code'], $sent['code']);
     $equal('Invitation recipient is retained', $detail['recipient_email'], 'guest@example.test');
     $equal('Invitation sender is retained', $detail['sender_email'], 'sender@example.test');
+    $equal('Invitation sender name is retained', $detail['sender_name'], 'Ferienwohnung Küste');
+    $equal('Invitation subject is retained', $detail['subject'], 'Willkommen bei Salz & Kiefer');
     $equal('Invitation text is retained', $detail['email_template'], 'Hallo {recipient}, {tenant}: {link}');
     $mail = (string)file_get_contents($directory . '/mail.log');
-    $equal('Sent message uses the selected sender', str_contains($mail, 'From: sender@example.test'), true);
+    $equal('Sent message uses the selected sender', str_contains($mail, '<sender@example.test>'), true);
+    $equal('Sent message uses the selected sender name', str_contains($mail, mb_encode_mimeheader('Ferienwohnung Küste', 'UTF-8', 'B', "\r\n") . ' <sender@example.test>'), true);
+    $equal('Sent message uses the selected subject', str_contains($mail, 'Subject: ' . mb_encode_mimeheader('Willkommen bei Salz & Kiefer', 'UTF-8', 'B', "\r\n")), true);
     $equal('Sent message substitutes tenant, recipient and original link', str_contains($mail, 'Hallo guest@example.test, Alpha: http://example.test/?invite=' . $sent['code']), true);
     $savedSettings = $request("/tenants/$alpha/invitation-settings");
     $equal('One-off sender does not overwrite default', $savedSettings['sender_email'], $customInvitationSettings['sender_email']);
     $equal('One-off message does not overwrite template', $savedSettings['email_template'], $customInvitationSettings['email_template']);
     $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'email_template' => 'New template: {link}', 'save_template' => true]);
+    $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'subject' => "Valid\r\nBcc: other@example.test"]);
+    $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'sender_name' => "Valid\r\nBcc: other@example.test"]);
     $equal('Template is saved when requested', $request("/tenants/$alpha/invitation-settings")['email_template'], 'New template: {link}');
     $equal('Saving template with invitation preserves sender default', $request("/tenants/$alpha/invitation-settings")['sender_email'], $customInvitationSettings['sender_email']);
     $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['sender_email' => 'new-default@example.test'], 'owner');
