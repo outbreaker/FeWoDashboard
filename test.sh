@@ -104,7 +104,7 @@ shared_cookies="$temp_dir/shared-cookies"
 shared_session="$(curl --fail --silent --cookie-jar "$shared_cookies" "$base_url/api/session")"
 shared_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$shared_session")"
 api_request_status POST "$admin_cookies" "$admin_csrf" "/api/tenants/$tenant_id/invitations" \
-  '{"role":"viewer"}' 201
+  '{"role":"viewer","sender_email":"smoke-invitations@fewodashboard.local"}' 201
 invitation_code="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["code"] ?? "";' <"$temp_dir/response.json")"
 api_request_status POST "$shared_cookies" "$shared_csrf" /api/register \
   "{\"name\":\"Geteilter Benutzer\",\"email\":\"shared@fewodashboard.local\",\"password\":\"SharedPass12345!\",\"password_confirmation\":\"SharedPass12345!\",\"invitation_code\":\"$invitation_code\",\"privacy_policy_accepted\":true,\"usage_notice_accepted\":true}" 201
