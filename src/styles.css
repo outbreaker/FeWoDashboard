@@ -204,6 +204,10 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .chart-expense-point { fill: #c79373; stroke: var(--surface); stroke-width: 1; }
 .text-button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: #477058; font-size: 9px; font-weight: 600; }
 .text-button svg { width: 13px; height: 13px; }
+.transaction-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.transaction-actions .icon-button { width: 27px; height: 27px; border-radius: 6px; cursor: pointer; }
+.transaction-actions .icon-button svg { width: 13px; height: 13px; }
+.transaction-actions .transaction-delete { color: #b85656; }
 .property-row { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid #f0f2ef; }
 .property-thumb { width: 42px; height: 42px; display: grid; flex: 0 0 auto; place-items: center; overflow: hidden; border-radius: 7px; color: #37624d; font: italic 700 22px var(--serif); }
 .thumb-0 { background: linear-gradient(155deg, #dce9dc, #b9d1c3 55%, #e9d8bd); }

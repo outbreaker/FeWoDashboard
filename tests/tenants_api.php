@@ -427,7 +427,7 @@ try {
     $request("/tenants/$alpha/members", actor: 'admin');
 
     $request('/transactions', 403, 'POST', $transaction, 'viewer');
-    $request("/transactions/$transactionA", 404, 'DELETE', actor: 'viewer');
+    $request("/transactions/$transactionA", 403, 'DELETE', actor: 'viewer');
     $request("/properties/$propertyA", 403, 'PUT', ['name' => 'Viewer edit'], 'viewer');
     $request('/loans', 403, 'POST', $loanInput, 'viewer');
     $request("/loans/$loanA", 403, 'DELETE', actor: 'viewer');
