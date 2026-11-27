@@ -4,6 +4,7 @@ declare(strict_types=1);
 $directory = sys_get_temp_dir() . '/fewo-avatar-' . bin2hex(random_bytes(8));
 mkdir($directory, 0700);
 mkdir($directory . '/sessions', 0700);
+file_put_contents($directory . '/config.php', '<?php return ["APP_STORAGE_PATH" => ' . var_export($directory . '/storage', true) . '];');
 $server = null;
 $checks = 0;
 try {
@@ -39,7 +40,8 @@ try {
         array_merge(getenv(), [
             'DB_DRIVER' => 'sqlite',
             'DB_DATABASE' => $directory . '/database.sqlite',
-            'APP_STORAGE_PATH' => $directory . '/storage',
+            'APP_STORAGE_PATH' => '',
+            'FEWODASHBOARD_CONFIG' => $directory . '/config.php',
             'APP_ENV' => 'local',
             'XDEBUG_MODE' => 'off',
         ])

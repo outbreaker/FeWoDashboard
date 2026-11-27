@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+function application_root(): string
+{
+    return dirname(__DIR__);
+}
+
 $configFile = getenv('FEWODASHBOARD_CONFIG');
 if ($configFile === false || $configFile === '') {
     $documentRootConfig = dirname(__DIR__) . '/fewodashboard-config.php';
