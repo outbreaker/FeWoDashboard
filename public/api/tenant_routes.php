@@ -64,12 +64,13 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
     }
     if ($method === 'GET' && $resource === 'invitation-settings' && $targetId === null) {
         tenant_access($db, $user, $tenantId, 'manage');
-        $query = $db->prepare('SELECT sender_email, email_template FROM tenant_invitation_settings WHERE tenant_id = ?');
+        $query = $db->prepare('SELECT sender_email, email_template, subject FROM tenant_invitation_settings WHERE tenant_id = ?');
         $query->execute([$tenantId]);
-        $settings = $query->fetch() ?: ['sender_email' => '', 'email_template' => ''];
+        $settings = $query->fetch() ?: ['sender_email' => '', 'email_template' => '', 'subject' => ''];
         respond([
             'sender_email' => $settings['sender_email'],
             'email_template' => $settings['email_template'] !== '' ? $settings['email_template'] : default_tenant_invitation_email_template(),
+            'subject' => $settings['subject'] !== '' ? $settings['subject'] : 'Einladung zu Salz & Kiefer',
         ]);
     }
     if (in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
@@ -99,12 +100,13 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 }
             } elseif ($resource === 'invitation-settings' && $method === 'PUT' && $targetId === null) {
                 tenant_access($db, $user, $tenantId, 'manage');
-                $settingsQuery = $db->prepare('SELECT sender_email, email_template FROM tenant_invitation_settings WHERE tenant_id = ?');
+                $settingsQuery = $db->prepare('SELECT sender_email, email_template, subject FROM tenant_invitation_settings WHERE tenant_id = ?');
                 $settingsQuery->execute([$tenantId]);
-                $settings = $settingsQuery->fetch() ?: ['sender_email' => '', 'email_template' => ''];
+                $settings = $settingsQuery->fetch() ?: ['sender_email' => '', 'email_template' => '', 'subject' => ''];
                 $senderEmail = array_key_exists('sender_email', $input) ? $input['sender_email'] : $settings['sender_email'];
                 $emailTemplate = array_key_exists('email_template', $input) ? $input['email_template'] : $settings['email_template'];
-                if (!is_string($senderEmail) || !is_string($emailTemplate)) {
+                $subject = array_key_exists('subject', $input) ? $input['subject'] : $settings['subject'];
+                if (!is_string($senderEmail) || !is_string($emailTemplate) || !is_string($subject)) {
                     throw new DomainException('Bitte Absenderadresse und E-Mail-Text gültig eingeben.', 422);
                 }
                 $senderEmail = trim($senderEmail);
@@ -114,10 +116,12 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 if (mb_strlen($emailTemplate) > 10000 || ($emailTemplate !== '' && !str_contains($emailTemplate, '{link}'))) {
                     throw new DomainException('Der E-Mail-Text darf höchstens 10.000 Zeichen enthalten und muss {link} enthalten.', 422);
                 }
+                if (preg_match('/[\x00-\x1F\x7F]/', $subject) || mb_strlen($subject) > 200) throw new DomainException('Der Betreff darf höchstens 200 Zeichen enthalten und keine Steuerzeichen.', 422);
+                $subject = trim($subject);
                 $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
-                    ? 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON CONFLICT(tenant_id) DO UPDATE SET sender_email = excluded.sender_email, email_template = excluded.email_template'
-                    : 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE sender_email = VALUES(sender_email), email_template = VALUES(email_template)';
-                $db->prepare($sql)->execute([$tenantId, $senderEmail, $emailTemplate]);
+                    ? 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template, subject) VALUES (?, ?, ?, ?) ON CONFLICT(tenant_id) DO UPDATE SET sender_email = excluded.sender_email, email_template = excluded.email_template, subject = excluded.subject'
+                    : 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template, subject) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE sender_email = VALUES(sender_email), email_template = VALUES(email_template), subject = VALUES(subject)';
+                $db->prepare($sql)->execute([$tenantId, $senderEmail, $emailTemplate, $subject]);
             } elseif ($resource === 'invitations' && $method === 'POST' && $targetId === null) {
                 $tenant = tenant_access($db, $user, $tenantId, 'manage');
                 $role = $input['role'] ?? 'user';
@@ -126,9 +130,9 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 if ($email !== '' && (strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false)) {
                     throw new DomainException('Bitte eine gültige E-Mail-Adresse eingeben.', 422);
                 }
-                $settingsQuery = $db->prepare('SELECT sender_email, email_template FROM tenant_invitation_settings WHERE tenant_id = ?');
+                $settingsQuery = $db->prepare('SELECT sender_email, email_template, subject FROM tenant_invitation_settings WHERE tenant_id = ?');
                 $settingsQuery->execute([$tenantId]);
-                $settings = $settingsQuery->fetch() ?: ['sender_email' => '', 'email_template' => ''];
+                $settings = $settingsQuery->fetch() ?: ['sender_email' => '', 'email_template' => '', 'subject' => ''];
                 $senderEmail = $input['sender_email'] ?? $settings['sender_email'];
                 $template = $input['email_template'] ?? $settings['email_template'];
                 if (!is_string($senderEmail) || !is_string($template)) throw new DomainException('Bitte Absenderadresse und E-Mail-Text gültig eingeben.', 422);
@@ -136,13 +140,13 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 if ($senderEmail === '' || strlen($senderEmail) > 254 || filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false) throw new DomainException('Bitte eine gültige Absenderadresse eingeben.', 422);
                 if ($template === '') $template = default_tenant_invitation_email_template();
                 if (mb_strlen($template) > 10000 || !str_contains($template, '{link}')) throw new DomainException('Der E-Mail-Text darf höchstens 10.000 Zeichen enthalten und muss {link} enthalten.', 422);
-                $subject = $input['subject'] ?? '';
+                $subject = $input['subject'] ?? $settings['subject'];
                 $senderName = $input['sender_name'] ?? '';
                 if (!is_string($subject) || !is_string($senderName)) throw new DomainException('Bitte Betreff und Absendername gültig eingeben.', 422);
-                $subject = trim($subject);
-                $senderName = trim($senderName);
                 if (preg_match('/[\x00-\x1F\x7F]/', $subject) || mb_strlen($subject) > 200) throw new DomainException('Der Betreff darf höchstens 200 Zeichen enthalten und keine Steuerzeichen.', 422);
                 if (preg_match('/[\x00-\x1F\x7F]/', $senderName) || mb_strlen($senderName) > 120) throw new DomainException('Der Absendername darf höchstens 120 Zeichen enthalten und keine Steuerzeichen.', 422);
+                $subject = trim($subject);
+                $senderName = trim($senderName);
                 if ($subject === '') $subject = 'Einladung zu Salz & Kiefer';
                 $saveTemplate = ($input['save_template'] ?? false);
                 if (!is_bool($saveTemplate)) throw new DomainException('Ungültige Vorlagenauswahl.', 422);

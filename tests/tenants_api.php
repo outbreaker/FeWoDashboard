@@ -177,6 +177,7 @@ try {
     $equal('Other tenant cannot read tax profile', isset($request('/tax/profile', 403, actor: 'foreign', tenant: $alpha)['error']), true);
     $equal('Other tenant tax profile remains separate', $request('/tax/profile', actor: 'foreign', tenant: $beta)['profile'], array_fill_keys(array_keys($profileInput), ''));
     $defaultInvitationSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
+    $equal('Invitation settings expose the standard subject', $defaultInvitationSettings['subject'], 'Einladung zu Salz & Kiefer');
     $equal('Invitation settings expose default message template', str_contains($defaultInvitationSettings['email_template'], '{link}'), true);
     $equal('Invitation settings start with tenant-specific sender unset', $defaultInvitationSettings['sender_email'], '');
     $equal('Invitation settings do not expose server sender fallback', array_key_exists('default_sender_email', $defaultInvitationSettings), false);
@@ -188,6 +189,17 @@ try {
         'email_template' => "Hallo {recipient},\n{tenant} lädt dich ein: {link}",
     ];
     $request("/tenants/$alpha/invitation-settings", 200, 'PUT', $customInvitationSettings, 'owner');
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['subject' => 'Willkommen im Urlaub'], 'owner');
+    $subjectSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
+    $equal('Saved subject can be loaded', $subjectSettings['subject'], 'Willkommen im Urlaub');
+    $equal('Saving subject preserves sender', $subjectSettings['sender_email'], $customInvitationSettings['sender_email']);
+    $equal('Saving subject preserves template', $subjectSettings['email_template'], $customInvitationSettings['email_template']);
+    $equal('Subject defaults are tenant-specific', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['subject'], 'Einladung zu Salz & Kiefer');
+    $request("/tenants/$alpha/invitation-settings", 403, 'PUT', ['subject' => 'Unberechtigt'], 'foreign');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['subject' => "Text\r\nBcc: other@example.test"], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['subject' => str_repeat('a', 201)], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['subject' => null], 'owner');
+    $equal('Invalid subject updates preserve default', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['subject'], 'Willkommen im Urlaub');
     $equal('Owner saves invitation sender and template', array_intersect_key($request("/tenants/$alpha/invitation-settings", actor: 'owner'), $customInvitationSettings), $customInvitationSettings);
     $equal('Invitation settings remain separate per tenant', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['sender_email'], '');
     $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => "valid@example.test\r\nBcc: other@example.test", 'email_template' => 'Hello'], 'owner');
@@ -212,6 +224,7 @@ try {
     $equal('Invitation sender is retained', $detail['sender_email'], 'sender@example.test');
     $equal('Invitation sender name is retained', $detail['sender_name'], 'Ferienwohnung Küste');
     $equal('Invitation subject is retained', $detail['subject'], 'Willkommen bei Salz & Kiefer');
+    $equal('One-off subject does not overwrite default', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['subject'], 'Willkommen im Urlaub');
     $equal('Invitation text is retained', $detail['email_template'], 'Hallo {recipient}, {tenant}: {link}');
     $mail = (string)file_get_contents($directory . '/mail.log');
     $equal('Sent message uses the selected sender', str_contains($mail, '<sender@example.test>'), true);
@@ -232,6 +245,7 @@ try {
     $request("/tenants/$alpha/invitations", 422, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'sender_name' => "Valid\r\nBcc: other@example.test"]);
     $equal('Template is saved when requested', $request("/tenants/$alpha/invitation-settings")['email_template'], 'New template: {link}');
     $equal('Saving template with invitation preserves sender default', $request("/tenants/$alpha/invitation-settings")['sender_email'], $customInvitationSettings['sender_email']);
+    $equal('Saving template with invitation preserves subject default', $request("/tenants/$alpha/invitation-settings")['subject'], 'Willkommen im Urlaub');
     $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['sender_email' => 'new-default@example.test'], 'owner');
     $savedSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
     $equal('Sender default is saved independently', $savedSettings['sender_email'], 'new-default@example.test');
@@ -245,6 +259,14 @@ try {
     $equal('Invalid default update leaves settings unchanged', $request("/tenants/$alpha/invitation-settings", actor: 'owner'), $savedSettings);
     $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['email_template' => ''], 'owner');
     $equal('Empty template reloads server default', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['email_template'], $defaultInvitationSettings['email_template']);
+    $defaultSubjectInvite = $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer'], 'owner');
+    $defaultSubjectId = $db->prepare('SELECT id FROM tenant_invitations WHERE token_hash = ?');
+    $defaultSubjectId->execute([hash('sha256', $defaultSubjectInvite['code'])]);
+    $defaultSubjectInvitationId = $defaultSubjectId->fetchColumn();
+    $defaultSubjectId->closeCursor();
+    $equal('Invitation without explicit subject uses tenant default', $request("/tenants/$alpha/invitations/$defaultSubjectInvitationId", actor: 'owner')['invitation']['subject'], 'Willkommen im Urlaub');
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', ['subject' => ''], 'owner');
+    $equal('Empty subject restores standard subject', $request("/tenants/$alpha/invitation-settings", actor: 'owner')['subject'], 'Einladung zu Salz & Kiefer');
     $equal('Default updates remain tenant scoped', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['sender_email'], '');
     $request("/tenants/$alpha/invitations/$sentId", 403, actor: 'foreign');
     $request("/tenants/$beta/invitations/$sentId", 404, actor: 'foreign');

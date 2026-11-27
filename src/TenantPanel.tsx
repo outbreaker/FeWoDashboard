@@ -3,7 +3,7 @@ import { api, Tenant, TenantRole, tenantRoleLabels, User } from './api';
 
 interface Member { id: number; name: string; email: string; role: TenantRole }
 interface Invitation { id: number; role: TenantRole; created_at: string; expires_at: string; expired: boolean; used_at: string | null; revoked_at: string | null }
-interface InvitationSettings { sender_email: string; email_template: string }
+interface InvitationSettings { sender_email: string; email_template: string; subject: string }
 interface InvitationDetail { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null; recipient_email: string | null; sender_email: string | null; sender_name: string | null; subject: string | null; email_template: string | null; tenant_name: string | null; link_base: string | null; code: string | null }
 const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
@@ -16,7 +16,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   const [code, setCode] = useState('');
   const [invitationLink, setInvitationLink] = useState('');
   const [emailSent, setEmailSent] = useState(false);
-  const [invitationSettings, setInvitationSettings] = useState<InvitationSettings>({ sender_email: '', email_template: '' });
+  const [invitationSettings, setInvitationSettings] = useState<InvitationSettings>({ sender_email: '', email_template: '', subject: '' });
   const [settingsReady, setSettingsReady] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
   const settingsRequest = useRef(0);
@@ -51,7 +51,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
     setInvitationLink('');
     setEmailSent(false);
     setDetail(null);
-    setInvitationSettings({ sender_email: '', email_template: '' });
+    setInvitationSettings({ sender_email: '', email_template: '', subject: '' });
   }, [managingId]);
   useEffect(() => {
     if (managingId !== null) managingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -61,7 +61,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
     setBusy(true);
     try { await action(); await onChange(); } catch (issue) { fail(issue); } finally { setBusy(false); }
   };
-  const invitationDefault = async (field: 'sender_email' | 'email_template', save: boolean) => {
+  const invitationDefault = async (field: 'sender_email' | 'email_template' | 'subject', save: boolean) => {
     if (!managing) return;
     const request = settingsRequest.current;
     setBusy(true);
@@ -145,12 +145,11 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
           const data = new FormData(form);
           const role = data.get('role');
           const email = data.get('email');
-          const subject = data.get('subject');
           const senderName = data.get('sender_name');
           void perform(async () => {
             const result = await api<{ code: string; email_sent: boolean }>(`/tenants/${managing.id}/invitations`, 'POST', {
               role, email, sender_email: invitationSettings.sender_email,
-              email_template: invitationSettings.email_template, subject, sender_name: senderName,
+              email_template: invitationSettings.email_template, subject: invitationSettings.subject, sender_name: senderName,
             });
             const url = new URL(window.location.href);
             url.search = '';
@@ -163,7 +162,11 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
         }}>
           <label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label>
           <label>E-Mail-Adresse (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
-          <label>Betreff (optional)<input name="subject" type="text" maxLength={200} placeholder="Einladung zu Salz &amp; Kiefer" /><small>Leer lassen für den Standardbetreff.</small></label>
+          <label>Betreff (optional)<input name="subject" type="text" maxLength={200} disabled={busy || !settingsReady} value={invitationSettings.subject} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, subject: event.target.value }); }} /><small>Leer lassen für den Standardbetreff.</small></label>
+          <div className="feature-actions tenant-actions">
+            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('subject', true)}>Betreff als Default speichern</button>
+            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('subject', false)}>Betreff-Default laden</button>
+          </div>
           <label>Absendername (optional)<input name="sender_name" type="text" maxLength={120} autoComplete="organization" /><small>Wird zusammen mit der Absenderadresse angezeigt.</small></label>
           <div>
             <label htmlFor="invitation-sender">Absender-E-Mail-Adresse</label>
