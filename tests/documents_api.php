@@ -4,6 +4,7 @@ declare(strict_types=1);
 $directory = sys_get_temp_dir() . '/fewo-documents-' . bin2hex(random_bytes(8));
 mkdir($directory, 0700);
 mkdir($directory . '/documents', 0700);
+file_put_contents($directory . '/config.php', '<?php return ["APP_STORAGE_PATH" => ' . var_export($directory, true) . '];');
 $server = null;
 $db = null;
 $checks = 0;
@@ -37,7 +38,7 @@ try {
         [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-d', 'upload_max_filesize=11M', '-d', 'post_max_size=12M', '-S', $address, __DIR__ . '/../public/api/index.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes, null,
-        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'APP_STORAGE_PATH' => $directory, 'XDEBUG_MODE' => 'off'])
+        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'APP_STORAGE_PATH' => '', 'FEWODASHBOARD_CONFIG' => $directory . '/config.php', 'XDEBUG_MODE' => 'off'])
     );
     if (!is_resource($server)) throw new RuntimeException('Could not start API server');
     fclose($pipes[0]);

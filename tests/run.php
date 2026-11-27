@@ -54,6 +54,25 @@ proc_close($process);
 unlink($configPath);
 $cases[] = ['empty Maps key environment falls back to protected config', $configuredMapsKey, 'configured-test-key'];
 
+$configPath = tempnam(sys_get_temp_dir(), 'fewodashboard-config-');
+file_put_contents($configPath, "<?php return ['APP_STORAGE_PATH' => application_root() . '/storage'];");
+foreach (['' => dirname(__DIR__) . '/public/storage', '/configured/override' => '/configured/override'] as $environmentPath => $expectedPath) {
+    $process = proc_open(
+        [PHP_BINARY, '-r', 'require ' . var_export(__DIR__ . '/../public/api/bootstrap.php', true) . '; echo getenv("APP_STORAGE_PATH");'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        array_merge(getenv(), ['FEWODASHBOARD_CONFIG' => $configPath, 'APP_STORAGE_PATH' => $environmentPath])
+    );
+    fclose($pipes[0]);
+    $storagePath = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    proc_close($process);
+    $cases[] = ['production storage uses application root unless overridden', $storagePath, $expectedPath];
+}
+unlink($configPath);
+
 $loan = build_loan_schedule(['principal' => '120000', 'interest_rate' => '3', 'repayment_rate' => '2', 'term_months' => 120, 'monthly_payment' => null, 'start_date' => '2026-01-01', 'extra_payments' => []]);
 $cases[] = ['loan monthly payment', $loan['monthly_payment'], 500.0];
 $cases[] = ['loan first schedule month', $loan['schedule'][0]['date'], '2026-01-01'];
