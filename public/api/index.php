@@ -953,6 +953,54 @@ try {
         respond(['id' => $transactionId], 201);
     }
 
+    $updatingTransaction = preg_match('#^/transactions/(\d+)$#', $path, $transactionMatches) === 1 && $method === 'PUT';
+    if ($updatingTransaction) {
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $kind = $input['kind'] ?? '';
+        $category = trim((string)($input['category'] ?? ''));
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $date = $input['transaction_date'] ?? '';
+        $description = trim((string)($input['description'] ?? ''));
+        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80
+            || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 500) {
+            respond(['error' => 'Bitte prüfen Sie Datum, Betrag und Kategorie.'], 422);
+        }
+        $transactionId = (int)$transactionMatches[1];
+        $lookup = $db->prepare('SELECT property_id FROM transactions WHERE id = ?');
+        $lookup->execute([$transactionId]);
+        $existingPropertyId = $lookup->fetchColumn();
+        if ($existingPropertyId === false) {
+            respond(['error' => 'Eintrag nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$existingPropertyId, 'edit');
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        if ((int)$existingPropertyId !== (int)$propertyId) {
+            $documentLink = $db->prepare('SELECT 1 FROM document_transactions WHERE transaction_id = ?');
+            $documentLink->execute([$transactionId]);
+            if ($documentLink->fetchColumn()) {
+                respond(['error' => 'Ein Eintrag mit verknüpftem Dokument kann nicht einer anderen Ferienwohnung zugeordnet werden.'], 409);
+            }
+        }
+        $update = $db->prepare('UPDATE transactions SET property_id = ?, kind = ?, category = ?, amount = ?, transaction_date = ?, description = ? WHERE id = ?');
+        $update->execute([$propertyId, $kind, $category, $amount, $date, $description, $transactionId]);
+        respond(['ok' => true]);
+    }
+
+    if (preg_match('#^/transactions/(\d+)$#', $path, $transactionMatches) === 1 && $method === 'DELETE') {
+        $transactionId = (int)$transactionMatches[1];
+        $lookup = $db->prepare('SELECT property_id FROM transactions WHERE id = ?');
+        $lookup->execute([$transactionId]);
+        $propertyId = $lookup->fetchColumn();
+        if ($propertyId === false) {
+            respond(['error' => 'Eintrag nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $delete = $db->prepare('DELETE FROM transactions WHERE id = ?');
+        $delete->execute([$transactionId]);
+        respond(['ok' => true]);
+    }
+
     if ($path === '/loans' && $method === 'GET') {
         $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
         if ($propertyId !== null) {
