@@ -176,6 +176,18 @@ try {
     $equal('Tenant owner saves own tax profile', $request('/tax/profile', 200, 'PUT', $profileInput, 'owner', $alpha)['profile'], $profileInput);
     $equal('Other tenant cannot read tax profile', isset($request('/tax/profile', 403, actor: 'foreign', tenant: $alpha)['error']), true);
     $equal('Other tenant tax profile remains separate', $request('/tax/profile', actor: 'foreign', tenant: $beta)['profile'], array_fill_keys(array_keys($profileInput), ''));
+    $defaultInvitationSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
+    $equal('Invitation settings expose default message template', str_contains($defaultInvitationSettings['email_template'], '{link}'), true);
+    $equal('Invitation settings start with tenant-specific sender unset', $defaultInvitationSettings['sender_email'], '');
+    $customInvitationSettings = [
+        'sender_email' => 'einladung@alpha.example.test',
+        'email_template' => "Hallo {recipient},\n{tenant} lädt dich ein: {link}",
+    ];
+    $request("/tenants/$alpha/invitation-settings", 200, 'PUT', $customInvitationSettings, 'owner');
+    $equal('Owner saves invitation sender and template', array_intersect_key($request("/tenants/$alpha/invitation-settings", actor: 'owner'), $customInvitationSettings), $customInvitationSettings);
+    $equal('Invitation settings remain separate per tenant', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['sender_email'], '');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => "valid@example.test\r\nBcc: other@example.test", 'email_template' => 'Hello'], 'owner');
+    $request("/tenants/$alpha/invitation-settings", 403, 'PUT', $customInvitationSettings, 'foreign');
 
     $usersBefore = (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn();
     $register('bad-code', ['invitation_code' => str_repeat('0', 64)], 422);
@@ -202,6 +214,7 @@ try {
     $request("/tenants/$alpha/members/{$editor['id']}", 403, 'PUT', ['role' => 'owner'], 'editor');
     $request("/tenants/$alpha/members", 403, actor: 'editor');
     $request("/tenants/$alpha/invitations", 403, actor: 'viewer');
+    $request("/tenants/$alpha/invitation-settings", 403, actor: 'editor');
     $request('/properties', 403, 'POST', ['name' => 'User must not create'], 'editor', $alpha);
     $db->exec('UPDATE users SET can_create_properties = 1 WHERE id = ' . (int)$editor['id']);
     $request('/properties', 403, 'POST', ['name' => 'Legacy flag must not grant'], 'editor', $alpha);

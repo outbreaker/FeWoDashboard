@@ -37,6 +37,11 @@ function create_tenant(PDO $db, int $userId, string $name): int
     return $id;
 }
 
+function default_tenant_invitation_email_template(): string
+{
+    return "Hallo,\n\n{tenant} lädt dich ein, dem Mandanten bei Salz & Kiefer beizutreten. Melde dich über diesen Link an, um die Einladung anzunehmen:\n{link}\n\nDer Link ist sieben Tage gültig. Falls du diese Einladung nicht erwartest, kannst du diese E-Mail ignorieren.";
+}
+
 function consume_tenant_invitation(PDO $db, int $userId, string $code): void
 {
     $code = trim($code);

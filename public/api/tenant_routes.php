@@ -28,7 +28,7 @@ if (($path === '/tenants' || $path === '/tenants/join') && $method === 'POST') {
     respond(['id' => $id, 'ok' => true], 201);
 }
 
-if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path, $matches)) {
+if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:/(\d+))?)?$#', $path, $matches)) {
     $tenantId = (int)$matches[1];
     $resource = $matches[2] ?? '';
     $targetId = isset($matches[3]) ? (int)$matches[3] : null;
@@ -51,6 +51,17 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
         foreach ($invitations as &$invitation) $invitation['expired'] = (bool)$invitation['expired'];
         unset($invitation);
         respond(['invitations' => $invitations]);
+    }
+    if ($method === 'GET' && $resource === 'invitation-settings' && $targetId === null) {
+        tenant_access($db, $user, $tenantId, 'manage');
+        $query = $db->prepare('SELECT sender_email, email_template FROM tenant_invitation_settings WHERE tenant_id = ?');
+        $query->execute([$tenantId]);
+        $settings = $query->fetch() ?: ['sender_email' => '', 'email_template' => ''];
+        respond([
+            'sender_email' => $settings['sender_email'],
+            'email_template' => $settings['email_template'] !== '' ? $settings['email_template'] : default_tenant_invitation_email_template(),
+            'default_sender_email' => getenv('APP_MAIL_FROM') ?: '',
+        ]);
     }
     if (in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
         $input = request_data();
@@ -77,6 +88,24 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
                     if (isset($input['status'])) require_admin($user);
                     $db->prepare('UPDATE tenants SET name = ?, status = ? WHERE id = ?')->execute([$name, $status, $tenantId]);
                 }
+            } elseif ($resource === 'invitation-settings' && $method === 'PUT' && $targetId === null) {
+                tenant_access($db, $user, $tenantId, 'manage');
+                $senderEmail = $input['sender_email'] ?? '';
+                $emailTemplate = $input['email_template'] ?? '';
+                if (!is_string($senderEmail) || !is_string($emailTemplate)) {
+                    throw new DomainException('Bitte Absenderadresse und E-Mail-Text gültig eingeben.', 422);
+                }
+                $senderEmail = trim($senderEmail);
+                if ($senderEmail !== '' && filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false) {
+                    throw new DomainException('Bitte eine gültige Absenderadresse eingeben.', 422);
+                }
+                if (mb_strlen($emailTemplate) > 10000) {
+                    throw new DomainException('Der E-Mail-Text darf höchstens 10.000 Zeichen enthalten.', 422);
+                }
+                $sql = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+                    ? 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON CONFLICT(tenant_id) DO UPDATE SET sender_email = excluded.sender_email, email_template = excluded.email_template'
+                    : 'INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE sender_email = VALUES(sender_email), email_template = VALUES(email_template)';
+                $db->prepare($sql)->execute([$tenantId, $senderEmail, $emailTemplate]);
             } elseif ($resource === 'invitations' && $method === 'POST' && $targetId === null) {
                 tenant_access($db, $user, $tenantId, 'manage');
                 $role = $input['role'] ?? 'user';
@@ -91,9 +120,24 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations)(?:/(\d+))?)?$#', $path
                     $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
                     if ($appUrl === '') throw new DomainException('Die Anwendungs-URL ist nicht konfiguriert.', 503);
                     $link = $appUrl . '/?invite=' . rawurlencode($code);
+                    $settingsQuery = $db->prepare('SELECT t.name, s.sender_email, s.email_template FROM tenants t LEFT JOIN tenant_invitation_settings s ON s.tenant_id = t.id WHERE t.id = ?');
+                    $settingsQuery->execute([$tenantId]);
+                    $emailSettings = $settingsQuery->fetch();
+                    $senderEmail = trim((string)($emailSettings['sender_email'] ?: (getenv('APP_MAIL_FROM') ?: '')));
+                    if ($senderEmail !== '' && filter_var($senderEmail, FILTER_VALIDATE_EMAIL) === false) {
+                        throw new DomainException('Die konfigurierte Absenderadresse ist ungültig.', 503);
+                    }
                     $subject = 'Einladung zu Salz & Kiefer';
-                    $message = "Hallo,\n\ndu wurdest eingeladen, einem Mandanten in Salz & Kiefer beizutreten. Melde dich über diesen Link an, um die Einladung anzunehmen. Der Link ist sieben Tage gültig:\n{$link}\n\nFalls du diese Einladung nicht erwartest, kannst du diese E-Mail ignorieren.";
-                    if (!@mail($email, $subject, $message, "Content-Type: text/plain; charset=UTF-8\r\n")) {
+                    $template = (string)($emailSettings['email_template'] ?? '');
+                    if ($template === '') $template = default_tenant_invitation_email_template();
+                    $message = strtr($template, [
+                        '{tenant}' => (string)$emailSettings['name'],
+                        '{link}' => $link,
+                        '{recipient}' => $email,
+                    ]);
+                    $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
+                    if ($senderEmail !== '') $headers .= "From: {$senderEmail}\r\n";
+                    if (!@mail($email, $subject, $message, $headers)) {
                         throw new DomainException('Die Einladungs-E-Mail konnte nicht versendet werden.', 502);
                     }
                 }

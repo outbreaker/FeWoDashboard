@@ -3,6 +3,7 @@ import { api, Tenant, TenantRole, tenantRoleLabels, User } from './api';
 
 interface Member { id: number; name: string; email: string; role: TenantRole }
 interface Invitation { id: number; role: TenantRole; created_at: string; expires_at: string; expired: boolean; used_at: string | null; revoked_at: string | null }
+interface InvitationSettings { sender_email: string; email_template: string; default_sender_email: string }
 const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
 export default function TenantPanel({ tenants, user, onChange, onError }: {
@@ -14,6 +15,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   const [code, setCode] = useState('');
   const [invitationLink, setInvitationLink] = useState('');
   const [emailSent, setEmailSent] = useState(false);
+  const [invitationSettings, setInvitationSettings] = useState<InvitationSettings>({ sender_email: '', email_template: '', default_sender_email: '' });
   const [busy, setBusy] = useState(false);
   const isAdmin = user.role === 'admin';
   const managing = tenants.find((tenant) => tenant.id === managingId && (isAdmin || tenant.role === 'owner'));
@@ -27,12 +29,18 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
     Promise.all([
       api<{ members: Member[] }>(`/tenants/${managing.id}/members`),
       managing.status === 'active' ? api<{ invitations: Invitation[] }>(`/tenants/${managing.id}/invitations`) : Promise.resolve({ invitations: [] }),
-    ]).then(([memberData, invitationData]) => {
-      if (active) { setMembers(memberData.members); setInvitations(invitationData.invitations); }
+      api<InvitationSettings>(`/tenants/${managing.id}/invitation-settings`),
+    ]).then(([memberData, invitationData, settings]) => {
+      if (active) { setMembers(memberData.members); setInvitations(invitationData.invitations); setInvitationSettings(settings); }
     }).catch((issue) => { if (active) fail(issue); });
     return () => { active = false; };
   }, [managing]);
-  useEffect(() => { setCode(''); setInvitationLink(''); setEmailSent(false); }, [managingId]);
+  useEffect(() => {
+    setCode('');
+    setInvitationLink('');
+    setEmailSent(false);
+    setInvitationSettings({ sender_email: '', email_template: '', default_sender_email: '' });
+  }, [managingId]);
 
   const perform = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -88,6 +96,22 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
         }}>Entfernen</button></td>
       </tr>)}</tbody></table></div>
       {managing.status === 'active' && <>
+        {managing.role === 'owner' && <>
+          <h3>Einladungs-E-Mail</h3>
+          <form className="modal-form" onSubmit={(event) => {
+            event.preventDefault();
+            void perform(async () => {
+              await api(`/tenants/${managing.id}/invitation-settings`, 'PUT', {
+                sender_email: invitationSettings.sender_email,
+                email_template: invitationSettings.email_template,
+              });
+            });
+          }}>
+            <label>Absender-Adresse<input type="email" autoComplete="email" maxLength={254} value={invitationSettings.sender_email} onChange={(event) => setInvitationSettings({ ...invitationSettings, sender_email: event.target.value })} /><small>Leer lassen für die Standardadresse{invitationSettings.default_sender_email ? ` ${invitationSettings.default_sender_email}` : ' des Servers'}.</small></label>
+            <label>E-Mail-Text<small>Verfügbare Platzhalter: {'{tenant}'}, {'{link}'}, {'{recipient}'}. Ein leerer Text verwendet die Standardvorlage.</small><textarea rows={8} maxLength={10000} value={invitationSettings.email_template} onChange={(event) => setInvitationSettings({ ...invitationSettings, email_template: event.target.value })} /></label>
+            <button className="button button-light" disabled={busy}>Einladungseinstellungen speichern</button>
+          </form>
+        </>}
         <h3>Einladungen</h3>
         <form className="modal-form" onSubmit={(event) => {
           event.preventDefault();
