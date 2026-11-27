@@ -42,6 +42,32 @@ function default_tenant_invitation_email_template(): string
     return "Hallo,\n\n{tenant} lädt dich ein, dem Mandanten bei Salz & Kiefer beizutreten. Melde dich über diesen Link an, um die Einladung anzunehmen:\n{link}\n\nDer Link ist sieben Tage gültig. Falls du diese Einladung nicht erwartest, kannst du diese E-Mail ignorieren.";
 }
 
+function invitation_encryption_key(): string
+{
+    $key = getenv('INVITATION_ENCRYPTION_KEY') ?: '';
+    if (!preg_match('/\A[0-9a-fA-F]{64}\z/', $key)) {
+        throw new DomainException('Der Betreiber muss INVITATION_ENCRYPTION_KEY als 64-stelligen Hexadezimalschlüssel konfigurieren.', 422);
+    }
+    return hex2bin($key);
+}
+
+function encrypt_invitation_code(string $code, int $tenantId, int $invitationId): string
+{
+    $nonce = random_bytes(12);
+    $tag = '';
+    $encrypted = openssl_encrypt($code, 'aes-256-gcm', invitation_encryption_key(), OPENSSL_RAW_DATA, $nonce, $tag, $tenantId . ':' . $invitationId);
+    if ($encrypted === false) throw new RuntimeException('Could not encrypt invitation code.');
+    return base64_encode($nonce . $tag . $encrypted);
+}
+
+function decrypt_invitation_code(string $encrypted, int $tenantId, int $invitationId): ?string
+{
+    $data = base64_decode($encrypted, true);
+    if ($data === false || strlen($data) !== 92) return null;
+    $code = openssl_decrypt(substr($data, 28), 'aes-256-gcm', invitation_encryption_key(), OPENSSL_RAW_DATA, substr($data, 0, 12), substr($data, 12, 16), $tenantId . ':' . $invitationId);
+    return is_string($code) && preg_match('/\A[a-f0-9]{64}\z/', $code) ? $code : null;
+}
+
 function consume_tenant_invitation(PDO $db, int $userId, string $code): void
 {
     $code = trim($code);

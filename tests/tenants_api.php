@@ -68,12 +68,12 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-S', $address, __DIR__ . '/../public/api/index.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/../public/api/index.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes, null, array_merge(getenv(), [
             'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
             'APP_STORAGE_PATH' => $directory, 'ADMIN_REGISTRATION_CODE' => 'tenant-admin-code',
-            'APP_ENV' => 'local', 'APP_URL' => 'http://example.test', 'XDEBUG_MODE' => 'off',
+            'APP_ENV' => 'local', 'APP_URL' => 'http://example.test', 'INVITATION_ENCRYPTION_KEY' => str_repeat('a1', 32), 'XDEBUG_MODE' => 'off',
         ])
     );
     if (!is_resource($server)) throw new RuntimeException('Could not start tenant API server');
@@ -188,6 +188,37 @@ try {
     $equal('Invitation settings remain separate per tenant', $request("/tenants/$beta/invitation-settings", actor: 'foreign')['sender_email'], '');
     $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => "valid@example.test\r\nBcc: other@example.test", 'email_template' => 'Hello'], 'owner');
     $request("/tenants/$alpha/invitation-settings", 403, 'PUT', $customInvitationSettings, 'foreign');
+    $request("/tenants/$alpha/invitation-settings", 422, 'PUT', ['sender_email' => '', 'email_template' => 'Ohne Link'], 'owner');
+    $sent = $request("/tenants/$alpha/invitations", 201, 'POST', [
+        'role' => 'viewer', 'email' => 'guest@example.test', 'sender_email' => 'sender@example.test',
+        'email_template' => "Hallo {recipient}, {tenant}: {link}", 'save_template' => false,
+    ]);
+    $equal('Invitation email is sent', $sent['email_sent'], true);
+    $sentRow = $db->prepare('SELECT i.id, d.encrypted_code FROM tenant_invitations i JOIN tenant_invitation_details d ON d.invitation_id = i.id WHERE i.token_hash = ?');
+    $sentRow->execute([hash('sha256', $sent['code'])]);
+    $sentDetails = $sentRow->fetch();
+    $sentRow->closeCursor();
+    $sentId = (int)$sentDetails['id'];
+    $equal('Database does not store raw invitation code', str_contains($sentDetails['encrypted_code'], $sent['code']), false);
+    $detail = $request("/tenants/$alpha/invitations/$sentId")['invitation'];
+    $equal('Owner can recover original invitation code', $detail['code'], $sent['code']);
+    $equal('Invitation recipient is retained', $detail['recipient_email'], 'guest@example.test');
+    $equal('Invitation sender is retained', $detail['sender_email'], 'sender@example.test');
+    $equal('Invitation text is retained', $detail['email_template'], 'Hallo {recipient}, {tenant}: {link}');
+    $mail = (string)file_get_contents($directory . '/mail.log');
+    $equal('Sent message uses the selected sender', str_contains($mail, 'From: sender@example.test'), true);
+    $equal('Sent message substitutes tenant, recipient and original link', str_contains($mail, 'Hallo guest@example.test, Alpha: http://example.test/?invite=' . $sent['code']), true);
+    $savedSettings = $request("/tenants/$alpha/invitation-settings");
+    $equal('Sender is remembered automatically', $savedSettings['sender_email'], 'sender@example.test');
+    $equal('One-off message does not overwrite template', $savedSettings['email_template'], $customInvitationSettings['email_template']);
+    $request("/tenants/$alpha/invitations", 201, 'POST', ['role' => 'viewer', 'sender_email' => 'sender@example.test', 'email_template' => 'New template: {link}', 'save_template' => true]);
+    $equal('Template is saved when requested', $request("/tenants/$alpha/invitation-settings")['email_template'], 'New template: {link}');
+    $request("/tenants/$alpha/invitations/$sentId", 403, actor: 'foreign');
+    $request("/tenants/$beta/invitations/$sentId", 404, actor: 'foreign');
+    $db->prepare('INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (?, ?, ?, ?)')->execute([$alpha, hash('sha256', 'legacy-invite'), 'viewer', $owner['id']]);
+    $legacyId = (int)$db->lastInsertId();
+    $legacy = $request("/tenants/$alpha/invitations/$legacyId")['invitation'];
+    $equal('Legacy invitation data is explicitly unavailable', $legacy['code'], null);
 
     $usersBefore = (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn();
     $register('bad-code', ['invitation_code' => str_repeat('0', 64)], 422);
@@ -215,6 +246,7 @@ try {
     $request("/tenants/$alpha/members", 403, actor: 'editor');
     $request("/tenants/$alpha/invitations", 403, actor: 'viewer');
     $request("/tenants/$alpha/invitation-settings", 403, actor: 'editor');
+    $request("/tenants/$alpha/invitations/$sentId", 403, actor: 'editor');
     $request('/properties', 403, 'POST', ['name' => 'User must not create'], 'editor', $alpha);
     $db->exec('UPDATE users SET can_create_properties = 1 WHERE id = ' . (int)$editor['id']);
     $request('/properties', 403, 'POST', ['name' => 'Legacy flag must not grant'], 'editor', $alpha);

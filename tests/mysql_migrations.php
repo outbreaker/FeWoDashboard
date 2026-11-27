@@ -126,6 +126,7 @@ try {
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/012_tenants.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/023_tenant_tax_profiles.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/024_tenant_invitation_settings.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/025_invitation_details.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/019_user_session_versions.sql'));
     $db->exec("INSERT INTO tenant_tax_profiles (tenant_id, client_name) VALUES (1, 'Tax profile fixture')");
     $equal('Tenant tax profile is stored per tenant', $db->query('SELECT client_name FROM tenant_tax_profiles WHERE tenant_id = 1')->fetchColumn(), 'Tax profile fixture');
@@ -162,7 +163,10 @@ try {
     }
     $codeHash = hash('sha256', 'one-time-code');
     $db->exec("INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (1, '$codeHash', 'viewer', 1)");
+    $inviteId = (int)$db->lastInsertId();
+    $db->prepare('INSERT INTO tenant_invitation_details (invitation_id, recipient_email, sender_email, email_template, tenant_name, link_base, encrypted_code) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute([$inviteId, 'guest@example.test', 'owner@example.test', '{link}', 'Tenant', '/', 'ciphertext']);
     $db->exec('DELETE FROM tenants WHERE id = 1');
+    $equal('MySQL tenant deletion cascades invitation details', (int)$db->query('SELECT COUNT(*) FROM tenant_invitation_details')->fetchColumn(), 0);
     foreach (['properties' => 'tenant_id = 1', 'tenant_memberships' => 'tenant_id = 1', 'tenant_invitations' => 'tenant_id = 1', 'tenant_tax_profiles' => 'tenant_id = 1', 'tenant_invitation_settings' => 'tenant_id = 1', 'documents' => 'property_id IN (1, 2)', 'transactions' => 'property_id IN (1, 2)', 'document_file_hashes' => 'property_id IN (1, 2)'] as $table => $where) {
         $equal("MySQL tenant deletion cascades $table", (int)$db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn(), 0);
     }
