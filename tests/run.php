@@ -5,6 +5,7 @@ putenv('DB_DRIVER=sqlite');
 putenv('DB_DATABASE=:memory:');
 require __DIR__ . '/../public/api/bootstrap.php';
 require __DIR__ . '/../public/api/invoice_ocr.php';
+require __DIR__ . '/../public/api/document_helpers.php';
 require __DIR__ . '/../public/api/finance_helpers.php';
 
 $cases = [
@@ -13,6 +14,19 @@ $cases = [
     ['reject impossible date', valid_date('2026-02-30'), false],
     ['reject non-string date', valid_date(20261030), false],
 ];
+
+$pdfPath = tempnam(sys_get_temp_dir(), 'fewodashboard-pdf-');
+file_put_contents($pdfPath, "leading bytes\n%PDF-1.7\nInvoice");
+$cases[] = ['PDF signature accepts non-canonical host MIME detection', document_upload_mime($pdfPath, 'pdf', 'application/octet-stream'), 'application/pdf'];
+unlink($pdfPath);
+$invalidPdfPath = tempnam(sys_get_temp_dir(), 'fewodashboard-invalid-pdf-');
+file_put_contents($invalidPdfPath, 'not a PDF');
+$cases[] = ['PDF extension alone does not accept a non-PDF file', document_upload_mime($invalidPdfPath, 'pdf', 'text/plain'), null];
+unlink($invalidPdfPath);
+$imagePath = tempnam(sys_get_temp_dir(), 'fewodashboard-image-');
+file_put_contents($imagePath, 'not an image');
+$cases[] = ['image MIME validation remains strict', document_upload_mime($imagePath, 'jpg', 'application/octet-stream'), null];
+unlink($imagePath);
 
 $configPath = tempnam(sys_get_temp_dir(), 'fewodashboard-config-');
 file_put_contents($configPath, "<?php return ['GOOGLE_MAPS_API_KEY' => 'configured-test-key'];");
