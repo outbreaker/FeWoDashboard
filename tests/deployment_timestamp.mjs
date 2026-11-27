@@ -15,6 +15,8 @@ try {
   assert.ok(prodMirror, 'Production upload uses reverse mirror');
   assert.match(prodMirror, /--exclude-glob storage\/(?:\s|$)/, 'Production mirror excludes storage');
   assert.doesNotMatch(prodMirror, /(?:^|\s)(?:--delete(?:-first|-excluded)?|-e)(?:\s|$)/, 'Production mirror does not delete remote files');
+  assert.match(prodDeploy, /\(cd \\"\$FTP_TARGET_DIR\/storage\\"\) \|\| mkdir \\"\$FTP_TARGET_DIR\/storage\\"; put \\"\$RUNNER_TEMP\/\$probe\\"/, 'Production deploy reuses an existing storage directory or creates it before uploading the probe');
+  assert.match(prodDeploy, /if \[\[ "\$status" != 403 \]\]; then[\s\S]*?exit 1[\s\S]*?fi/, 'Production deployment requires storage to be inaccessible over HTTP');
   assert.match(prodDeploy, /rm \\"\$FTP_TARGET_DIR\/storage\/\$probe\\"/, 'Only the generated access probe is removed from storage');
 
   await build({
