@@ -139,6 +139,9 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
       </tr>)}</tbody></table></div>
       {managing.status === 'active' && <>
         <h3>Einladungen</h3>
+        <details className="invitation-create">
+        <summary className="button button-light">Einladung erstellen</summary>
+        <div className="invitation-create-content">
         <form className="modal-form" onSubmit={(event) => {
           event.preventDefault();
           const form = event.currentTarget;
@@ -162,10 +165,12 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
         }}>
           <label>Rolle für neue Mitglieder<select name="role" defaultValue="user">{roleOptions}</select></label>
           <label>E-Mail-Adresse (optional)<input name="email" type="email" autoComplete="email" maxLength={254} /></label>
-          <label>Betreff (optional)<input name="subject" type="text" maxLength={200} disabled={busy || !settingsReady} value={invitationSettings.subject} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, subject: event.target.value }); }} /><small>Leer lassen für den Standardbetreff.</small></label>
-          <div className="feature-actions tenant-actions">
-            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('subject', true)}>Betreff als Default speichern</button>
-            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('subject', false)}>Betreff-Default laden</button>
+          <div className="invitation-field">
+            <label>Betreff (optional)<input name="subject" type="text" maxLength={200} disabled={busy || !settingsReady} value={invitationSettings.subject} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, subject: event.target.value }); }} /><small>Leer lassen für den Standardbetreff.</small></label>
+            <div className="invitation-field-actions">
+              <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('subject', true)}>Betreff als Default speichern</button>
+              <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('subject', false)}>Betreff-Default laden</button>
+            </div>
           </div>
           <label>Absendername (optional)<input name="sender_name" type="text" maxLength={120} autoComplete="organization" /><small>Wird zusammen mit der Absenderadresse angezeigt.</small></label>
           <div>
@@ -176,10 +181,12 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
             </div>
             <small>Eine Absender-E-Mail-Adresse ist erforderlich.</small>
           </div>
-          <label>Text für diese Einladung<textarea rows={8} maxLength={10000} disabled={busy || !settingsReady} value={invitationSettings.email_template} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, email_template: event.target.value }); }} /><small>Platzhalter: {'{tenant}'}, {'{recipient}'}, {'{link}'} (erforderlich). Ein leerer Text verwendet die Standardvorlage.</small></label>
-          <div className="feature-actions tenant-actions">
-            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('email_template', true)}>Speichern als Default</button>
-            <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('email_template', false)}>Default laden</button>
+          <div className="invitation-field">
+            <label>Text für diese Einladung<textarea rows={8} maxLength={10000} disabled={busy || !settingsReady} value={invitationSettings.email_template} onChange={(event) => { setSettingsMessage(''); setInvitationSettings({ ...invitationSettings, email_template: event.target.value }); }} /><small>Platzhalter: {'{tenant}'}, {'{recipient}'}, {'{link}'} (erforderlich). Ein leerer Text verwendet die Standardvorlage.</small></label>
+            <div className="invitation-field-actions">
+              <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('email_template', true)}>Text als Default speichern</button>
+              <button type="button" className="button button-light" disabled={busy || !settingsReady} onClick={() => void invitationDefault('email_template', false)}>Text-Default laden</button>
+            </div>
           </div>
           {settingsMessage && <p className="success-message" role="status">{settingsMessage}</p>}
           <button className="button button-dark" disabled={busy || !settingsReady}>Einladungslink erzeugen</button>
@@ -189,6 +196,8 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
             <label className="invitation-code">Einladungslink – sieben Tage gültig<input readOnly value={invitationLink} onFocus={(event) => event.target.select()} /></label>
             {emailSent && <p className="success-message" role="status">Die Einladung wurde per E-Mail versendet.</p>}
           </>}
+        </div>
+        </details>
           <div className="table-scroll"><table><thead><tr><th>Erstellt</th><th>Gültig bis</th><th>Rolle</th><th>Status</th><th /></tr></thead><tbody>{invitations.map((invitation) => <tr key={invitation.id}><td><button className="text-button" disabled={busy} onClick={() => {
             setDetail(null);
             const request = ++detailRequest.current;
