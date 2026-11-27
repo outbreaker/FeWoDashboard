@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 require __DIR__ . '/invoice_ocr.php';
+require __DIR__ . '/document_helpers.php';
 require __DIR__ . '/finance_helpers.php';
 require __DIR__ . '/tax_report.php';
 require __DIR__ . '/travel_helpers.php';
@@ -1335,14 +1336,6 @@ try {
             error_log('Document upload failed with PHP upload error ' . $uploadError);
             respond(['error' => 'Der Server konnte den Upload nicht speichern. Bitte den Betreiber kontaktieren.'], 500);
         }
-        $allowed = [
-            'pdf' => 'application/pdf',
-            'jpg' => 'image/jpeg',
-            'jpeg' => 'image/jpeg',
-            'png' => 'image/png',
-            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        ];
         if (!$propertyId || $type === '' || mb_strlen($type) > 80 || mb_strlen($description) > 500
             || ($documentDate !== '' && !valid_date($documentDate)) || !is_array($upload)
             || $uploadError !== UPLOAD_ERR_OK || (int)$upload['size'] <= 0) {
@@ -1354,8 +1347,8 @@ try {
         }
         $extension = strtolower(pathinfo((string)$upload['name'], PATHINFO_EXTENSION));
         $mime = (new finfo(FILEINFO_MIME_TYPE))->file((string)$upload['tmp_name']);
-        $officeZip = in_array($extension, ['xlsx', 'docx'], true) && in_array($mime, ['application/zip', 'application/x-zip', 'application/x-zip-compressed'], true);
-        if (!isset($allowed[$extension]) || ($mime !== $allowed[$extension] && !$officeZip)) {
+        $uploadMime = document_upload_mime((string)$upload['tmp_name'], $extension, $mime);
+        if ($uploadMime === null) {
             respond(['error' => 'Erlaubt sind PDF, JPG, PNG, XLSX und DOCX.'], 422);
         }
         $storage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/../storage';
@@ -1393,7 +1386,7 @@ try {
                 throw new RuntimeException('Could not store uploaded document');
             }
             $insert = $db->prepare('INSERT INTO documents (user_id, property_id, document_type, description, document_date, storage_key, original_name, mime_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-            $insert->execute([$userId, $propertyId, $type, $description, $documentDate ?: null, $key, basename((string)$upload['name']), $allowed[$extension]]);
+            $insert->execute([$userId, $propertyId, $type, $description, $documentDate ?: null, $key, basename((string)$upload['name']), $uploadMime]);
             $documentId = (int)$db->lastInsertId();
             $insertHash = $db->prepare('INSERT INTO document_file_hashes (document_id, property_id, content_hash) VALUES (?, ?, ?)');
             $insertHash->execute([$documentId, $propertyId, $hash]);

@@ -19,6 +19,7 @@ docker run --detach \
   --name "$container" \
   --publish "${port}:80" \
   --env ADMIN_REGISTRATION_CODE=smoke-admin-code \
+  --env APP_STORAGE_PATH=/var/www/html/storage \
   --tmpfs /var/lib/fewodashboard:rw,noexec,nosuid,size=64m \
   "$image"
 
@@ -43,6 +44,14 @@ if [[ "$config_status" != 403 ]]; then
   echo "Eine temporäre Datenbankkonfiguration ist öffentlich erreichbar." >&2
   exit 1
 fi
+docker exec "$container" sh -c 'mkdir -p /var/www/html/storage/documents/tenant-1/property-1 && echo private > /var/www/html/storage/documents/tenant-1/property-1/test.pdf && chown -R www-data:www-data /var/www/html/storage'
+for path in /storage /storage/documents/tenant-1/property-1/test.pdf /STORAGE/documents/tenant-1/property-1/test.pdf; do
+  status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$base_url$path")"
+  if [[ "$status" != 403 ]]; then
+    echo "Dokumentenspeicher ist nicht geschützt: $path (HTTP $status)." >&2
+    exit 1
+  fi
+done
 docker exec "$container" sh -c 'mkdir -p /var/www/html/pr-17 && cp -R /var/www/html/api /var/www/html/pr-17/api && cp /var/www/html/.htaccess /var/www/html/pr-17/.htaccess'
 pr_session="$(curl --fail --silent --cookie-jar "$temp_dir/pr-cookies" "$base_url/pr-17/api/session")"
 grep -q '"csrf"' <<<"$pr_session"
