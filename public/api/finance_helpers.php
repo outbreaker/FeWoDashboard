@@ -18,6 +18,13 @@ function build_loan_schedule(array $loan): array
         ? (float)$loan['monthly_payment']
         : (float)$loan['principal'] * ((float)$loan['interest_rate'] + (float)$loan['repayment_rate']) / 1200;
     $schedule = [];
+    if ($loan['start_date'] === null || $loan['start_date'] === '') {
+        $loan['monthly_payment'] = round($monthlyPayment, 2);
+        $loan['remaining_balance'] = round($balance, 2);
+        $loan['interest_total'] = 0.0;
+        $loan['schedule'] = $schedule;
+        return $loan;
+    }
     $extras = $loan['extra_payments'];
     $scheduleTerm = $loan['monthly_payment'] !== null ? 600 : (int)$loan['term_months'];
     for ($monthIndex = 0; $monthIndex < $scheduleTerm && $balance > 0.005; $monthIndex++) {
@@ -67,13 +74,16 @@ function loan_input_values(array $input): ?array
     $monthlyPayment = $fixedPaymentMode ? filter_var($input['monthly_payment'], FILTER_VALIDATE_FLOAT) : null;
     $repayment = $fixedPaymentMode ? null : filter_var($input['repayment_rate'] ?? null, FILTER_VALIDATE_FLOAT);
     $term = filter_var($input['term_months'] ?? null, FILTER_VALIDATE_INT);
-    $startDate = $input['start_date'] ?? '';
+    $startDate = $input['start_date'] ?? null;
+    if ($startDate === '') {
+        $startDate = null;
+    }
     if ($bank === '' || mb_strlen($bank) > 160 || $principal === false || $principal <= 0
         || $interest === false || $interest < 0 || $interest > 100
         || (!$fixedPaymentMode && ($repayment === false || $repayment <= 0 || $repayment > 100
             || $term === false || $term < 1 || $term > 600))
         || ($fixedPaymentMode && ($monthlyPayment === false || $monthlyPayment <= 0))
-        || !valid_date($startDate)) {
+        || ($startDate !== null && !valid_date($startDate))) {
         return null;
     }
     if ($fixedPaymentMode) {

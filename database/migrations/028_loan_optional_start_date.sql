@@ -1,0 +1,1 @@
+ALTER TABLE loans MODIFY start_date DATE NULL;
