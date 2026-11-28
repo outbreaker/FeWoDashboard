@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const [views, styles] = await Promise.all([
+  readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
+]);
+
+assert.match(views, /Dokument hochladen &amp; analysieren/);
+assert.match(views, /capture="environment"/);
+assert.ok(views.includes('if (/\\.(jpe?g|png)$/i.test(file.name)) setCropFile(file);'));
+assert.ok(views.includes('else void processFile(file);'));
+assert.match(views, /cropFile && <DocumentCropDialog/);
+assert.match(views, /onDrop=\{\(event\) => \{ event\.preventDefault\(\); setDragging\(false\); selectFile\(event\.dataTransfer\.files\[0\]\); \}\}/);
+assert.match(views, /createImageBitmap\(file\)/);
+assert.match(views, /onPointerDown=\{beginSelection\} onPointerMove=\{moveSelection\} onPointerUp=\{endSelection\}/);
+assert.match(views, /output\.toBlob\(/);
+assert.ok(views.includes("'Zuschneiden & analysieren'"));
+assert.ok(!views.includes("'Zuschneiden &amp; analysieren'"));
+assert.match(views, /api<\{ id: number \}>\('\/documents', 'POST', upload\)/);
+assert.match(views, /setBusyPhase\('analyzing'\)/);
+assert.match(views, /finance-analysis-backdrop" role="status" aria-live="polite"/);
+assert.match(views, /busyPhase === 'analyzing' \? 'Beleg wird analysiert'/);
+assert.match(styles, /\.finance-document-upload \{[^}]*min-height: 52px/);
+assert.match(styles, /\.finance-analysis-spinner \{[^}]*animation: finance-analysis-spin/);
+
+console.log('Finance document upload, crop, and progress UI checks passed.');

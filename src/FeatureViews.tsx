@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, apiUrl, euro, incomeCategories, Property } from './api';
 import { parseFirstWorksheet, WorkbookValue } from './xlsx';
 import { emptyTaxAdvisorProfile, exportTaxReport, loadTaxPdfPreferences, saveTaxPdfPreferences, TaxAdvisorProfile, TaxData, TaxPdfPreferences, TaxReportAttachment, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
@@ -485,7 +485,9 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
   const editableProperties = properties.filter((property) => property.can_edit);
   const [propertyId, setPropertyId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyPhase, setBusyPhase] = useState<'uploading' | 'analyzing' | 'saving' | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [transactionKind, setTransactionKind] = useState<'income' | 'expense'>('expense');
   const [pending, setPending] = useState<{ document: { id: number; property_id: number; original_name: string }; suggestion: InvoiceSuggestion } | null>(null);
   const [saved, setSaved] = useState('');
@@ -494,22 +496,26 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
     const selected = properties.find((property) => property.can_edit && String(property.id) === selectedProperty);
     setPropertyId(String(selected?.id ?? properties.find((property) => property.can_edit)?.id ?? ''));
   }, [properties, selectedProperty]);
-  const processFile = async (file: File | undefined) => {
-    if (!file || actionInFlight.current) return;
+  const validateFile = (file: File) => {
     if (!editableProperties.some((property) => String(property.id) === propertyId)) {
       onError('Bitte zuerst eine Ferienwohnung mit Bearbeitungsrechten auswählen.');
-      return;
+      return false;
     }
     if (file.size > 10 * 1024 * 1024) {
       onError('Die Datei ist zu groß. Erlaubt sind maximal 10 MB.');
-      return;
+      return false;
     }
     if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) {
       onError('Für die automatische Belegerkennung sind PDF, JPG oder PNG erforderlich.');
-      return;
+      return false;
     }
+    return true;
+  };
+  const processFile = async (file: File | undefined) => {
+    if (!file || actionInFlight.current || !validateFile(file)) return;
     actionInFlight.current = true;
     setBusy(true);
+    setBusyPhase('uploading');
     setSaved('');
     let uploaded = false;
     try {
@@ -519,6 +525,7 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
       upload.set('file', file);
       const document = await api<{ id: number }>('/documents', 'POST', upload);
       uploaded = true;
+      setBusyPhase('analyzing');
       const result = await api<{ suggestion: InvoiceSuggestion }>(`/documents/${document.id}/extract`, 'POST');
       setTransactionKind('expense');
       setPending({ document: { id: document.id, property_id: Number(propertyId), original_name: file.name }, suggestion: result.suggestion });
@@ -528,7 +535,13 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
     } finally {
       actionInFlight.current = false;
       setBusy(false);
+      setBusyPhase(null);
     }
+  };
+  const selectFile = (file: File | undefined) => {
+    if (!file || actionInFlight.current || !validateFile(file)) return;
+    if (/\.(jpe?g|png)$/i.test(file.name)) setCropFile(file);
+    else void processFile(file);
   };
   const confirmTransaction = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -536,6 +549,7 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
     const form = new FormData(event.currentTarget);
     actionInFlight.current = true;
     setBusy(true);
+    setBusyPhase('saving');
     try {
       const result = await api<{ duplicate?: boolean }>('/transactions', 'POST', {
         property_id: pending.document.property_id, document_id: pending.document.id, kind: transactionKind, category: form.get('category'),
@@ -548,19 +562,30 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
     finally {
       actionInFlight.current = false;
       setBusy(false);
+      setBusyPhase(null);
     }
   };
   return <>
     <article className="panel feature-card">
       <div className="finance-document-drop-controls"><label>Ferienwohnung<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)} disabled={busy || editableProperties.length === 0}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label></div>
-      <div className={`finance-document-dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); void processFile(event.dataTransfer.files[0]); }}>
-        <strong>{dragging ? 'Beleg hier ablegen' : 'Beleg hier ablegen oder auswählen'}</strong>
+      <div className={`finance-document-dropzone${dragging ? ' is-dragging' : ''}`} onDragEnter={(event) => { event.preventDefault(); setDragging(true); }} onDragOver={(event) => event.preventDefault()} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }} onDrop={(event) => { event.preventDefault(); setDragging(false); selectFile(event.dataTransfer.files[0]); }}>
+        <strong>{dragging ? 'Beleg hier ablegen' : 'Beleg hochladen oder fotografieren'}</strong>
         <span>PDF, JPG oder PNG · max. 10 MB · Werte werden automatisch erkannt und können anschließend geprüft werden.</span>
-        <input aria-label="Belegdatei auswählen" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={busy || editableProperties.length === 0} onChange={(event) => { void processFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
-        {busy && <span role="status">Beleg wird hochgeladen und ausgewertet …</span>}
+        <label className="finance-document-upload button button-dark">
+          <span aria-hidden="true">↑</span>Dokument hochladen &amp; analysieren
+          <input aria-label="Belegdatei auswählen" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" capture="environment" disabled={busy || editableProperties.length === 0} onChange={(event) => { selectFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
+        </label>
       </div>
       {saved && <p className="success-message" role="status">{saved}</p>}
     </article>
+    {cropFile && <DocumentCropDialog file={cropFile} onCancel={() => setCropFile(null)} onUseOriginal={() => { setCropFile(null); void processFile(cropFile); }} onCrop={(file) => { setCropFile(null); void processFile(file); }} />}
+    {busy && <div className="finance-analysis-backdrop" role="status" aria-live="polite">
+      <div className="finance-analysis-dialog">
+        <span className="finance-analysis-spinner" aria-hidden="true" />
+        <strong>{busyPhase === 'analyzing' ? 'Beleg wird analysiert' : busyPhase === 'saving' ? 'Buchung wird gespeichert' : 'Beleg wird hochgeladen'}</strong>
+        <span>Bitte warte einen Moment.</span>
+      </div>
+    </div>}
     {pending && <Modal title="Erkannten Beleg prüfen" onClose={() => { if (!busy) setPending(null); }}>
       <p className="muted">{pending.document.original_name} · {properties.find((property) => property.id === pending.document.property_id)?.name}</p>
       <form className="modal-form" onSubmit={confirmTransaction}>
@@ -574,6 +599,127 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
       </form>
     </Modal>}
   </>;
+}
+
+function DocumentCropDialog({ file, onCancel, onUseOriginal, onCrop }: {
+  file: File; onCancel: () => void; onUseOriginal: () => void; onCrop: (file: File) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const bitmapRef = useRef<ImageBitmap | null>(null);
+  const dragStart = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
+  const [previewSize, setPreviewSize] = useState<{ width: number; height: number } | null>(null);
+  const [selection, setSelection] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const [error, setError] = useState('');
+  const [cropping, setCropping] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    createImageBitmap(file).then((image) => {
+      if (!active) {
+        image.close();
+        return;
+      }
+      const scale = Math.min(1, 1000 / image.width, 700 / image.height);
+      bitmapRef.current = image;
+      setBitmap(image);
+      setPreviewSize({ width: Math.max(1, Math.round(image.width * scale)), height: Math.max(1, Math.round(image.height * scale)) });
+    }).catch(() => setError('Das Bild konnte nicht zum Zuschneiden geöffnet werden.'));
+    return () => {
+      active = false;
+      bitmapRef.current?.close();
+      bitmapRef.current = null;
+    };
+  }, [file]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context || !bitmap || !previewSize) return;
+    canvas.width = previewSize.width;
+    canvas.height = previewSize.height;
+    context.drawImage(bitmap, 0, 0, previewSize.width, previewSize.height);
+    if (!selection) return;
+    context.fillStyle = 'rgba(20, 32, 25, .48)';
+    context.fillRect(0, 0, canvas.width, selection.y);
+    context.fillRect(0, selection.y + selection.height, canvas.width, canvas.height - selection.y - selection.height);
+    context.fillRect(0, selection.y, selection.x, selection.height);
+    context.fillRect(selection.x + selection.width, selection.y, canvas.width - selection.x - selection.width, selection.height);
+    context.strokeStyle = '#fff';
+    context.lineWidth = Math.max(2, previewSize.width / 350);
+    context.strokeRect(selection.x, selection.y, selection.width, selection.height);
+  }, [bitmap, previewSize, selection]);
+
+  const canvasPoint = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = event.currentTarget;
+    const bounds = canvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(canvas.width, (event.clientX - bounds.left) * canvas.width / bounds.width)),
+      y: Math.max(0, Math.min(canvas.height, (event.clientY - bounds.top) * canvas.height / bounds.height)),
+    };
+  };
+  const updateSelection = (point: { x: number; y: number }) => {
+    const start = dragStart.current;
+    if (!start || !previewSize) return;
+    const x = Math.min(start.x, point.x);
+    const y = Math.min(start.y, point.y);
+    setSelection({ x, y, width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y) });
+  };
+  const beginSelection = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!bitmap || !previewSize) return;
+    const point = canvasPoint(event);
+    dragStart.current = { pointerId: event.pointerId, ...point };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setSelection({ x: point.x, y: point.y, width: 0, height: 0 });
+  };
+  const moveSelection = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (dragStart.current?.pointerId === event.pointerId) updateSelection(canvasPoint(event));
+  };
+  const endSelection = (event: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (dragStart.current?.pointerId !== event.pointerId) return;
+    updateSelection(canvasPoint(event));
+    dragStart.current = null;
+  };
+  const cropImage = async () => {
+    const image = bitmapRef.current;
+    if (!image || !previewSize || !selection) return;
+    setCropping(true);
+    setError('');
+    try {
+      const factorX = image.width / previewSize.width;
+      const factorY = image.height / previewSize.height;
+      const sourceX = Math.max(0, Math.floor(selection.x * factorX));
+      const sourceY = Math.max(0, Math.floor(selection.y * factorY));
+      const sourceWidth = Math.min(image.width - sourceX, Math.max(1, Math.ceil(selection.width * factorX)));
+      const sourceHeight = Math.min(image.height - sourceY, Math.max(1, Math.ceil(selection.height * factorY)));
+      const scale = Math.min(1, 2500 / Math.max(sourceWidth, sourceHeight));
+      const output = document.createElement('canvas');
+      output.width = Math.max(1, Math.round(sourceWidth * scale));
+      output.height = Math.max(1, Math.round(sourceHeight * scale));
+      const context = output.getContext('2d');
+      if (!context) throw new Error('Das Bild konnte nicht zugeschnitten werden.');
+      context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, output.width, output.height);
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        output.toBlob((result) => result ? resolve(result) : reject(new Error('Das Bild konnte nicht zugeschnitten werden.')), 'image/jpeg', 0.9);
+      });
+      const filename = `${file.name.replace(/\.[^.]+$/, '')}.jpg`;
+      onCrop(new File([blob], filename, { type: 'image/jpeg', lastModified: file.lastModified }));
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Das Bild konnte nicht zugeschnitten werden.');
+      setCropping(false);
+    }
+  };
+
+  return <Modal title="Belegfoto zuschneiden" onClose={onCancel}>
+    <p className="feature-note">Ziehe mit dem Finger oder der Maus einen Rahmen um den Beleg. Anschließend wird nur der ausgewählte Ausschnitt hochgeladen und analysiert.</p>
+    {previewSize ? <canvas ref={canvasRef} className="finance-document-crop-canvas" onPointerDown={beginSelection} onPointerMove={moveSelection} onPointerUp={endSelection} onPointerCancel={endSelection} aria-label="Belegfoto; durch Ziehen den zuzuschneidenden Bereich auswählen" /> : <p role="status">Bild wird vorbereitet …</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="finance-document-crop-actions">
+      <button type="button" className="button button-light" onClick={onCancel} disabled={cropping}>Abbrechen</button>
+      <button type="button" className="button button-light" onClick={onUseOriginal} disabled={cropping}>Original verwenden</button>
+      <button type="button" className="button button-dark" onClick={() => void cropImage()} disabled={!bitmap || !selection || selection.width < 5 || selection.height < 5 || cropping}>{cropping ? 'Wird zugeschnitten …' : 'Zuschneiden & analysieren'}</button>
+    </div>
+  </Modal>;
 }
 
 function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTripReturnRevision, pageRequest, onError, onRefresh, onOpenTrip }: { tenantId: number | null; properties: Property[]; selectedProperty: string; dataRevision: number; taxTripReturnRevision?: number; pageRequest?: { page: 'overview' | 'travel'; revision: number }; onError: (message: string) => void; onRefresh: () => void; onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void }) {
