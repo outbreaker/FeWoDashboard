@@ -1,51 +1,51 @@
 const pages = [
   {
     label: 'Überblick',
-    description: 'Finanzüberblick und aktuelle Bewegungen',
+    description: 'Finanzüberblick, Kennzahlen und aktuelle Bewegungen',
     destination: 'overview',
-    keywords: 'start dashboard zahlen übersicht',
+    keywords: 'start dashboard zahlen übersicht startseite startbildschirm zusammenfassung statistik kennzahlen saldo bilanz umsatz gewinn verlust entwicklung',
   },
   {
     label: 'Ferienwohnungen',
-    description: 'Objekte und Wohnungsdaten verwalten',
+    description: 'Ferienwohnungen, Ferienhäuser und Objektdaten verwalten',
     destination: 'properties',
-    keywords: 'wohnung wohnungen objekt objekte haus zuhause immobilie',
+    keywords: 'wohnung wohnungen objekt objekte haus zuhause immobilie ferienhaus ferienhäuser unterkunft apartment appartement portfolio adresse wohnfläche kaufpreis afa objektverwaltung anlegen erstellen hinzufügen bearbeiten verwalten',
   },
   {
     label: 'Einnahmen & Ausgaben',
-    description: 'Finanzbewegungen und regelmäßige Ausgaben',
+    description: 'Einnahmen, Ausgaben und regelmäßige Finanzbewegungen erfassen',
     destination: 'finances',
-    keywords: 'finanzen buchhaltung einnahme einnahmen ausgabe ausgaben kosten zahlung strom hausgeld',
+    keywords: 'finanzen finanzübersicht buchhaltung buchhaltungskonto einnahme einnahmen eintragen erfassen verbuchen umsatz mieteinnahme vermietung auszahlung ausgabe ausgaben kosten ausgabe erfassen kosten erfassen bezahlen zahlung strom wasser internet hausgeld versicherung grundsteuer reparatur renovierung anschaffung reinigung provision plattformgebühr transaktion eintrag bewegung konto geldbetrag betrag',
   },
   {
     label: 'Buchungen',
-    description: 'Buchungen und Gäste verwalten',
+    description: 'Buchungen, Reservierungen, Belegung und Gäste verwalten',
     destination: 'bookings',
-    keywords: 'buchung buchungen booking reservierung reservierungen gast gäste belegung',
+    keywords: 'buchung buchungen booking reservierung reservierungen reservation gast gäste belegung belegungskalender kalender anreise abreise checkin checkout übernachtung aufenthalt portal airbnb booking.com buchung erfassen anlegen erstellen verwalten',
   },
   {
     label: 'Dokumente',
-    description: 'Rechnungen, Belege und Verträge hochladen',
+    description: 'Rechnungen, Belege, Nachweise und Verträge hochladen und verwalten',
     destination: 'documents',
-    keywords: 'dokument dokumente rechnung rechnungen invoice belege beleg handwerker handwerkerrechnung upload hochladen',
+    keywords: 'dokument dokumente datei dateien rechnung rechnungen invoice beleg belege quittung quittungen nachweis nachweise vertrag verträge handwerker handwerkerrechnung upload hochladen herunterladen anhang pdf scan archiv papierkram',
   },
   {
     label: 'Fahrten',
-    description: 'Fahrten ansehen und neue Fahrten erfassen',
+    description: 'Fahrten und Reisen zur Ferienwohnung ansehen und erfassen',
     destination: 'tax-travel',
-    keywords: 'fahrt fahrten reise reisen fahrt zur wohnung dienstfahrt kilometer km strecke',
+    keywords: 'fahrt fahrten fahren reise reisen reisetätigkeit ausflug dienstfahrt geschäftsfahrt kilometer kilometerpauschale km strecke distanz entfernung startadresse ziel wohnung objekt besuch reise erfassen fahrt erfassen fahrtkosten reisekosten fahrtbuch fahrtenbuch',
   },
   {
     label: 'Kredite',
-    description: 'Kredite und Tilgungspläne verwalten',
+    description: 'Kredite, Darlehen, Zinsen und Tilgungspläne verwalten',
     destination: 'loans',
-    keywords: 'kredit kredite darlehen bank tilgung zinsen',
+    keywords: 'kredit kredite darlehen finanzierung finanzieren bank darlehensgeber tilgung tilgungsplan tilgungsrate monatsrate zinsen zinssatz restschuld sondertilgung laufzeit annuität kredit erfassen',
   },
   {
     label: 'Steuerübersicht',
-    description: 'Steuern, EÜR und Steuerberaterdaten',
+    description: 'Steuern, EÜR, Steuerberaterdaten und steuerliche Übersicht',
     destination: 'tax',
-    keywords: 'steuer steuern steuerübersicht steuerberater eür afa',
+    keywords: 'steuer steuern steuerübersicht steuererklärung steuererklärungen steuerberater steuerberatung finanzamt eür einnahmenüberschussrechnung einnahmen überschussrechnung afa abschreibung abschreibungen werbungskosten steuerdaten export steuerreport jahresabschluss',
   },
 ];
 
@@ -62,9 +62,18 @@ export function findHelpPages(query) {
   if (terms.length === 0) return [];
 
   return pages
-    .filter((page) => {
-      const searchableText = normalize(`${page.label} ${page.description} ${page.keywords}`);
-      return terms.every((term) => searchableText.includes(term));
+    .map((page, index) => {
+      const words = normalize(`${page.label} ${page.description} ${page.keywords}`)
+        .split(/[^\p{Letter}\p{Number}]+/u)
+        .filter(Boolean);
+      const matches = terms.map((term) => words.find((word) => word === term || word.startsWith(term)));
+      return { page, index, matches };
     })
-    .slice(0, 5);
+    .filter(({ matches }) => matches.every(Boolean))
+    .sort((left, right) => {
+      const exactMatches = (matches) => matches.filter((word, index) => word === terms[index]).length;
+      return exactMatches(right.matches) - exactMatches(left.matches) || left.index - right.index;
+    })
+    .slice(0, 5)
+    .map(({ page }) => page);
 }

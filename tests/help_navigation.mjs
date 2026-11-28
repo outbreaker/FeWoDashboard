@@ -11,6 +11,15 @@ assert.equal(findHelpPages('Rechnung')[0]?.destination, 'documents');
 assert.equal(findHelpPages('Rechnungen hochladen')[0]?.destination, 'documents');
 assert.equal(findHelpPages('Handwerker')[0]?.destination, 'documents');
 assert.equal(findHelpPages('KREDITE')[0]?.destination, 'loans');
+assert.equal(findHelpPages('Fahrt erfassen')[0]?.destination, 'tax-travel');
+assert.equal(findHelpPages('Reise erfassen')[0]?.destination, 'tax-travel');
+assert.equal(findHelpPages('Ausgabe erfassen')[0]?.destination, 'finances');
+assert.equal(findHelpPages('Kosten verbuchen')[0]?.destination, 'finances');
+assert.equal(findHelpPages('Ferienhaus anlegen')[0]?.destination, 'properties');
+assert.equal(findHelpPages('Reservierung verwalten')[0]?.destination, 'bookings');
+assert.equal(findHelpPages('Rechnung hochladen')[0]?.destination, 'documents');
+assert.equal(findHelpPages('Steuerberater EÜR')[0]?.destination, 'tax');
+assert.equal(findHelpPages('Tilgungsplan Restschuld')[0]?.destination, 'loans');
 assert.deepEqual(findHelpPages('   '), []);
 assert.deepEqual(findHelpPages('unbekannter Suchbegriff'), []);
 
