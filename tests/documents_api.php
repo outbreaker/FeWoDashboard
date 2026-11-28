@@ -97,7 +97,7 @@ try {
     $request("/documents/{$other['id']}", 404, 'DELETE', session: 'documents-reader');
     $request("/documents/$id", 403, 'DELETE', csrf: 'invalid');
     $request("/documents/$id/extract", 403, 'POST', session: 'documents-reader');
-    $transaction = ['property_id' => 1, 'document_id' => $id, 'kind' => 'expense', 'category' => 'Strom', 'amount' => 42.50, 'transaction_date' => '2026-11-01'];
+    $transaction = ['property_id' => 1, 'document_id' => $id, 'kind' => 'expense', 'category' => 'Strom', 'amount' => 42.50, 'transaction_date' => '2026-11-01', 'description' => 'Stromrechnung'];
     $request('/transactions', 403, 'POST', json_encode($transaction), session: 'documents-reader');
     $request('/transactions', 404, 'POST', json_encode(array_merge($transaction, ['property_id' => 2])));
     $request('/transactions', 422, 'POST', json_encode(array_merge($transaction, ['document_id' => 'invalid'])));
@@ -106,7 +106,18 @@ try {
     $equal('Failed document link rolls back transaction', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), 0);
     $db->exec('DROP TRIGGER fail_document_link');
     $booking = $request('/transactions', 201, 'POST', json_encode($transaction));
-    $equal('Expense marker persists', $request('/documents?property_id=1')['documents'][0]['transaction_kind'], 'expense');
+    $listedDocument = $request('/documents?property_id=1', session: 'documents-reader')['documents'][0];
+    $equal('Linked document shows confirmed booking details', [$listedDocument['transaction_kind'], $listedDocument['transaction_category'], (float)$listedDocument['transaction_amount'], $listedDocument['document_date'], $listedDocument['description']], ['expense', 'Strom', 42.5, '2026-11-01', 'Stromrechnung']);
+    $listedTransaction = $request('/transactions?property_id=1&year=2026&month=11', session: 'documents-reader')['transactions'][0];
+    $equal('Transaction exposes linked document', [$listedTransaction['document_id'], $listedTransaction['document_name']], [$id, 'invoice.pdf']);
+    $equal('Other tenants do not expose linked transactions', $request('/transactions?property_id=2&year=2026&month=11')['transactions'], []);
+    $request('/transactions?property_id=2', 403, session: 'documents-reader');
+    $request("/documents/$id/download?tenant_id=1", 200, session: 'documents-reader', json: false);
+    $request("/documents/{$other['id']}/download", 404, session: 'documents-reader');
+    $updated = array_merge($transaction, ['amount' => 50, 'transaction_date' => '2026-11-02', 'description' => 'Korrigiert']);
+    $request("/transactions/{$booking['id']}", 200, 'PUT', json_encode($updated));
+    $updatedDocument = $request('/documents?property_id=1')['documents'][0];
+    $equal('Document reflects corrected booking details', [(float)$updatedDocument['transaction_amount'], $updatedDocument['document_date'], $updatedDocument['description']], [50.0, '2026-11-02', 'Korrigiert']);
     $report = $request('/tax/euer?property_id=1&year=2026', session: 'documents-reader');
     $equal('Tax report identifies linked document and transaction', [$report['entries'][0]['document_id'], $report['entries'][0]['transaction_id']], [$id, $booking['id']]);
     $equal('Different year does not include linked transaction', $request('/tax/euer?property_id=1&year=2025', session: 'documents-reader')['entries'], []);
@@ -119,6 +130,7 @@ try {
     $equal('Deleted document file is removed', is_file($directory . '/documents/' . str_replace('/', DIRECTORY_SEPARATOR, $key)), false);
     $equal('Deletion preserves transactions', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), 2);
     $equal('Deletion removes document links', (int)$db->query("SELECT COUNT(*) FROM document_transactions WHERE document_id = $id")->fetchColumn(), 0);
+    $equal('Transaction has no document after deletion', $request('/transactions?property_id=1')['transactions'][0]['document_id'], null);
     $equal('Deletion removes document hash', (int)$db->query("SELECT COUNT(*) FROM document_file_hashes WHERE document_id = $id")->fetchColumn(), 0);
     $request("/documents/$id/download", 404);
     $request("/documents/$id", 404, 'DELETE');

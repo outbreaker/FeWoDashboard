@@ -38,6 +38,8 @@ export interface Transaction {
   amount: string;
   transaction_date: string;
   description: string;
+  document_id: number | null;
+  document_name: string | null;
 }
 
 export interface DashboardData {

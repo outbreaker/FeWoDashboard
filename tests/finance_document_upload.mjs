@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [views, styles] = await Promise.all([
+const [views, styles, app, api] = await Promise.all([
   readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
+  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/api.ts', import.meta.url), 'utf8'),
 ]);
 
 assert.match(views, /Dokument hochladen &amp; analysieren/);
@@ -23,5 +25,24 @@ assert.match(views, /finance-analysis-backdrop" role="status" aria-live="polite"
 assert.match(views, /busyPhase === 'analyzing' \? 'Beleg wird analysiert'/);
 assert.match(styles, /\.finance-document-upload \{[^}]*min-height: 52px/);
 assert.match(styles, /\.finance-analysis-spinner \{[^}]*animation: finance-analysis-spin/);
+assert.match(views, /document\.transaction_category/);
+assert.match(views, /document\.transaction_amount/);
+assert.match(api, /document_id: number \| null/);
+assert.match(app, /onOpen=\{setDetailTransaction\}/);
+assert.match(app, /aria-label="Dokument hinterlegt"/);
+assert.match(app, /detailTransaction\.document_id \? <a className="button button-dark" href=\{apiUrl\(`\/documents\/\$\{detailTransaction\.document_id\}\/download`\)\}>Download<\/a>/);
+assert.match(styles, /\.button-dark \{[^}]*background: #50694c; color: #fffdf8;/);
+assert.match(app, /Kein Dokument hinterlegt/);
+assert.match(app, /onClick=\{\(\) => editTransaction\(detailTransaction\)\}/);
+assert.match(app, /onClick=\{\(\) => void deleteTransaction\(detailTransaction\)\}/);
+assert.match(app, /detailTransaction\?\.id === transaction\.id\) setDetailTransaction\(null\)/);
+assert.match(app, /event\.stopPropagation\(\)/);
+assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}/);
+assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}>[\s\S]*?<span className="document-icon">[\s\S]*?<span className="document-copy"><strong>\{document\.original_name\}<\/strong><small>[\s\S]*?<\/small>[\s\S]*?<\/button>\s*\{canRead\(document\)/);
+assert.match(styles, /\.document-open \{[^}]*display: flex; flex: 1;/);
+assert.match(views, /title="Dokumentdetails"/);
+assert.match(views, /properties\.find\(\(property\) => property\.id === detailDocument\.property_id\)\?\.name/);
+assert.match(views, /detailDocument\.document_date/);
+assert.match(views, /href=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download`\)\}>Download<\/a>/);
 
 console.log('Finance document upload, crop, and progress UI checks passed.');
