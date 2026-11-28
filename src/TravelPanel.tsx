@@ -378,9 +378,16 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         <label>Fahrtart<select value={tripType} disabled={busy || !!tripTemplate} onChange={(event) => setTripType(event.target.value as TripType)}><option value="round_trip">Hin- und Rückfahrt</option><option value="outbound">Nur Hinfahrt</option><option value="return">Nur Rückfahrt</option></select></label>
         {source === 'route' ? tripTemplate ? <p className="success-message">Hin: {taxMoney(Number(tripTemplate.outbound_km))} km · Zurück: {taxMoney(Number(tripTemplate.return_km))} km · Gesamt: {taxMoney(Number(tripTemplate.outbound_km) + Number(tripTemplate.return_km))} km</p> : <>
           <button type="button" className="button button-light" disabled={busy || !ready} onClick={() => void calculate()}>{calculatingRoute ? 'Straßenstrecke wird berechnet …' : 'Straßenstrecke berechnen'}</button>
-          {calculatingRoute && <p className="feature-note" role="status">Die Route wird beim Anbieter angefragt. Das kann einen Moment dauern.</p>}
+          {calculatingRoute && <div className="route-loading" role="status" aria-busy="true"><span className="route-spinner" aria-hidden="true" /><span className="route-loading-copy"><strong>Straßenstrecke wird berechnet</strong><small>Die Route wird beim Anbieter angefragt. Das kann einen Moment dauern.</small></span></div>}
           {routeError && <p className="form-error" role="alert">{routeError}</p>}
-          {validRoute && <p className="success-message">Hin: {taxMoney(tripType === 'return' ? 0 : validRoute.outbound_km)} km · Zurück: {taxMoney(tripType === 'outbound' ? 0 : validRoute.return_km)} km · Gesamt: {taxMoney((tripType === 'return' ? 0 : validRoute.outbound_km) + (tripType === 'outbound' ? 0 : validRoute.return_km))} km</p>}
+          {validRoute && <div className="route-result" role="status" aria-label="Ergebnis der Routenberechnung">
+            <div className="route-result-heading"><strong>Berechnete Straßenstrecke</strong><small>{routeProviderName(routeProvider)}</small></div>
+            <div className="route-result-distances">
+              <span><small>Hinfahrt</small><strong>{taxMoney(tripType === 'return' ? 0 : validRoute.outbound_km)} km</strong></span>
+              <span><small>Rückfahrt</small><strong>{taxMoney(tripType === 'outbound' ? 0 : validRoute.return_km)} km</strong></span>
+              <span className="route-result-total"><small>Gesamt</small><strong>{taxMoney((tripType === 'return' ? 0 : validRoute.outbound_km) + (tripType === 'outbound' ? 0 : validRoute.return_km))} km</strong></span>
+            </div>
+          </div>}
         </> : <>
           <div className="form-row">{tripType !== 'return' && <label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.outbound_km ?? ''} required /></label>}{tripType !== 'outbound' && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.return_km ?? ''} required /></label>}</div>
           <label>Quelle / Begründung<input name="distance_note" required maxLength={500} defaultValue={tripTemplate?.distance_note ?? ''} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label>
