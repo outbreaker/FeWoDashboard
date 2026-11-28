@@ -8,6 +8,16 @@ const [travel, styles] = await Promise.all([
 
 assert.match(travel, /editableProperties\.length > 0 && <button className="button button-dark" disabled=\{busy\} onClick=\{startNewTrip\}>＋ Fahrt erfassen<\/button>/);
 assert.match(travel, /const startNewTrip = \(\) => \{[\s\S]*?selectedEditableProperty\?\.id \?\? editableProperties\[0\]\?\.id/);
+assert.match(travel, /const source = sourceMode === 'auto' \? \(routeProviders\.openrouteservice \? 'route' : 'manual'\) : sourceMode/);
+assert.match(travel, /const routeProvider = sourceMode === 'auto' \? 'openrouteservice' : selectedRouteProvider/);
+assert.match(travel, /const startNewTrip = \(\) => \{[\s\S]*?setTripTemplate\(null\);\s*setSource\('auto'\)/);
+assert.match(travel, /if \(openTripRequest == null\) return;[\s\S]*?setTripTemplate\(null\); setSource\('auto'\)/);
+assert.match(travel, /const createTripFrom = \(trip: Trip\) => \{[\s\S]*?setSource\(trip\.distance_source === 'route' \? 'route' : 'manual'\);[\s\S]*?setRouteProvider\(trip\.route_provider === 'openrouteservice' \? 'openrouteservice' : 'google'\)/);
+assert.match(travel, /!providersReady \? <p className="feature-note" role="status">Routenanbieter werden geladen/);
+assert.match(travel, /catch\(\(error: unknown\) => \{ if \(active\) \{ setProvidersReady\(true\); onError\(message\(error\)\); \} \}\)/);
+assert.match(travel, /catch \(error\) \{ setRouteError\(message\(error\)\); \}/);
+assert.match(travel, /\{routeError && <p className="form-error" role="alert">\{routeError\}<\/p>\}/);
+assert.match(travel, /calculatingRoute \? 'Straßenstrecke wird berechnet/);
 assert.match(travel, /className="table-scroll travel-table-scroll" role="region" aria-label="Fahrtenliste" tabIndex=\{0\}/);
 assert.match(styles, /\.travel-table-scroll \{[^}]*width: 100%;[^}]*min-width: 0;[^}]*max-width: 100%;[^}]*overscroll-behavior-x: contain/);
 assert.match(styles, /\.travel-overview-heading \{[^}]*flex-wrap: wrap/);

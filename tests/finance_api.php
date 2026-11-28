@@ -571,8 +571,21 @@ try {
         return ['features' => [['geometry' => ['coordinates' => [12.35, 54.25]]]]];
     });
     parse_str((string)parse_url($geocodeUrl, PHP_URL_QUERY), $geocodeQuery);
+    $equal('OpenRouteService geocoding uses HeiGIT Pelias endpoint', parse_url($geocodeUrl, PHP_URL_SCHEME) . '://' . parse_url($geocodeUrl, PHP_URL_HOST) . parse_url($geocodeUrl, PHP_URL_PATH), 'https://api.heigit.org/pelias/v1/search');
     $equal('OpenRouteService geocoding is constrained to Germany', $geocodeQuery['boundary_country'] ?? null, 'DE');
+    $equal('OpenRouteService API key is not exposed in geocoding URL', isset($geocodeQuery['api_key']), false);
     $equal('OpenRouteService geocoding preserves longitude/latitude coordinates', $geocoded, [12.35, 54.25]);
+    $directionsRequest = [];
+    $distance = openrouteservice_distance([13.4, 52.5], [12.35, 54.25], 'test-ors-fixture-key', static function (string $url, string $key, array $payload) use (&$directionsRequest): array {
+        $directionsRequest = [$url, $key, $payload];
+        return ['routes' => [['summary' => ['distance' => 225432]]]];
+    });
+    $equal('OpenRouteService directions uses HeiGIT endpoint and preserves coordinate order', $directionsRequest, [
+        'https://api.heigit.org/openrouteservice/v2/directions/driving-car/json',
+        'test-ors-fixture-key',
+        ['coordinates' => [[13.4, 52.5], [12.35, 54.25]]],
+    ]);
+    $equal('OpenRouteService distance converts meters to kilometers', $distance, 225.43);
     $distanceError = openrouteservice_failure_message(400, ['error' => ['message' => 'Request parameters exceed the server configuration limits. The approximated route distance must not be greater than 6000000.0 meters.']], 'test-ors-fixture-key');
     $equal('OpenRouteService route limit explains likely geocoding mismatch', str_contains($distanceError, 'Adressen vermutlich einem falschen Ort'), true);
     putenv('OPENROUTESERVICE_API_KEY');

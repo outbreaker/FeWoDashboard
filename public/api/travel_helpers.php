@@ -148,8 +148,8 @@ function openrouteservice_api_request(string $url, string $key, ?array $payload 
 
 function openrouteservice_geocode(string $address, string $key, ?callable $request = null): array
 {
-    $url = 'https://api.openrouteservice.org/geocode/search?' . http_build_query([
-        'api_key' => $key, 'text' => $address, 'size' => 1, 'boundary.country' => 'DE',
+    $url = 'https://api.heigit.org/pelias/v1/search?' . http_build_query([
+        'text' => $address, 'size' => 1, 'boundary.country' => 'DE',
     ]);
     $result = $request === null ? openrouteservice_api_request($url, $key) : $request($url, $key);
     $coordinates = $result['features'][0]['geometry']['coordinates'] ?? null;
@@ -162,13 +162,13 @@ function openrouteservice_geocode(string $address, string $key, ?callable $reque
     return [(float)$coordinates[0], (float)$coordinates[1]];
 }
 
-function openrouteservice_distance(array $origin, array $destination, string $key): float
+function openrouteservice_distance(array $origin, array $destination, string $key, ?callable $request = null): float
 {
-    $result = openrouteservice_api_request(
-        'https://api.openrouteservice.org/v2/directions/driving-car/json',
-        $key,
-        ['coordinates' => [$origin, $destination]]
-    );
+    $url = 'https://api.heigit.org/openrouteservice/v2/directions/driving-car/json';
+    $payload = ['coordinates' => [$origin, $destination]];
+    $result = $request === null
+        ? openrouteservice_api_request($url, $key, $payload)
+        : $request($url, $key, $payload);
     $meters = $result['routes'][0]['summary']['distance'] ?? null;
     if (!is_numeric($meters) || !is_finite((float)$meters) || round((float)$meters / 1000, 2) <= 0 || $meters > 10000000) {
         throw new RuntimeException('OpenRouteService hat keine gültige Straßenstrecke gefunden. Bitte Start- und Zieladresse prüfen.');
