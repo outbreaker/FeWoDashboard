@@ -42,6 +42,10 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
     }
     if ($method === 'GET' && $resource === 'invitations' && $targetId === null) {
         tenant_access($db, $user, $tenantId, 'manage');
+        $cleanup = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "DELETE FROM tenant_invitations WHERE tenant_id = ? AND used_at IS NULL AND revoked_at <= datetime('now', '-30 days')"
+            : 'DELETE FROM tenant_invitations WHERE tenant_id = ? AND used_at IS NULL AND revoked_at <= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 30 DAY)';
+        $db->prepare($cleanup)->execute([$tenantId]);
         $expiration = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
             ? "datetime(created_at, '+7 days')"
             : 'DATE_ADD(created_at, INTERVAL 7 DAY)';
@@ -185,7 +189,14 @@ if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:
                 $db->commit();
                 respond(['code' => $code, 'email_sent' => $email !== ''], 201);
             } elseif ($resource === 'invitations' && $method === 'DELETE' && $targetId !== null) {
-                $db->prepare('UPDATE tenant_invitations SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND used_at IS NULL')->execute([$targetId, $tenantId]);
+                $query = $db->prepare('SELECT revoked_at, used_at FROM tenant_invitations WHERE id = ? AND tenant_id = ?');
+                $query->execute([$targetId, $tenantId]);
+                $invitation = $query->fetch();
+                if ($invitation && $invitation['revoked_at'] !== null && $invitation['used_at'] === null) {
+                    $db->prepare('DELETE FROM tenant_invitations WHERE id = ? AND tenant_id = ? AND revoked_at IS NOT NULL AND used_at IS NULL')->execute([$targetId, $tenantId]);
+                } else {
+                    $db->prepare('UPDATE tenant_invitations SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ? AND used_at IS NULL AND revoked_at IS NULL')->execute([$targetId, $tenantId]);
+                }
             } elseif ($resource === 'members' && $targetId !== null && in_array($method, ['PUT', 'DELETE'], true)) {
                 $role = $input['role'] ?? '';
                 if ($method === 'PUT' && !in_array($role, ['owner', 'user', 'viewer'], true)) throw new DomainException('Ungültige Mandantenrolle.', 422);

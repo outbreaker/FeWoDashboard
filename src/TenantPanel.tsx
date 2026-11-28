@@ -202,7 +202,9 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
             setDetail(null);
             const request = ++detailRequest.current;
             void api<{ invitation: InvitationDetail }>(`/tenants/${managing.id}/invitations/${invitation.id}`).then((result) => { if (request === detailRequest.current) setDetail(result.invitation); }).catch((issue) => { if (request === detailRequest.current) fail(issue); });
-          }}>{invitation.created_at}</button></td><td>{invitation.expires_at}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : invitation.expired ? 'Abgelaufen' : 'Offen'}</td><td>{!invitation.used_at && !invitation.revoked_at && <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>}</td></tr>)}</tbody></table></div>
+          }}>{invitation.created_at}</button></td><td>{invitation.expires_at}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : invitation.expired ? 'Abgelaufen' : 'Offen'}</td><td>{!invitation.used_at && (invitation.revoked_at ? <button className="text-button" disabled={busy} onClick={() => {
+            if (window.confirm('Diese widerrufene Einladung endgültig löschen?')) void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); });
+          }}>Löschen</button> : <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>)}</td></tr>)}</tbody></table></div>
           {detail && <div className="modal-form">
             <h4>Einladung vom {detail.created_at}</h4>
             <p>Rolle: {tenantRoleLabels[detail.role]}</p>
