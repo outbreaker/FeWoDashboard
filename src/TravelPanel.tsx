@@ -33,6 +33,8 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [trips, setTrips] = useState<Trip[]>([]);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [calculatingRoute, setCalculatingRoute] = useState(false);
+  const [routeError, setRouteError] = useState('');
   const [source, setSource] = useState<'route' | 'manual'>('manual');
   const [routeProvider, setRouteProvider] = useState<'google' | 'openrouteservice'>('google');
   const [routeProviders, setRouteProviders] = useState({ google: false, openrouteservice: false });
@@ -107,13 +109,13 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     finally { setBusy(false); }
   };
   const calculate = async () => {
-    setBusy(true); setRoute(null);
+    setBusy(true); setCalculatingRoute(true); setRouteError(''); setRoute(null);
     try {
       const calculated = await api<{ outbound_km: number; return_km: number }>('/trips/route', 'POST', { property_id: Number(propertyId), provider: routeProvider });
       setRoute({ ...calculated, propertyId, address: property?.address ?? '', provider: routeProvider });
     }
-    catch (error) { onError(message(error)); }
-    finally { setBusy(false); }
+    catch (error) { setRouteError(message(error)); }
+    finally { setBusy(false); setCalculatingRoute(false); }
   };
   const saveTrip = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget); const element = event.currentTarget;
@@ -350,12 +352,12 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="trip-modal-title">
       <button type="button" className="modal-close" onClick={closeTripForm} aria-label="Schließen">×</button>
       <span className="eyebrow">WOHNUNGSEINSTELLUNGEN &amp; FAHRTEN</span><h2 id="trip-modal-title">{tripTemplate ? 'Neue Fahrt aus bestehender Fahrt' : 'Fahrt zum Objekt erfassen'}</h2>
-      <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => setPropertyId(event.target.value)}>{editableProperties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => { setPropertyId(event.target.value); setRouteError(''); }}>{editableProperties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       {property && !tripTemplate && <p className="feature-note">Ziel: {property.address || 'Bitte zuerst die Wohnungsadresse ergänzen.'}</p>}
       {tripTemplate && <p className="feature-note">Startadresse: {tripTemplate.origin_address} · Zieladresse: {tripTemplate.destination_address}</p>}
       {property?.can_edit && <>
         <form className="modal-form" onSubmit={saveOrigin}>
-          <label>Meine Startadresse für diese Wohnung<input name="origin_address" required maxLength={255} value={origin} disabled={busy || !originReady} onChange={(event) => { setOrigin(event.target.value); setRoute(null); }} placeholder="Straße, Hausnummer, PLZ, Ort" /></label>
+          <label>Meine Startadresse für diese Wohnung<input name="origin_address" required maxLength={255} value={origin} disabled={busy || !originReady} onChange={(event) => { setOrigin(event.target.value); setRoute(null); setRouteError(''); }} placeholder="Straße, Hausnummer, PLZ, Ort" /></label>
           <button type="submit" className="button button-light" disabled={busy || !originReady}>Startadresse speichern</button>
         </form>
         <p className="feature-note">Die Startadresse wird je Benutzer und Wohnung gespeichert. Für eine Straßenstrecke werden Start- und Zieladresse an den gewählten Routenanbieter übermittelt. Routen sind Vorschläge; abweichende tatsächliche Kilometer bitte manuell belegen.</p>
@@ -363,12 +365,21 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         <div className="form-row"><label>Datum Hinfahrt<input name="trip_date" type="date" min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>{tripType !== 'outbound' && <label>Datum Rückfahrt<input name="return_date" type="date" min={`${year}-01-01`} max={`${Math.min(year + 1, 2100)}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>}<label>Zweck<input name="purpose" required maxLength={500} defaultValue={tripTemplate?.purpose ?? ''} placeholder="z. B. Reparatur, Übergabe, Kontrolle" /></label></div>
         <label>Strecke<select value={source === 'manual' ? 'manual' : routeProvider} disabled={busy || !!tripTemplate} onChange={(event) => {
           const value = event.target.value;
+          setRouteError('');
           if (value === 'manual') { setSource('manual'); setRoute(null); }
           else if (value === 'google' || value === 'openrouteservice') { setSource('route'); setRouteProvider(value); setRoute(null); }
         }}><option value="manual">Tatsächliche Kilometer manuell mit Quelle</option>{(routeProviders.google || tripTemplate?.distance_source === 'route' && (!tripTemplate.route_provider || tripTemplate.route_provider === 'google')) && <option value="google">Google Maps: Straßenroute berechnen</option>}{(routeProviders.openrouteservice || tripTemplate?.route_provider === 'openrouteservice') && <option value="openrouteservice">OpenRouteService: Straßenroute berechnen</option>}</select></label>
         {(source === 'route' && routeProvider === 'openrouteservice' || tripTemplate?.route_provider === 'openrouteservice') && <p className="feature-note">Kartendaten: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap-Mitwirkende</a>.</p>}
         <label>Fahrtart<select value={tripType} disabled={busy || !!tripTemplate} onChange={(event) => setTripType(event.target.value as TripType)}><option value="round_trip">Hin- und Rückfahrt</option><option value="outbound">Nur Hinfahrt</option><option value="return">Nur Rückfahrt</option></select></label>
-        {source === 'route' ? tripTemplate ? <p className="success-message">Hin: {taxMoney(Number(tripTemplate.outbound_km))} km · Zurück: {taxMoney(Number(tripTemplate.return_km))} km · Gesamt: {taxMoney(Number(tripTemplate.outbound_km) + Number(tripTemplate.return_km))} km</p> : <><button type="button" className="button button-light" disabled={busy || !ready} onClick={() => void calculate()}>Straßenstrecke berechnen</button>{validRoute && <p className="success-message">Hin: {taxMoney(tripType === 'return' ? 0 : validRoute.outbound_km)} km · Zurück: {taxMoney(tripType === 'outbound' ? 0 : validRoute.return_km)} km · Gesamt: {taxMoney((tripType === 'return' ? 0 : validRoute.outbound_km) + (tripType === 'outbound' ? 0 : validRoute.return_km))} km</p>}</> : <><div className="form-row">{tripType !== 'return' && <label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.outbound_km ?? ''} required /></label>}{tripType !== 'outbound' && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.return_km ?? ''} required /></label>}</div><label>Quelle / Begründung<input name="distance_note" required maxLength={500} defaultValue={tripTemplate?.distance_note ?? ''} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label></>}
+        {source === 'route' ? tripTemplate ? <p className="success-message">Hin: {taxMoney(Number(tripTemplate.outbound_km))} km · Zurück: {taxMoney(Number(tripTemplate.return_km))} km · Gesamt: {taxMoney(Number(tripTemplate.outbound_km) + Number(tripTemplate.return_km))} km</p> : <>
+          <button type="button" className="button button-light" disabled={busy || !ready} onClick={() => void calculate()}>{calculatingRoute ? 'Straßenstrecke wird berechnet …' : 'Straßenstrecke berechnen'}</button>
+          {calculatingRoute && <p className="feature-note" role="status">Die Route wird beim Anbieter angefragt. Das kann einen Moment dauern.</p>}
+          {routeError && <p className="form-error" role="alert">{routeError}</p>}
+          {validRoute && <p className="success-message">Hin: {taxMoney(tripType === 'return' ? 0 : validRoute.outbound_km)} km · Zurück: {taxMoney(tripType === 'outbound' ? 0 : validRoute.return_km)} km · Gesamt: {taxMoney((tripType === 'return' ? 0 : validRoute.outbound_km) + (tripType === 'outbound' ? 0 : validRoute.return_km))} km</p>}
+        </> : <>
+          <div className="form-row">{tripType !== 'return' && <label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.outbound_km ?? ''} required /></label>}{tripType !== 'outbound' && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.return_km ?? ''} required /></label>}</div>
+          <label>Quelle / Begründung<input name="distance_note" required maxLength={500} defaultValue={tripTemplate?.distance_note ?? ''} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label>
+        </>}
         {!ready && !tripTemplate && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
         <button className="button button-dark" disabled={busy || (!tripTemplate && !ready) || (source === 'route' && !tripTemplate && !validRoute)}>Fahrt speichern</button>
       </form>
