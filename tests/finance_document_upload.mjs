@@ -38,6 +38,8 @@ assert.match(app, /onClick=\{\(\) => void deleteTransaction\(detailTransaction\)
 assert.match(app, /detailTransaction\?\.id === transaction\.id\) setDetailTransaction\(null\)/);
 assert.match(app, /event\.stopPropagation\(\)/);
 assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}/);
+assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}>[\s\S]*?<span className="document-icon">[\s\S]*?<span className="document-copy"><strong>\{document\.original_name\}<\/strong><small>[\s\S]*?<\/small>[\s\S]*?<\/button>\s*\{canRead\(document\)/);
+assert.match(styles, /\.document-open \{[^}]*display: flex; flex: 1;/);
 assert.match(views, /title="Dokumentdetails"/);
 assert.match(views, /properties\.find\(\(property\) => property\.id === detailDocument\.property_id\)\?\.name/);
 assert.match(views, /detailDocument\.document_date/);

@@ -396,7 +396,7 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .document-booked { flex-shrink: 0; padding: 5px 7px; border-radius: 7px; background: #eff4ef; color: #547a5c; font-size: 12px; font-weight: 700; }
 .document-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
 .document-copy strong { overflow: hidden; color: var(--ink); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
-.document-open { width: fit-content; max-width: 100%; overflow: hidden; padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 10px; font-weight: 600; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.document-open { display: flex; flex: 1; align-items: center; min-width: 0; gap: 11px; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .document-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .document-copy small { overflow: hidden; color: #929e96; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .transaction-detail-actions { justify-content: flex-end; margin-top: 20px; }
@@ -602,6 +602,7 @@ input::placeholder { color: #aeb7b0; }
   .avatar-settings-actions { width: 100%; }
   .avatar-settings-actions .button { flex: 1; }
   .document-row { gap: 7px; }
+  .document-open { gap: 7px; }
   .document-row .text-button { padding: 4px; font-size: 8px; white-space: nowrap; }
   .property-grid { grid-template-columns: 1fr; gap: 11px; }
   .property-cover { height: 160px; }
