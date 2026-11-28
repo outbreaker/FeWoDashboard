@@ -807,7 +807,12 @@ try {
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
-        $query = "SELECT t.id, t.property_id, p.name AS property_name, t.kind, t.category, t.amount, t.transaction_date, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$visiblePropertySql})";
+        $query = "SELECT t.id, t.property_id, p.name AS property_name, t.kind, t.category, t.amount, t.transaction_date, t.description,
+            d.id AS document_id, d.original_name AS document_name
+            FROM transactions t JOIN properties p ON p.id = t.property_id
+            LEFT JOIN document_transactions dt ON dt.transaction_id = t.id
+            LEFT JOIN documents d ON d.id = dt.document_id AND d.property_id = t.property_id
+            WHERE t.property_id IN ({$visiblePropertySql})";
         $params = [];
         if ($propertyId !== null) {
             $query .= ' AND t.property_id = ?';
@@ -1350,15 +1355,21 @@ try {
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
-        $query = "SELECT d.id, d.property_id, d.document_type, d.description, d.document_date, d.original_name, d.mime_type, d.created_at,
-            (SELECT t.kind FROM document_transactions dt JOIN transactions t ON t.id = dt.transaction_id WHERE dt.document_id = d.id) AS transaction_kind
-            FROM documents d WHERE d.property_id IN ({$visiblePropertySql})";
+        $query = "SELECT d.id, d.property_id, d.document_type,
+            COALESCE(NULLIF(d.description, ''), t.description, '') AS description,
+            COALESCE(d.document_date, t.transaction_date) AS document_date,
+            d.original_name, d.mime_type, d.created_at,
+            t.kind AS transaction_kind, t.category AS transaction_category, t.amount AS transaction_amount
+            FROM documents d
+            LEFT JOIN document_transactions dt ON dt.document_id = d.id
+            LEFT JOIN transactions t ON t.id = dt.transaction_id AND t.property_id = d.property_id
+            WHERE d.property_id IN ({$visiblePropertySql})";
         $params = [];
         if ($propertyId !== null) {
-            $query .= ' AND property_id = ?';
+            $query .= ' AND d.property_id = ?';
             $params[] = $propertyId;
         }
-        $query .= ' ORDER BY created_at DESC';
+        $query .= ' ORDER BY d.created_at DESC';
         $statement = $db->prepare($query);
         $statement->execute($params);
         respond(['documents' => $statement->fetchAll()]);
