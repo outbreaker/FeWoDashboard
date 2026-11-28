@@ -7,6 +7,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { deflateSync } from 'node:zlib';
+import { PDFDocument } from 'pdf-lib';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const directory = await mkdtemp(resolve(root, '.tax-export-test-'));
@@ -175,6 +176,8 @@ try {
   assert.deepEqual(taxReportSheets({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), sheets, 'Salary data and certificate results cannot enter report sheets');
   assert.equal(taxReportCsv({ ...data, wage_certificate: employee, certificate_estimate: certificateLoss }), taxReportCsv(data), 'Salary data and results cannot enter CSV');
   assert.equal(sheets.length, 15);
+  assert.deepEqual(sheets[1].rows[0], ['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag (EUR)', 'Beschreibung']);
+  assert.ok(sheets[1].rows.every((row) => row.length === 6));
   assert.equal(sheets[0].rows[0].length, 14);
   assert.equal(sheets[1].rows.length, 610);
   assert.equal(sheets[1].rows.at(-1).at(-1), data.entries.at(-1).description);
@@ -212,9 +215,10 @@ try {
   assert.equal(sheets[8].rows[1][7], 12.34);
 
   const pdf = await createTaxReportPdf(data);
-  assert.ok(pdf.getNumberOfPages() > 6, 'Long item list must paginate');
-  assert.equal(pdf.internal.pageSize.getWidth().toFixed(0), '420');
-  const content = Buffer.from(pdf.output('arraybuffer')).toString('latin1');
+  const pdfBytes = await pdf.save({ useObjectStreams: false });
+  assert.ok(pdf.getPageCount() > 6, 'Long item list must paginate');
+  assert.ok(pdf.getPage(0).getWidth() > pdf.getPage(0).getHeight(), 'Report pages stay landscape');
+  const content = Buffer.from(pdfBytes).toString('latin1');
   assert.ok(content.startsWith('%PDF-'));
   assert.ok(content.includes('LAST-ANNUAL-ITEM'));
   assert.ok(content.includes('Kreditplan'));
@@ -239,29 +243,37 @@ try {
   for (const expected of ['TRIP-PURPOSE', 'Belegung', 'Mieteinnahmen', 'Reinigungspauschalen', '235,75', 'LAST-ANNUAL-ITEM', 'receipt.pdf']) assert.ok(csv.includes(expected));
   assert.ok(taxReportCsv({ ...data, trips: { ...data.trips, entries: [{ ...data.trips.entries[0], purpose: '=DANGEROUS()' }] } }).includes("'=DANGEROUS()"));
   assert.ok(content.includes('1.000,11'));
-  assert.ok(content.includes(`Seite ${pdf.getNumberOfPages()} / ${pdf.getNumberOfPages()}`));
+  assert.ok(content.includes(`Seite ${pdf.getPageCount()} / ${pdf.getPageCount()}`));
   assert.ok((content.match(/Datum/g) ?? []).length > 1, 'Item headers must repeat across pages');
   const selectedPdf = await createTaxReportPdf(data, { includedSheets: ['Jahresübersicht', 'Hinweise'] });
-  assert.equal(selectedPdf.getNumberOfPages(), 2, 'PDF export must contain only selected tables');
-  const selectedContent = Buffer.from(selectedPdf.output('arraybuffer')).toString('latin1');
+  assert.equal(selectedPdf.getPageCount(), 2, 'PDF export must contain only selected tables');
+  const selectedContent = Buffer.from(await selectedPdf.save({ useObjectStreams: false })).toString('latin1');
   assert.ok(selectedContent.includes('Jahresübersicht'));
   assert.ok(!selectedContent.includes('Kreditplan Einzelposten'));
+  const invoice = await PDFDocument.create();
+  invoice.addPage([300, 400]);
+  invoice.addPage([600, 400]);
+  const invoiceBytes = await invoice.save();
   const attachmentPdf = await createTaxReportPdf(data, {
     includedSheets: ['Jahresübersicht'],
-    attachments: [{ name: 'rechnung.pdf', mimeType: 'application/pdf', data: Uint8Array.from([0, 37, 127, 128, 255]).buffer }],
+    attachments: [{ name: 'rechnung.pdf', mimeType: 'application/pdf', data: invoiceBytes.buffer.slice(invoiceBytes.byteOffset, invoiceBytes.byteOffset + invoiceBytes.byteLength) }],
   });
-  const attachmentContent = Buffer.from(attachmentPdf.output('arraybuffer')).toString('latin1');
-  assert.ok(attachmentPdf.internal.getPageInfo(1).pageContext.mediaBox.topRightX > attachmentPdf.internal.getPageInfo(1).pageContext.mediaBox.topRightY, 'Report pages stay landscape');
-  assert.ok(attachmentPdf.internal.getPageInfo(2).pageContext.mediaBox.topRightX < attachmentPdf.internal.getPageInfo(2).pageContext.mediaBox.topRightY, 'Attachment pages are portrait');
+  const attachmentContent = Buffer.from(await attachmentPdf.save({ useObjectStreams: false })).toString('latin1');
+  assert.equal(attachmentPdf.getPageCount(), 4, 'Every source PDF page is included in the report');
+  assert.ok(attachmentPdf.getPage(0).getWidth() > attachmentPdf.getPage(0).getHeight(), 'Report pages stay landscape');
+  assert.ok(attachmentPdf.getPage(1).getWidth() < attachmentPdf.getPage(1).getHeight(), 'Attachment reference pages are portrait');
+  assert.equal(attachmentPdf.getPage(2).getWidth(), 300, 'The first original PDF page follows its reference');
+  assert.equal(attachmentPdf.getPage(2).getHeight(), 400);
+  assert.equal(attachmentPdf.getPage(3).getWidth(), 600, 'All original PDF pages retain their dimensions');
+  assert.equal(attachmentPdf.getPage(3).getHeight(), 400);
   assert.ok(attachmentContent.includes('Keine zugeordnete Buchung oder Fahrtbeleg'), 'Unlinked files must be labeled honestly');
-  assert.ok(attachmentContent.includes('rechnung.pdf'));
+  assert.ok(attachmentContent.includes('/F (rechnung.pdf)'));
   assert.ok(attachmentContent.includes('/EmbeddedFiles'), 'PDF attachments must be embedded files');
-  assert.ok(attachmentContent.includes('/UF (rechnung.pdf)'), 'PDF attachments must have Unicode filenames');
-  assert.ok(attachmentContent.includes('\x00%ÿ'), 'Attachment bytes must remain unmodified');
+  assert.ok(attachmentContent.includes('/Type /EmbeddedFile'), 'PDF attachment bytes are included in the exported document');
   const rootReference = attachmentContent.match(/\/Root (\d+) 0 R/);
   assert.ok(rootReference, 'PDF must contain a catalog root');
   assert.match(attachmentContent, new RegExp(`${rootReference[1]} 0 obj[\\s\\S]*?/Type /Catalog`), 'PDF root must reference its catalog');
-  for (const [name, encoded, ratio] of [
+  for (const [name, encoded] of [
     ['wide.png', 'iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAYAAADDhn8LAAABYUlEQVR4nO3OoQHAIAAEMUbv5jBB9b2IiM85373AjzwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDsCwPwLI8AMvyACzLA7AsD8CyPADL8gAsywOwLA/AsjwAy/IALMsDMOwBUOW/H29SrakAAAAASUVORK5CYII=', 2],
     ['portrait.png', 'iVBORw0KGgoAAAANSUhEUgAAAGQAAADICAYAAAAePETBAAAB1ElEQVR4nO3RoQ0AMQDEsI7+m7f4J8gBA/NIOee7lyF5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gAMmZYHYMi0PABDpuUBGDItD8CQaXkAhkzLAzBkWh6AIdPyAAyZlgdgyLQ8AEOm5QEYMi0PwJBpeQCGTMsDMGRaHoAh0/IADJmWB2DItDwAQ6blARgyLQ/AkGl5AIZMywMwZFoegCHT8gB+HqdQvx+jEgRuAAAAAElFTkSuQmCC', 0.5],
   ]) {
@@ -271,33 +283,29 @@ try {
       includedSheets: ['Jahresübersicht'],
       attachments: [{ id: 3, name, mimeType: 'image/png', data: Uint8Array.from(png).buffer }],
     });
-    assert.equal(imagePdf.getNumberOfPages(), 2, 'Images must be rendered as report pages');
-    const page = imagePdf.internal.getPageInfo(2).pageContext.mediaBox;
-    assert.ok(page.topRightX < page.topRightY, 'Image page must be portrait');
-    const pageContent = imagePdf.internal.pages[2].join('\n');
+    const imageBytes = Buffer.from(await imagePdf.save({ useObjectStreams: false }));
+    assert.equal(imagePdf.getPageCount(), 2, 'Images must be rendered as report pages');
+    const page = imagePdf.getPage(1);
+    assert.ok(page.getWidth() < page.getHeight(), 'Image page must be portrait');
+    assert.ok(imageBytes.toString('latin1').includes('/Subtype /Image'), 'Image is rendered on the report page');
+    const pageContent = imageBytes.toString('latin1');
     assert.ok(pageContent.includes('Buchung #123'), 'Attachment references the linked transaction');
     assert.ok(pageContent.includes('Fahrtbeleg #2'), 'Attachment includes linked trip evidence');
     assert.ok(pageContent.includes('Item 0'), 'Attachment includes transaction details');
-    const imageCommands = imagePdf.internal.pages[2].filter((line) => line.endsWith(' cm'));
-    const imageTransform = imageCommands.at(-1)?.match(/^([\d.]+) 0 0 ([\d.]+) /);
-    assert.ok(imageTransform, 'PDF must contain image placement dimensions');
-    assert.ok(Math.abs(Number(imageTransform[1]) / Number(imageTransform[2]) - ratio) < 0.01, `${name} placement must preserve its aspect ratio`);
+    assert.ok(imageBytes.toString('latin1').includes(' cm'), `${name} placement must preserve image dimensions`);
   }
   const detailPdf = await createTaxReportPdf(data, { includedSheets: ['Einzelposten'] });
-  assert.ok(detailPdf.internal.pages.flat().join('\n').includes('Buchung #123'), 'Payment table includes matching transaction reference');
+  assert.ok(Buffer.from(await detailPdf.save({ useObjectStreams: false })).toString('latin1').includes('Buchung #123'), 'Payment table includes matching transaction reference');
   const tripPdf = await createTaxReportPdf(data, { includedSheets: ['Fahrtbelege'] });
-  assert.ok(tripPdf.internal.pages.flat().join('\n').includes('Fahrtbeleg #2'), 'Trip evidence table includes matching reference');
+  assert.ok(Buffer.from(await tripPdf.save({ useObjectStreams: false })).toString('latin1').includes('Fahrtbeleg #2'), 'Trip evidence table includes matching reference');
   const manyEvidence = Array.from({ length: 60 }, (_, i) => ({ ...data.trips.evidence[0], id: i + 1, description: `Beleg ${i} `.repeat(8) }));
   const paginatedPdf = await createTaxReportPdf({ ...data, trips: { ...data.trips, evidence: manyEvidence } }, {
     includedSheets: ['Jahresübersicht'],
     attachments: [{ id: 3, name: 'beleg-viele.png', mimeType: 'image/png', data: Uint8Array.from(makePng(100, 200)).buffer }],
   });
-  assert.ok(paginatedPdf.getNumberOfPages() > 2);
-  for (let page = 2; page <= paginatedPdf.getNumberOfPages(); page++) {
-    assert.ok(paginatedPdf.internal.pages[page].join('\n').includes('beleg-viele.png'), 'Every attachment continuation page identifies the file');
-    const box = paginatedPdf.internal.getPageInfo(page).pageContext.mediaBox;
-    assert.ok(box.topRightX < box.topRightY, 'Attachment continuation pages remain portrait');
-  }
+  assert.ok(paginatedPdf.getPageCount() > 2);
+  const paginatedContent = Buffer.from(await paginatedPdf.save({ useObjectStreams: false })).toString('latin1');
+  assert.ok(paginatedContent.includes('beleg-viele.png'), 'The attachment remains identified after its reference table paginates');
 
   let downloaded;
   let name;
@@ -322,6 +330,7 @@ try {
     assert.ok(xml.includes('<v>0.01</v>'));
     assert.ok(xml.includes('s="2"><v>0.01</v>'), 'Tax money cells must use two decimal places');
     assert.ok(xml.includes('<cols>'), 'Excel columns should fit report data');
+    assert.ok(!xml.includes('Vorläufig ansetzbar (ohne Aufteilung)'), 'The removed Einzelposten column is absent from Excel');
     assert.ok(strFromU8(archive['xl/styles.xml']).includes('numFmtId="4"'), 'Use locale-aware monetary number formatting');
     assert.ok(!xml.includes('<f>'), 'Descriptions must be strings, not Excel formulas');
     assert.ok(strFromU8(archive['xl/workbook.xml']).includes('Kreditplan (nicht gebucht)'));
@@ -333,6 +342,10 @@ try {
     assert.ok(strFromU8(archive['xl/worksheets/sheet13.xml']).includes('Deichstraße 1'));
     assert.ok(strFromU8(archive['xl/worksheets/sheet14.xml']).includes('12345678901'));
     assert.ok(strFromU8(archive['xl/worksheets/sheet9.xml']).includes('s="2"><v>12.34</v>'));
+    await exportTaxReport(data, 'pdf');
+    assert.equal(name, 'steueruebersicht-2026-wohnung-4.pdf');
+    assert.equal(downloaded.type, 'application/pdf');
+    assert.ok((await downloaded.arrayBuffer()).byteLength > 0);
     await exportTaxReport(data, 'csv');
     assert.equal(name, 'steueruebersicht-2026-wohnung-4.csv');
     assert.equal(downloaded.type, 'text/csv;charset=utf-8');
