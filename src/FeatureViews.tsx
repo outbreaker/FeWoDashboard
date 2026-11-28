@@ -89,7 +89,8 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
         interest_rate: Number(form.get('interest_rate')),
         ...(paymentMode === 'fixed'
           ? { monthly_payment: Number(form.get('monthly_payment')) }
-          : { repayment_rate: Number(form.get('repayment_rate')), term_months: Number(form.get('term_months')) }),
+          : { repayment_rate: Number(form.get('repayment_rate')) }),
+        term_months: Number(form.get('term_months')),
         start_date: form.get('start_date'),
       });
       setShowForm(false); setEditLoan(null); setRefresh((value) => value + 1);
@@ -136,8 +137,8 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
     <FeatureHeading eyebrow="FINANZIERUNG" title="Kredite" description="Tilgungsplan, Zinsanteil und Sondertilgungen je Ferienwohnung." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => { setEditLoan(null); setPaymentMode('repayment'); setShowForm(true); }}>＋ Kredit erfassen</button> : undefined} />
     {loans.length === 0 ? <EmptyFeature text="Noch keine Kredite erfasst." /> : loans.map((loan) => <article className="panel feature-card" key={loan.id}>
       <div className="feature-card-heading"><div><span className="eyebrow">{loan.property_name}</span><h2>{loan.bank}</h2>{loan.closed_on && <span className="eyebrow">Beendet am {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.closed_on}T12:00:00`))} · {loan.close_reason === 'refinancing' ? 'Umschuldung' : 'Sonderkündigung'}</span>}</div><button className="text-button" onClick={() => setExpanded(expanded === loan.id ? null : loan.id)}>{expanded === loan.id ? 'Plan schließen' : 'Tilgungsplan'} ↓</button></div>
-      <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Ende Plan</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
-      <p className="feature-note">{loan.interest_rate} % Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${loan.repayment_rate} % anfängliche Tilgung`} · {loan.start_date ? `Ratenbeginn ${new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}` : 'Ratenbeginn noch nicht festgelegt'}</p>
+      <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Laufzeitende</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
+      <p className="feature-note">{loan.interest_rate} % Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${loan.repayment_rate} % anfängliche Tilgung`} · {loan.term_months ? `Laufzeit ${loan.term_months} Monate` : 'Laufzeit nicht festgelegt'} · {loan.start_date ? `Ratenbeginn ${new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}` : 'Ratenbeginn noch nicht festgelegt'}</p>
       {properties.some((property) => property.id === loan.property_id && property.can_edit) && <div className="feature-actions">
         {!loan.closed_on && <><button className="text-button" onClick={() => { setEditLoan(loan); setPaymentMode(loan.fixed_payment ? 'fixed' : 'repayment'); setShowForm(true); }}>{loan.start_date ? 'Kredit bearbeiten' : 'Ratenbeginn festlegen'}</button><button className="text-button" onClick={() => setAddExtra(loan.id)}>＋ Sondertilgung erfassen</button><button className="text-button" onClick={() => setCloseLoan(loan)}>Kredit beenden</button></>}
         <button className="text-button" onClick={() => deleteLoan(loan)}>Kredit löschen</button>
@@ -179,7 +180,10 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
         </div>
         <label>Berechnung<select value={paymentMode} onChange={(event) => { setPaymentMode(event.target.value as typeof paymentMode); setLoanError(null); }}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>
         {paymentMode === 'fixed'
-          ? <label>Monatliche Rate<CurrencyInput name="monthly_payment" min="0.01" required defaultValue={editLoan?.fixed_payment ? editLoan.monthly_payment : undefined} aria-invalid={Boolean(loanError?.fields?.monthly_payment)} />{loanError?.fields?.monthly_payment && <small className="form-error">{loanError.fields.monthly_payment}</small>}</label>
+          ? <div className="form-row">
+            <label>Monatliche Rate<CurrencyInput name="monthly_payment" min="0.01" required defaultValue={editLoan?.fixed_payment ? editLoan.monthly_payment : undefined} aria-invalid={Boolean(loanError?.fields?.monthly_payment)} />{loanError?.fields?.monthly_payment && <small className="form-error">{loanError.fields.monthly_payment}</small>}</label>
+            <label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue={editLoan ? editLoan.term_months || 600 : 120} required aria-invalid={Boolean(loanError?.fields?.term_months)} />{loanError?.fields?.term_months && <small className="form-error">{loanError.fields.term_months}</small>}</label>
+          </div>
           : <div className="form-row">
             <label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue={editLoan ? editLoan.term_months : 360} required aria-invalid={Boolean(loanError?.fields?.term_months)} />{loanError?.fields?.term_months && <small className="form-error">{loanError.fields.term_months}</small>}</label>
             <label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required defaultValue={editLoan?.repayment_rate} aria-invalid={Boolean(loanError?.fields?.repayment_rate)} />{loanError?.fields?.repayment_rate && <small className="form-error">{loanError.fields.repayment_rate}</small>}</label>

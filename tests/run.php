@@ -80,6 +80,11 @@ $pendingLoan = build_loan_schedule(['principal' => '120000', 'interest_rate' => 
 $cases[] = ['loan without repayment start has no schedule', $pendingLoan['schedule'], []];
 $cases[] = ['loan without repayment start retains its balance', $pendingLoan['remaining_balance'], 120000.0];
 $cases[] = ['loan input accepts an unset repayment start', loan_input_values(['bank' => 'Test', 'principal' => 1000, 'interest_rate' => 2, 'repayment_rate' => 2, 'term_months' => 120])['start_date'], null];
+$fixedTermLoan = loan_input_values(['bank' => 'Test', 'principal' => 100000, 'interest_rate' => 12, 'monthly_payment' => 1001, 'term_months' => 120]);
+$cases[] = ['fixed-payment loan may retain balance for refinancing at maturity', $fixedTermLoan['term_months'], 120];
+$fixedSchedule = build_loan_schedule([...$fixedTermLoan, 'start_date' => '2026-01-01', 'extra_payments' => []]);
+$cases[] = ['fixed-payment schedule ends at its configured maturity', count($fixedSchedule['schedule']), 120];
+$cases[] = ['fixed-payment schedule reports balance due at maturity', $fixedSchedule['remaining_balance'] > 0, true];
 $closedLoan = build_loan_schedule(['principal' => '120000', 'interest_rate' => '3', 'repayment_rate' => '2', 'term_months' => 120, 'monthly_payment' => null, 'start_date' => '2026-01-01', 'closed_on' => '2026-03-15', 'extra_payments' => []]);
 $cases[] = ['closed loan schedule ends in closure month', substr(end($closedLoan['schedule'])['date'], 0, 7), '2026-03'];
 
