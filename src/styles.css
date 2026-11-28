@@ -242,6 +242,14 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .transaction-copy { display: grid; gap: 3px; }
 .transaction-copy strong { color: var(--ink); font-size: 9px; font-weight: 600; }
 .transaction-copy small { color: #9aa49c; font-size: 8px; }
+.transaction-row { cursor: pointer; }
+.transaction-open { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.transaction-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.transaction-document { display: inline-flex; width: 16px; height: 16px; color: var(--accent); }
+.transaction-document svg { width: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.transaction-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: 12px; }
+.transaction-details dt { color: #87938b; }
+.transaction-details dd { margin: 0; overflow-wrap: anywhere; }
 .amount-income { color: #4f805d !important; }
 .empty-table { display: grid; justify-items: center; padding: 28px 10px 24px; color: #87938b; text-align: center; }
 .empty-icon { width: 32px; height: 32px; display: grid; place-items: center; margin-bottom: 7px; border-radius: 9px; background: #eff5f0; color: #5d8a69; }

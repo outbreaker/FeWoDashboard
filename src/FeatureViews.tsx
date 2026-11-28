@@ -41,6 +41,7 @@ interface DocumentRecord {
   id: number; property_id: number; document_type: string; description: string;
   document_date: string | null; original_name: string; mime_type: string; created_at: string;
   transaction_kind: 'income' | 'expense' | null;
+  transaction_category: string | null; transaction_amount: string | null;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -458,7 +459,7 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
       <div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documents.length} Dokumente</h2></div></div>
       {documents.length === 0 ? <EmptyFeature text="Noch keine Dokumente hochgeladen." /> : <div className="document-list">{documents.map((document) => <div className="document-row" key={document.id}>
         <span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span>
-        <div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small></div>
+        <div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small>{document.transaction_kind && <small>{document.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · {document.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(document.transaction_amount))}</small>}</div>
         {document.transaction_kind && <span className="document-booked" role="img" title={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'} aria-label={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'}>✓ €</span>}
         {canRead(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void readInvoice(document)}>{reading === document.id ? 'Liest …' : 'Betrag erkennen'}</button>}
         <a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a>
