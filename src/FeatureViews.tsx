@@ -384,6 +384,7 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
   const actionInFlight = useRef(false);
   const [transactionKind, setTransactionKind] = useState<'income' | 'expense'>('expense');
   const [pending, setPending] = useState<{ document: DocumentRecord; suggestion: InvoiceSuggestion } | null>(null);
+  const [detailDocument, setDetailDocument] = useState<DocumentRecord | null>(null);
   const [saved, setSaved] = useState('');
   useEffect(() => {
     let active = true;
@@ -459,13 +460,14 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
       <div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documents.length} Dokumente</h2></div></div>
       {documents.length === 0 ? <EmptyFeature text="Noch keine Dokumente hochgeladen." /> : <div className="document-list">{documents.map((document) => <div className="document-row" key={document.id}>
         <span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span>
-        <div className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small>{document.transaction_kind && <small>{document.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · {document.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(document.transaction_amount))}</small>}</div>
+        <div className="document-copy"><button type="button" className="document-open" onClick={() => setDetailDocument(document)}>{document.original_name}</button><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small>{document.transaction_kind && <small>{document.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · {document.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(document.transaction_amount))}</small>}</div>
         {document.transaction_kind && <span className="document-booked" role="img" title={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'} aria-label={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'}>✓ €</span>}
         {canRead(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void readInvoice(document)}>{reading === document.id ? 'Liest …' : 'Betrag erkennen'}</button>}
         <a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a>
         {canEdit(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void deleteDocument(document)}>Löschen</button>}
       </div>)}</div>}
       {saved && <p className="success-message" role="status">{saved}</p>}
+      {detailDocument && <Modal title="Dokumentdetails" onClose={() => setDetailDocument(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{properties.find((property) => property.id === detailDocument.property_id)?.name ?? 'Unbekannt'}</dd><dt>Dokument</dt><dd>{detailDocument.original_name}</dd><dt>Dokumenttyp</dt><dd>{detailDocument.document_type}</dd><dt>Datum</dt><dd>{detailDocument.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${detailDocument.document_date}T12:00:00`)) : 'Kein Datum hinterlegt'}</dd><dt>Beschreibung</dt><dd>{detailDocument.description || 'Keine Beschreibung'}</dd>{detailDocument.transaction_kind && <><dt>Buchung</dt><dd>{detailDocument.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · {detailDocument.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailDocument.transaction_amount))}</dd></>}</dl><div className="feature-actions transaction-detail-actions"><a className="button button-dark" href={apiUrl(`/documents/${detailDocument.id}/download`)}>Download</a><button type="button" className="button button-light" onClick={() => setDetailDocument(null)}>Schließen</button></div></Modal>}
       {pending && <form key={pending.document.id} className="document-upload-form" onSubmit={confirmExpense}>
         <strong>Erkannten Betrag prüfen: {pending.document.original_name}</strong>
         <label>Buchungsart<select value={transactionKind} onChange={(event) => setTransactionKind(event.target.value === 'income' ? 'income' : 'expense')}><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label>

@@ -31,7 +31,16 @@ assert.match(api, /document_id: number \| null/);
 assert.match(app, /onOpen=\{setDetailTransaction\}/);
 assert.match(app, /aria-label="Dokument hinterlegt"/);
 assert.match(app, /detailTransaction\.document_id \? <a href=\{apiUrl\(`\/documents\/\$\{detailTransaction\.document_id\}\/download`\)\}/);
+assert.match(app, /<a href=\{apiUrl\(`\/documents\/\$\{detailTransaction\.document_id\}\/download`\)\}>Download<\/a>/);
 assert.match(app, /Kein Dokument hinterlegt/);
+assert.match(app, /onClick=\{\(\) => editTransaction\(detailTransaction\)\}/);
+assert.match(app, /onClick=\{\(\) => void deleteTransaction\(detailTransaction\)\}/);
+assert.match(app, /detailTransaction\?\.id === transaction\.id\) setDetailTransaction\(null\)/);
 assert.match(app, /event\.stopPropagation\(\)/);
+assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}/);
+assert.match(views, /title="Dokumentdetails"/);
+assert.match(views, /properties\.find\(\(property\) => property\.id === detailDocument\.property_id\)\?\.name/);
+assert.match(views, /detailDocument\.document_date/);
+assert.match(views, /href=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download`\)\}>Download<\/a>/);
 
 console.log('Finance document upload, crop, and progress UI checks passed.');
