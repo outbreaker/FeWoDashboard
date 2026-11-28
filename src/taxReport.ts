@@ -70,33 +70,6 @@ export function saveTaxPdfPreferences(preferences: TaxPdfPreferences): boolean {
     return false;
   }
 }
-function embedPdfAttachments(doc: { internal: { events: { subscribe: (topic: string, callback: () => void) => void; }; newObject: () => number; out: (value: string) => void; putStream: (options: { data: string; filters: string[] }) => void; pdfEscape: (value: string) => string } }, attachments: TaxReportAttachment[]): void {
-  const files = attachments.filter((attachment) => !['image/jpeg', 'image/png'].includes(attachment.mimeType));
-  if (!files.length) return;
-  const references: Array<{ name: string; object: number }> = [];
-  for (const attachment of files) {
-    const fileObject = doc.internal.newObject();
-    doc.internal.out(`<< /Type /EmbeddedFile /Subtype /${attachment.mimeType.replace('/', '#2F')} >>`);
-    const bytes = new Uint8Array(attachment.data);
-    let binary = '';
-    for (let offset = 0; offset < bytes.length; offset += 8192) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-    }
-    doc.internal.putStream({ data: binary, filters: [] });
-    doc.internal.out('endobj');
-    const specification = doc.internal.newObject();
-    const escapedName = doc.internal.pdfEscape(attachment.name);
-    doc.internal.out(`<< /Type /Filespec /F (${escapedName}) /UF (${escapedName}) /EF << /F ${fileObject} 0 R >> >>`);
-    doc.internal.out('endobj');
-    references.push({ name: attachment.name, object: specification });
-  }
-  const names = doc.internal.newObject();
-  doc.internal.out(`<< /Names [${references.map(({ name, object }) => `(${doc.internal.pdfEscape(name)}) ${object} 0 R`).join(' ')}] >>`);
-  doc.internal.out('endobj');
-  doc.internal.events.subscribe('putCatalog', () => {
-    doc.internal.out(`/Names << /EmbeddedFiles ${names} 0 R >>`);
-  });
-}
 export const emptyTaxAdvisorProfile: TaxAdvisorProfile = {
   client_name: '', client_address: '', tax_number: '', tax_id: '',
   advisor_name: '', advisor_email: '', advisor_phone: '',
@@ -202,7 +175,7 @@ export function taxReportSheets(data: TaxData): WorkbookSheet[] {
   ] as const;
   const sheets: WorkbookSheet[] = [
     { name: 'Jahresübersicht', rows: [['Posten (EUR)', ...monthNames, `Jahr ${data.year}`], ...taxSummaryRows(data)] },
-    { name: 'Einzelposten', rows: [['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag (EUR)', 'Vorläufig ansetzbar (ohne Aufteilung)', 'Beschreibung'], ...data.entries.map((row) => [row.date, row.property_name, row.kind === 'income' ? 'Einnahme' : 'Ausgabe', row.category, row.amount, row.deductible ? 'Prüfen (vorläufig)' : 'Kein Sofortabzug', row.description])] },
+    { name: 'Einzelposten', rows: [['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag (EUR)', 'Beschreibung'], ...data.entries.map((row) => [row.date, row.property_name, row.kind === 'income' ? 'Einnahme' : 'Ausgabe', row.category, row.amount, row.description])] },
     { name: 'AfA', rows: [['Ferienwohnung', ...monthNames, `AfA ${data.year} (EUR)`, 'Kumuliert (EUR)', 'Verbleibend (EUR)'], ...data.afa.map((row) => [row.property_name, ...row.months, row.year_afa, row.cumulative_afa, row.remaining_depreciable])] },
     { name: 'Kreditplan (nicht gebucht)', rows: [['Planwerte (EUR)', ...monthNames, `Jahr ${data.year}`], ...loanRows.map(([label, key]) => [label, ...data.loan_monthly.map((row) => row[key]), Math.round(data.loan_monthly.reduce((sum, row) => sum + Math.round(row[key] * 100), 0)) / 100])] },
     { name: 'Kreditplan Einzelposten', rows: [['Datum laut Plan', 'Ferienwohnung', 'Bank', 'Rate inkl. Sondertilgung (EUR)', 'Zinsen (EUR)', 'Tilgung gesamt (EUR)', 'Davon Sondertilgung (EUR)', 'Restschuld laut Plan (EUR)'], ...data.loan_entries.map((row) => [row.date, row.property_name, row.bank, row.payment, row.interest, row.principal, row.extra_payment, row.balance])] },
@@ -342,15 +315,18 @@ export async function exportTaxReport(data: TaxData, format: 'xlsx' | 'pdf' | 'c
     return;
   }
   const doc = await createTaxReportPdf(data, options);
-  await doc.save(`${fileName}.pdf`, { returnPromise: true });
+  const url = URL.createObjectURL(new Blob([await doc.save()], { type: 'application/pdf' }));
+  const link = document.createElement('a'); link.href = url; link.download = `${fileName}.pdf`; link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function createTaxReportPdf(data: TaxData, options: TaxReportExportOptions = {}) {
   const selected = options.includedSheets ? new Set(options.includedSheets) : null;
   const sheets = taxReportSheets(data).filter((sheet) => selected === null || selected.has(sheet.name));
-  const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+  const [{ jsPDF }, { autoTable }, { PDFDocument }] = await Promise.all([import('jspdf'), import('jspdf-autotable'), import('pdf-lib')]);
   const doc = new jsPDF({ orientation: 'landscape', format: 'a3' });
   doc.setProperties({ title: `Steuerübersicht ${data.year}`, subject: data.properties.map((property) => property.name).join(', ') });
+  const pdfPageInsertions: Array<{ attachment: TaxReportAttachment; index: number }> = [];
   if (!sheets.length) throw new Error('Bitte mindestens eine Tabelle für den PDF-Export auswählen.');
   const scope = sheets.find((sheet) => sheet.name === 'Hinweise');
   const reportSheets = sheets.filter((sheet) => sheet !== scope);
@@ -414,7 +390,11 @@ export async function createTaxReportPdf(data: TaxData, options: TaxReportExport
       drawAttachmentTitle();
       imageTop = titleBottom;
     }
-    if (['image/jpeg', 'image/png'].includes(attachment.mimeType)) {
+    if (attachment.mimeType === 'application/pdf') {
+      doc.setFontSize(10);
+      doc.text('Das Original-PDF folgt auf den nächsten Seiten.', 12, imageTop);
+      pdfPageInsertions.push({ attachment, index: doc.getNumberOfPages() });
+    } else if (['image/jpeg', 'image/png'].includes(attachment.mimeType)) {
       const imageData = new Uint8Array(attachment.data);
       const image = doc.getImageProperties(imageData);
       const maxWidth = doc.internal.pageSize.getWidth() - 24;
@@ -429,6 +409,16 @@ export async function createTaxReportPdf(data: TaxData, options: TaxReportExport
       doc.text(doc.splitTextToSize('Die Originaldatei ist als Anlage beigefügt und kann mit einem PDF-Programm geöffnet werden.', doc.internal.pageSize.getWidth() - 24), 12, imageTop);
     }
   }
-  embedPdfAttachments(doc as unknown as Parameters<typeof embedPdfAttachments>[0], options.attachments ?? []);
-  return doc;
+  const report = await PDFDocument.load(doc.output('arraybuffer'));
+  for (const attachment of options.attachments ?? []) {
+    if (!['image/jpeg', 'image/png'].includes(attachment.mimeType)) {
+      await report.attach(attachment.data, attachment.name, { mimeType: attachment.mimeType });
+    }
+  }
+  for (const { attachment, index } of pdfPageInsertions.reverse()) {
+    const source = await PDFDocument.load(attachment.data);
+    const pages = await report.copyPages(source, Array.from({ length: source.getPageCount() }, (_, page) => page));
+    pages.forEach((page, offset) => report.insertPage(index + offset, page));
+  }
+  return report;
 }
