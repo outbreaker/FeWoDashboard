@@ -533,7 +533,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
               {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set(yearOptions)].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>}
               {view === 'finances' && canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setEditingTransaction(null); setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
               {view === 'bookings' && editableProperties.length > 0 && <>
-                <button className="button button-light booking-heading-action" onClick={() => triggerBookingAction('trip')}>＋ Fahrt erfassen</button>
+                <button className="button button-dark booking-heading-action" onClick={() => triggerBookingAction('trip')}>＋ Fahrt erfassen</button>
                 <button className="button button-dark booking-heading-action" onClick={() => triggerBookingAction('booking')}>＋ Buchung erfassen</button>
               </>}
             </div>}

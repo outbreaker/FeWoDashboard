@@ -26,6 +26,8 @@ const labels = [...mainNavigation.matchAll(/<Icon name="[^"]+" \/> ([^<]+)/g)]
 assert.deepEqual(labels, ['Überblick', 'Einnahmen & Ausgaben', 'Buchungen', 'Dokumente', 'Kredite', 'Steuerübersicht']);
 
 assert.match(app, /<button className="text-button" onClick=\{\(\) => setView\('properties'\)\}>Alle ansehen/);
+assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('trip'\)\}>＋ Fahrt erfassen<\/button>/);
+assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('booking'\)\}>＋ Buchung erfassen<\/button>/);
 assert.match(styles, /\.main-nav \{[^}]*overflow-x: auto/);
 assert.match(styles, /@media \(max-width: 468px\) \{\s*\.sidebar::after \{[^}]*content: '›'/);
 
