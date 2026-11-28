@@ -120,7 +120,7 @@ try {
         }
         $checks++;
     };
-    $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'start_date' => $date];
+    $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'term_months' => 120, 'start_date' => $date];
     $equal('Loan can be edited', $request('/loans/1', 200, 'PUT', $loanInput), ['ok' => true]);
     $invalidLoan = $request('/loans', 422, 'POST', [
         'property_id' => 1, 'bank' => '', 'principal' => 0, 'interest_rate' => 101,
@@ -129,9 +129,21 @@ try {
     $equal('Loan validation identifies invalid fields', array_keys($invalidLoan['fields']), ['bank', 'principal', 'interest_rate', 'repayment_rate', 'term_months']);
     $invalidFixedPayment = $request('/loans', 422, 'POST', [
         'property_id' => 1, 'bank' => 'Fixed payment test', 'principal' => 1000,
-        'interest_rate' => 3, 'monthly_payment' => 2,
+        'interest_rate' => 3, 'monthly_payment' => 2, 'term_months' => 120,
     ]);
     $equal('Loan validation identifies an insufficient fixed payment', array_keys($invalidFixedPayment['fields']), ['monthly_payment']);
+    $invalidFixedTerm = $request('/loans', 422, 'POST', [
+        'property_id' => 1, 'bank' => 'Fixed payment test', 'principal' => 1000,
+        'interest_rate' => 0, 'monthly_payment' => 100,
+    ]);
+    $equal('Fixed-payment loan requires a term', array_keys($invalidFixedTerm['fields']), ['term_months']);
+    $slowFixedLoanId = $request('/loans', 201, 'POST', [
+        'property_id' => 1, 'bank' => 'Refinancing test', 'principal' => 100000,
+        'interest_rate' => 12, 'monthly_payment' => 1001, 'term_months' => 120, 'start_date' => $date,
+    ])['id'];
+    $slowFixedLoan = array_values(array_filter($request('/loans?property_id=1')['loans'], static fn(array $loan): bool => (int)$loan['id'] === $slowFixedLoanId))[0];
+    $equal('Fixed-payment loan accepts refinancing at maturity', [count($slowFixedLoan['schedule']), (int)$slowFixedLoan['term_months'], (float)$slowFixedLoan['remaining_balance'] > 0], [120, 120, true]);
+    $request("/loans/$slowFixedLoanId", 200, 'DELETE');
     $pendingLoanId = $request('/loans', 201, 'POST', ['property_id' => 1, ...$loanInput, 'bank' => 'Pending bank', 'start_date' => null])['id'];
     $pendingLoans = $request('/loans?property_id=1')['loans'];
     $pendingLoan = array_values(array_filter($pendingLoans, static fn(array $loan): bool => (int)$loan['id'] === $pendingLoanId))[0];

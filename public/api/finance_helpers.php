@@ -26,7 +26,10 @@ function build_loan_schedule(array $loan): array
         return $loan;
     }
     $extras = $loan['extra_payments'];
-    $scheduleTerm = $loan['monthly_payment'] !== null ? 600 : (int)$loan['term_months'];
+    $scheduleTerm = (int)$loan['term_months'];
+    if ($loan['monthly_payment'] !== null && $scheduleTerm < 1) {
+        $scheduleTerm = 600;
+    }
     for ($monthIndex = 0; $monthIndex < $scheduleTerm && $balance > 0.005; $monthIndex++) {
         $period = scheduled_month_date((string)$loan['start_date'], $monthIndex);
         if (!empty($loan['closed_on'])) {
@@ -92,11 +95,11 @@ function loan_input_values(array $input, ?array &$errors = null): ?array
         if ($repayment === false || $repayment <= 0 || $repayment > 100) {
             $errors['repayment_rate'] = 'Der Tilgungssatz muss größer als 0 und höchstens 100 % sein.';
         }
-        if ($term === false || $term < 1 || $term > 600) {
-            $errors['term_months'] = 'Die Laufzeit muss zwischen 1 und 600 Monaten liegen.';
-        }
     } elseif ($monthlyPayment === false || $monthlyPayment <= 0) {
         $errors['monthly_payment'] = 'Die monatliche Rate muss größer als 0 sein.';
+    }
+    if ($term === false || $term < 1 || $term > 600) {
+        $errors['term_months'] = 'Die Laufzeit muss zwischen 1 und 600 Monaten liegen.';
     }
     if ($startDate !== null && !valid_date($startDate)) {
         $errors['start_date'] = 'Bitte ein gültiges Datum eingeben.';
@@ -109,16 +112,6 @@ function loan_input_values(array $input, ?array &$errors = null): ?array
         $monthlyInterestRate = (float)$interest / 1200;
         if ($monthlyPayment <= $balance * $monthlyInterestRate) {
             $errors['monthly_payment'] = 'Die monatliche Rate muss höher als der monatliche Zinsanteil sein.';
-            return null;
-        }
-        $term = 0;
-        while ($balance > 0.005 && $term < 600) {
-            $interestPart = $balance * $monthlyInterestRate;
-            $balance = max(0, $balance - min($balance, (float)$monthlyPayment - $interestPart));
-            $term++;
-        }
-        if ($balance > 0.005) {
-            $errors['monthly_payment'] = 'Mit dieser Rate wäre der Kredit nicht innerhalb von 600 Monaten abbezahlt.';
             return null;
         }
         $repayment = 0;
