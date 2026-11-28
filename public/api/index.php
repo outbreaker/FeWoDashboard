@@ -1034,9 +1034,13 @@ try {
     if ($path === '/loans' && $method === 'POST') {
         $input = request_data();
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
-        $values = loan_input_values($input);
-        if (!$propertyId || $values === null) {
-            respond(['error' => 'Bitte prüfen Sie die Kreditangaben.'], 422);
+        $errors = [];
+        $values = loan_input_values($input, $errors);
+        if (!$propertyId) {
+            $errors['property_id'] = 'Bitte eine Ferienwohnung auswählen.';
+        }
+        if ($errors !== []) {
+            respond(['error' => 'Bitte prüfen Sie die markierten Kreditangaben.', 'fields' => $errors], 422);
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
         $insert = $db->prepare('INSERT INTO loans (user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, monthly_payment, start_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -1056,9 +1060,10 @@ try {
         if ($loan['closed_on'] !== null) {
             respond(['error' => 'Ein beendeter Kredit kann nicht bearbeitet werden.'], 409);
         }
-        $values = loan_input_values(request_data());
-        if ($values === null) {
-            respond(['error' => 'Bitte prüfen Sie die Kreditangaben.'], 422);
+        $errors = [];
+        $values = loan_input_values(request_data(), $errors);
+        if ($errors !== []) {
+            respond(['error' => 'Bitte prüfen Sie die markierten Kreditangaben.', 'fields' => $errors], 422);
         }
         $update = $db->prepare('UPDATE loans SET bank = ?, principal = ?, interest_rate = ?, repayment_rate = ?, term_months = ?, monthly_payment = ?, start_date = ? WHERE id = ?');
         $update->execute([...array_values($values), $loanId]);

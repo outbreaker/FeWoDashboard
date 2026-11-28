@@ -65,8 +65,9 @@ function build_loan_schedule(array $loan): array
     return $loan;
 }
 
-function loan_input_values(array $input): ?array
+function loan_input_values(array $input, ?array &$errors = null): ?array
 {
+    $errors = [];
     $bank = trim((string)($input['bank'] ?? ''));
     $principal = filter_var($input['principal'] ?? null, FILTER_VALIDATE_FLOAT);
     $interest = filter_var($input['interest_rate'] ?? null, FILTER_VALIDATE_FLOAT);
@@ -78,18 +79,36 @@ function loan_input_values(array $input): ?array
     if ($startDate === '') {
         $startDate = null;
     }
-    if ($bank === '' || mb_strlen($bank) > 160 || $principal === false || $principal <= 0
-        || $interest === false || $interest < 0 || $interest > 100
-        || (!$fixedPaymentMode && ($repayment === false || $repayment <= 0 || $repayment > 100
-            || $term === false || $term < 1 || $term > 600))
-        || ($fixedPaymentMode && ($monthlyPayment === false || $monthlyPayment <= 0))
-        || ($startDate !== null && !valid_date($startDate))) {
+    if ($bank === '' || mb_strlen($bank) > 160) {
+        $errors['bank'] = 'Bitte eine Bank mit höchstens 160 Zeichen eingeben.';
+    }
+    if ($principal === false || $principal <= 0) {
+        $errors['principal'] = 'Der Kreditbetrag muss größer als 0 sein.';
+    }
+    if ($interest === false || $interest < 0 || $interest > 100) {
+        $errors['interest_rate'] = 'Der Zinssatz muss zwischen 0 und 100 % liegen.';
+    }
+    if (!$fixedPaymentMode) {
+        if ($repayment === false || $repayment <= 0 || $repayment > 100) {
+            $errors['repayment_rate'] = 'Der Tilgungssatz muss größer als 0 und höchstens 100 % sein.';
+        }
+        if ($term === false || $term < 1 || $term > 600) {
+            $errors['term_months'] = 'Die Laufzeit muss zwischen 1 und 600 Monaten liegen.';
+        }
+    } elseif ($monthlyPayment === false || $monthlyPayment <= 0) {
+        $errors['monthly_payment'] = 'Die monatliche Rate muss größer als 0 sein.';
+    }
+    if ($startDate !== null && !valid_date($startDate)) {
+        $errors['start_date'] = 'Bitte ein gültiges Datum eingeben.';
+    }
+    if ($errors !== []) {
         return null;
     }
     if ($fixedPaymentMode) {
         $balance = (float)$principal;
         $monthlyInterestRate = (float)$interest / 1200;
         if ($monthlyPayment <= $balance * $monthlyInterestRate) {
+            $errors['monthly_payment'] = 'Die monatliche Rate muss höher als der monatliche Zinsanteil sein.';
             return null;
         }
         $term = 0;
@@ -99,6 +118,7 @@ function loan_input_values(array $input): ?array
             $term++;
         }
         if ($balance > 0.005) {
+            $errors['monthly_payment'] = 'Mit dieser Rate wäre der Kredit nicht innerhalb von 600 Monaten abbezahlt.';
             return null;
         }
         $repayment = 0;
