@@ -429,6 +429,7 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .modal-form, .auth-form { display: grid; gap: 14px; }
 label { display: grid; gap: 6px; color: #59685f; font-size: 10px; font-weight: 600; }
 input, .modal-form select, .auth-form select { width: 100%; height: 39px; padding: 0 11px; border: 1px solid #e2e7e2; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
+input[aria-invalid='true'], select[aria-invalid='true'] { border-color: #aa5144; box-shadow: 0 0 0 1px #aa5144; }
 .password-input { position: relative; display: block; }
 .password-input input { padding-right: 40px; }
 .password-visibility { position: absolute; top: 50%; right: 7px; display: grid; width: 30px; height: 30px; place-items: center; padding: 5px; transform: translateY(-50%); border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer; }

@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const [featureViews, api, styles] = await Promise.all([
+  readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/api.ts', import.meta.url), 'utf8'),
+  readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
+]);
+
+assert.match(api, /error\.fields = data\.fields/);
+assert.match(featureViews, /setLoanError\(error instanceof Error \? error as ApiError/);
+assert.match(featureViews, /loanError && <p className="form-error" role="alert">\{loanError\.message\}<\/p>/);
+for (const field of ['property_id', 'bank', 'principal', 'interest_rate', 'monthly_payment', 'term_months', 'repayment_rate', 'start_date']) {
+  assert.ok(featureViews.includes(`loanError?.fields?.${field}`), `loan form displays validation for ${field}`);
+}
+assert.match(styles, /input\[aria-invalid='true'\], select\[aria-invalid='true'\]/);
+
+console.log('Loan validation UI checks passed.');

@@ -122,6 +122,16 @@ try {
     };
     $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'start_date' => $date];
     $equal('Loan can be edited', $request('/loans/1', 200, 'PUT', $loanInput), ['ok' => true]);
+    $invalidLoan = $request('/loans', 422, 'POST', [
+        'property_id' => 1, 'bank' => '', 'principal' => 0, 'interest_rate' => 101,
+        'repayment_rate' => 0, 'term_months' => 601,
+    ]);
+    $equal('Loan validation identifies invalid fields', array_keys($invalidLoan['fields']), ['bank', 'principal', 'interest_rate', 'repayment_rate', 'term_months']);
+    $invalidFixedPayment = $request('/loans', 422, 'POST', [
+        'property_id' => 1, 'bank' => 'Fixed payment test', 'principal' => 1000,
+        'interest_rate' => 3, 'monthly_payment' => 2,
+    ]);
+    $equal('Loan validation identifies an insufficient fixed payment', array_keys($invalidFixedPayment['fields']), ['monthly_payment']);
     $pendingLoanId = $request('/loans', 201, 'POST', ['property_id' => 1, ...$loanInput, 'bank' => 'Pending bank', 'start_date' => null])['id'];
     $pendingLoans = $request('/loans?property_id=1')['loans'];
     $pendingLoan = array_values(array_filter($pendingLoans, static fn(array $loan): bool => (int)$loan['id'] === $pendingLoanId))[0];

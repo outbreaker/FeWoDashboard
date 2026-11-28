@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, PointerEvent as ReactPointerEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { api, apiUrl, euro, incomeCategories, Property } from './api';
+import { api, apiUrl, ApiError, euro, incomeCategories, Property } from './api';
 import { parseFirstWorksheet, WorkbookValue } from './xlsx';
 import { emptyTaxAdvisorProfile, exportTaxReport, loadTaxPdfPreferences, saveTaxPdfPreferences, TaxAdvisorProfile, TaxData, TaxPdfPreferences, TaxReportAttachment, taxMoney, taxReportSheets, taxReportNotes } from './taxReport';
 import TravelPanel from './TravelPanel';
@@ -69,6 +69,7 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
   const [editExtra, setEditExtra] = useState<{ loanId: number; payment: LoanExtraPayment } | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editLoan, setEditLoan] = useState<Loan | null>(null);
+  const [loanError, setLoanError] = useState<ApiError | null>(null);
   const [closeLoan, setCloseLoan] = useState<Loan | null>(null);
   const [paymentMode, setPaymentMode] = useState<'repayment' | 'fixed'>('repayment');
   const [scheduleView, setScheduleView] = useState<'monthly' | 'yearly'>('monthly');
@@ -79,6 +80,7 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
   }, [onError, refresh, selectedProperty]);
   const saveLoan = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setLoanError(null);
     const form = new FormData(event.currentTarget);
     try {
       await api(editLoan ? `/loans/${editLoan.id}` : '/loans', editLoan ? 'PUT' : 'POST', {
@@ -91,7 +93,9 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
         start_date: form.get('start_date'),
       });
       setShowForm(false); setEditLoan(null); setRefresh((value) => value + 1);
-    } catch (error) { onError(errorText(error)); }
+    } catch (error) {
+      setLoanError(error instanceof Error ? error as ApiError : new Error(errorText(error)));
+    }
   };
   const deleteLoan = async (loan: Loan) => {
     if (!window.confirm(`Kredit bei ${loan.bank} wirklich löschen?`)) return;
@@ -165,7 +169,27 @@ function LoansView({ properties, selectedProperty, onError }: { properties: Prop
         </div>;
       })()}
     </article>)}
-    {showForm && <Modal title={editLoan ? (editLoan.start_date ? 'Kredit bearbeiten' : 'Ratenbeginn festlegen') : 'Kredit erfassen'} onClose={() => { setShowForm(false); setEditLoan(null); }}><form className="modal-form" onSubmit={saveLoan}>{!editLoan && <label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>}<label>Bank<input name="bank" required maxLength={160} defaultValue={editLoan?.bank} /></label><div className="form-row"><label>Kreditbetrag<CurrencyInput name="principal" min="0.01" required defaultValue={editLoan?.principal} /></label><label>Zinssatz p.a. (%)<input name="interest_rate" type="number" min="0" max="100" step="0.001" required defaultValue={editLoan?.interest_rate} /></label></div><label>Berechnung<select value={paymentMode} onChange={(event) => setPaymentMode(event.target.value as typeof paymentMode)}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>{paymentMode === 'fixed' ? <label>Monatliche Rate<CurrencyInput name="monthly_payment" min="0.01" required defaultValue={editLoan?.fixed_payment ? editLoan.monthly_payment : undefined} /></label> : <div className="form-row"><label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue={editLoan ? editLoan.term_months : 360} required /></label><label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required defaultValue={editLoan?.repayment_rate} /></label></div>}<label>Beginn der Ratenzahlung (optional)<input name="start_date" type="date" defaultValue={editLoan?.start_date ?? ''} /></label><p className="feature-note">Kann nach vollständiger Auszahlung des Kredits festgelegt werden.</p><button className="button button-dark full-width">Kredit speichern</button></form></Modal>}
+    {showForm && <Modal title={editLoan ? (editLoan.start_date ? 'Kredit bearbeiten' : 'Ratenbeginn festlegen') : 'Kredit erfassen'} onClose={() => { setShowForm(false); setEditLoan(null); setLoanError(null); }}>
+      <form className="modal-form" onSubmit={saveLoan} onChange={() => setLoanError(null)}>
+        {!editLoan && <label>Ferienwohnung<select name="property_id" required aria-invalid={Boolean(loanError?.fields?.property_id)} defaultValue={editableProperties.some((property) => String(property.id) === selectedProperty) ? selectedProperty : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>{loanError?.fields?.property_id && <small className="form-error">{loanError.fields.property_id}</small>}</label>}
+        <label>Bank<input name="bank" required maxLength={160} defaultValue={editLoan?.bank} aria-invalid={Boolean(loanError?.fields?.bank)} />{loanError?.fields?.bank && <small className="form-error">{loanError.fields.bank}</small>}</label>
+        <div className="form-row">
+          <label>Kreditbetrag<CurrencyInput name="principal" min="0.01" required defaultValue={editLoan?.principal} aria-invalid={Boolean(loanError?.fields?.principal)} />{loanError?.fields?.principal && <small className="form-error">{loanError.fields.principal}</small>}</label>
+          <label>Zinssatz p.a. (%)<input name="interest_rate" type="number" min="0" max="100" step="0.001" required defaultValue={editLoan?.interest_rate} aria-invalid={Boolean(loanError?.fields?.interest_rate)} />{loanError?.fields?.interest_rate && <small className="form-error">{loanError.fields.interest_rate}</small>}</label>
+        </div>
+        <label>Berechnung<select value={paymentMode} onChange={(event) => { setPaymentMode(event.target.value as typeof paymentMode); setLoanError(null); }}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>
+        {paymentMode === 'fixed'
+          ? <label>Monatliche Rate<CurrencyInput name="monthly_payment" min="0.01" required defaultValue={editLoan?.fixed_payment ? editLoan.monthly_payment : undefined} aria-invalid={Boolean(loanError?.fields?.monthly_payment)} />{loanError?.fields?.monthly_payment && <small className="form-error">{loanError.fields.monthly_payment}</small>}</label>
+          : <div className="form-row">
+            <label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue={editLoan ? editLoan.term_months : 360} required aria-invalid={Boolean(loanError?.fields?.term_months)} />{loanError?.fields?.term_months && <small className="form-error">{loanError.fields.term_months}</small>}</label>
+            <label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required defaultValue={editLoan?.repayment_rate} aria-invalid={Boolean(loanError?.fields?.repayment_rate)} />{loanError?.fields?.repayment_rate && <small className="form-error">{loanError.fields.repayment_rate}</small>}</label>
+          </div>}
+        <label>Beginn der Ratenzahlung (optional)<input name="start_date" type="date" defaultValue={editLoan?.start_date ?? ''} aria-invalid={Boolean(loanError?.fields?.start_date)} />{loanError?.fields?.start_date && <small className="form-error">{loanError.fields.start_date}</small>}</label>
+        <p className="feature-note">Kann nach vollständiger Auszahlung des Kredits festgelegt werden.</p>
+        {loanError && <p className="form-error" role="alert">{loanError.message}</p>}
+        <button className="button button-dark full-width">Kredit speichern</button>
+      </form>
+    </Modal>}
     {closeLoan && <Modal title="Kredit beenden" onClose={() => setCloseLoan(null)}><form className="modal-form" onSubmit={terminateLoan}><label>Beendigungsdatum<input name="closed_on" type="date" min={closeLoan.start_date ?? undefined} defaultValue={today()} required /></label><label>Grund<select name="close_reason" required><option value="special_cancellation">Sonderkündigung</option><option value="refinancing">Umschuldung auf neuen Kredit</option></select></label><label>Zusätzliche Ablösezahlung<CurrencyInput name="amount" min="0.01" required /></label><p className="feature-note">Bei einer Umschuldung zuerst den neuen Kredit erfassen. Der Ablösebetrag wird als Sondertilgung verbucht und der Tilgungsplan nach diesem Datum beendet.</p><button className="button button-dark full-width">Kredit beenden</button></form></Modal>}
     {(addExtra !== null || editExtra !== null) && <Modal title={editExtra ? 'Sondertilgung bearbeiten' : 'Sondertilgung erfassen'} onClose={() => { setAddExtra(null); setEditExtra(null); }}><form className="modal-form" onSubmit={saveExtra}><label>Datum<input name="payment_date" type="date" defaultValue={editExtra?.payment.payment_date ?? today()} required /></label><label>Betrag<CurrencyInput name="amount" min="0.01" required defaultValue={editExtra?.payment.amount} /></label><button className="button button-dark full-width">{editExtra ? 'Änderungen speichern' : 'Sondertilgung speichern'}</button></form></Modal>}
   </section>;
