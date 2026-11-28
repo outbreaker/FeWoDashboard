@@ -15,6 +15,8 @@ assert.match(views, /onDrop=\{\(event\) => \{ event\.preventDefault\(\); setDrag
 assert.match(views, /createImageBitmap\(file\)/);
 assert.match(views, /onPointerDown=\{beginSelection\} onPointerMove=\{moveSelection\} onPointerUp=\{endSelection\}/);
 assert.match(views, /output\.toBlob\(/);
+assert.ok(views.includes("'Zuschneiden & analysieren'"));
+assert.ok(!views.includes("'Zuschneiden &amp; analysieren'"));
 assert.match(views, /api<\{ id: number \}>\('\/documents', 'POST', upload\)/);
 assert.match(views, /setBusyPhase\('analyzing'\)/);
 assert.match(views, /finance-analysis-backdrop" role="status" aria-live="polite"/);

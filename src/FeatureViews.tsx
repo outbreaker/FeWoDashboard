@@ -717,7 +717,7 @@ function DocumentCropDialog({ file, onCancel, onUseOriginal, onCrop }: {
     <div className="finance-document-crop-actions">
       <button type="button" className="button button-light" onClick={onCancel} disabled={cropping}>Abbrechen</button>
       <button type="button" className="button button-light" onClick={onUseOriginal} disabled={cropping}>Original verwenden</button>
-      <button type="button" className="button button-dark" onClick={() => void cropImage()} disabled={!bitmap || !selection || selection.width < 5 || selection.height < 5 || cropping}>{cropping ? 'Wird zugeschnitten …' : 'Zuschneiden &amp; analysieren'}</button>
+      <button type="button" className="button button-dark" onClick={() => void cropImage()} disabled={!bitmap || !selection || selection.width < 5 || selection.height < 5 || cropping}>{cropping ? 'Wird zugeschnitten …' : 'Zuschneiden & analysieren'}</button>
     </div>
   </Modal>;
 }
