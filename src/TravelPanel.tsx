@@ -35,9 +35,12 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [busy, setBusy] = useState(false);
   const [calculatingRoute, setCalculatingRoute] = useState(false);
   const [routeError, setRouteError] = useState('');
-  const [source, setSource] = useState<'route' | 'manual'>('manual');
-  const [routeProvider, setRouteProvider] = useState<'google' | 'openrouteservice'>('google');
+  const [sourceMode, setSource] = useState<'auto' | 'route' | 'manual'>('auto');
+  const [selectedRouteProvider, setRouteProvider] = useState<'google' | 'openrouteservice'>('openrouteservice');
   const [routeProviders, setRouteProviders] = useState({ google: false, openrouteservice: false });
+  const [providersReady, setProvidersReady] = useState(false);
+  const source = sourceMode === 'auto' ? (routeProviders.openrouteservice ? 'route' : 'manual') : sourceMode;
+  const routeProvider = sourceMode === 'auto' ? 'openrouteservice' : selectedRouteProvider;
   const [route, setRoute] = useState<{ propertyId: string; address: string; provider: string; outbound_km: number; return_km: number } | null>(null);
   const [tripType, setTripType] = useState<TripType>('round_trip');
   const [page, setPage] = useState(0);
@@ -64,14 +67,15 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   useEffect(() => {
     let active = true;
     api<{ providers: { google: boolean; openrouteservice: boolean } }>('/trips/route/providers')
-      .then((result) => { if (active) setRouteProviders(result.providers); })
-      .catch((error: unknown) => { if (active) onError(message(error)); });
+      .then((result) => { if (active) { setRouteProviders(result.providers); setProvidersReady(true); } })
+      .catch((error: unknown) => { if (active) { setProvidersReady(true); onError(message(error)); } });
     return () => { active = false; };
   }, [onError]);
   useEffect(() => {
     if (openTripRequest == null) return;
     const editableSelectedProperty = editableProperties.find((item) => String(item.id) === selectedProperty);
     setPropertyId(String(editableSelectedProperty?.id ?? editableProperties[0]?.id ?? ''));
+    setTripTemplate(null); setSource('auto'); setTripType('round_trip'); setRoute(null); setRouteError('');
     setShowTripForm(true);
   }, [openTripRequest]);
   useLayoutEffect(() => {
@@ -295,14 +299,15 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     const selectedEditableProperty = editableProperties.find((item) => String(item.id) === selectedProperty);
     setPropertyId(String(selectedEditableProperty?.id ?? editableProperties[0]?.id ?? ''));
     setTripTemplate(null);
-    setSource('manual');
+    setSource('auto');
     setTripType('round_trip');
     setRoute(null);
+    setRouteError('');
     setShowTripForm(true);
   };
   const closeTripForm = () => {
     setShowTripForm(false);
-    if (tripTemplate) { setSource('manual'); setTripType('round_trip'); }
+    if (tripTemplate) { setSource('auto'); setTripType('round_trip'); }
     setTripTemplate(null);
   };
   const ready = originReady && origin.trim() === savedOrigin && savedOrigin !== '' && property?.address;
@@ -361,7 +366,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
           <button type="submit" className="button button-light" disabled={busy || !originReady}>Startadresse speichern</button>
         </form>
         <p className="feature-note">Die Startadresse wird je Benutzer und Wohnung gespeichert. Für eine Straßenstrecke werden Start- und Zieladresse an den gewählten Routenanbieter übermittelt. Routen sind Vorschläge; abweichende tatsächliche Kilometer bitte manuell belegen.</p>
-      <form key={`${propertyId}-${year}-${tripTemplate?.id ?? ''}`} className="modal-form" onSubmit={saveTrip}>
+      {!providersReady ? <p className="feature-note" role="status">Routenanbieter werden geladen …</p> : <form key={`${propertyId}-${year}-${tripTemplate?.id ?? ''}`} className="modal-form" onSubmit={saveTrip}>
         <div className="form-row"><label>Datum Hinfahrt<input name="trip_date" type="date" min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>{tripType !== 'outbound' && <label>Datum Rückfahrt<input name="return_date" type="date" min={`${year}-01-01`} max={`${Math.min(year + 1, 2100)}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>}<label>Zweck<input name="purpose" required maxLength={500} defaultValue={tripTemplate?.purpose ?? ''} placeholder="z. B. Reparatur, Übergabe, Kontrolle" /></label></div>
         <label>Strecke<select value={source === 'manual' ? 'manual' : routeProvider} disabled={busy || !!tripTemplate} onChange={(event) => {
           const value = event.target.value;
@@ -382,7 +387,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         </>}
         {!ready && !tripTemplate && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
         <button className="button button-dark" disabled={busy || (!tripTemplate && !ready) || (source === 'route' && !tripTemplate && !validRoute)}>Fahrt speichern</button>
-      </form>
+      </form>}
         </>}
         {!property?.can_edit && <p className="feature-note">Für diese Wohnung hast du keine Bearbeitungsrechte.</p>}
       </section>
