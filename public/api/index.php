@@ -1076,7 +1076,7 @@ try {
         $date = $input['closed_on'] ?? '';
         $reason = $input['close_reason'] ?? '';
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
-        if (!valid_date($date) || $date < $loan['start_date'] || !in_array($reason, ['special_cancellation', 'refinancing'], true)
+        if (!valid_date($date) || ($loan['start_date'] !== null && $date < $loan['start_date']) || !in_array($reason, ['special_cancellation', 'refinancing'], true)
             || $amount === false || $amount <= 0) {
             respond(['error' => 'Bitte prüfen Sie Beendigungsdatum, Ablösebetrag und Beendigungsgrund.'], 422);
         }

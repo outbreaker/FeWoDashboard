@@ -13,11 +13,34 @@ $checks = 0;
 try {
     $db = new PDO('sqlite:' . $directory . '/database.sqlite');
     $db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-    foreach (glob(__DIR__ . '/../database/migrations/*.sqlite.sql') as $migration) {
-        $db->exec((string)file_get_contents($migration));
-    }
     $month = date('Y-m');
     $date = $month . '-01';
+    foreach (glob(__DIR__ . '/../database/migrations/*.sqlite.sql') as $migration) {
+        if (basename($migration) === '028_loan_optional_start_date.sqlite.sql') {
+            $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES (900, 'migration@example.test', '', 'Migration', 'active')");
+            $db->exec("INSERT INTO tenants (id, name, created_by) VALUES (900, 'Migration tenant', 900)");
+            $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (900, 900, 'owner')");
+            $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (900, 900, 900, 'Migration property')");
+            $db->exec("INSERT INTO loans (id, user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, start_date) VALUES (900, 900, 900, 'Migration bank', 1000, 2, 1, 120, '$month-01')");
+            $db->exec("INSERT INTO loan_extra_payments (id, user_id, loan_id, payment_date, amount) VALUES (900, 900, 900, '$month-15', 100)");
+        }
+        $db->exec((string)file_get_contents($migration));
+        if (basename($migration) === '028_loan_optional_start_date.sqlite.sql') {
+            $preservedLoan = $db->query('SELECT start_date FROM loans WHERE id = 900')->fetchColumn();
+            if ($preservedLoan !== $month . '-01' || (int)$db->query('SELECT COUNT(*) FROM loan_extra_payments WHERE id = 900 AND loan_id = 900')->fetchColumn() !== 1) {
+                throw new RuntimeException('Loan migration did not preserve existing loan data');
+            }
+            $db->exec('DELETE FROM loan_extra_payments WHERE loan_id = 900');
+            $db->exec('DELETE FROM loans WHERE id = 900');
+            $db->exec('DELETE FROM properties WHERE id = 900');
+            $db->exec('DELETE FROM tenant_memberships WHERE tenant_id = 900');
+            $db->exec('DELETE FROM tenants WHERE id = 900');
+            $db->exec('DELETE FROM users WHERE id = 900');
+            foreach (['loan_extra_payments', 'loans', 'properties', 'tenants', 'users'] as $table) {
+                $db->exec("UPDATE sqlite_sequence SET seq = COALESCE((SELECT MAX(id) FROM $table), 0) WHERE name = '$table'");
+            }
+        }
+    }
     $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES
         (1, 'fixture@example.test', '', 'Fixture', 'active'), (2, 'other@example.test', '', 'Other', 'active'),
         (3, 'editor@example.test', '', 'Editor', 'active'), (4, 'viewer@example.test', '', 'Viewer', 'active')");
@@ -99,6 +122,16 @@ try {
     };
     $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'start_date' => $date];
     $equal('Loan can be edited', $request('/loans/1', 200, 'PUT', $loanInput), ['ok' => true]);
+    $pendingLoanId = $request('/loans', 201, 'POST', ['property_id' => 1, ...$loanInput, 'bank' => 'Pending bank', 'start_date' => null])['id'];
+    $pendingLoans = $request('/loans?property_id=1')['loans'];
+    $pendingLoan = array_values(array_filter($pendingLoans, static fn(array $loan): bool => (int)$loan['id'] === $pendingLoanId))[0];
+    $equal('Loan can be created without a repayment start', [$pendingLoan['start_date'], $pendingLoan['schedule'], (float)$pendingLoan['remaining_balance']], [null, [], 100000.0]);
+    $equal('Repayment start can be set later', $request("/loans/$pendingLoanId", 200, 'PUT', ['property_id' => 1, ...$loanInput, 'bank' => 'Pending bank']), ['ok' => true]);
+    $updatedPendingLoans = $request('/loans?property_id=1')['loans'];
+    $updatedPendingLoan = array_values(array_filter($updatedPendingLoans, static fn(array $loan): bool => (int)$loan['id'] === $pendingLoanId))[0];
+    $equal('Setting repayment start generates its schedule', $updatedPendingLoan['schedule'][0]['date'], $date);
+    $request("/loans/$pendingLoanId", 422, 'PUT', [...$loanInput, 'start_date' => 'not-a-date']);
+    $equal('Loan can be deleted after repayment start is set', $request("/loans/$pendingLoanId", 200, 'DELETE'), ['ok' => true]);
     $request('/loans/1', 403, 'PUT', $loanInput, 'finance-viewer');
     $request('/loans/1/close', 403, 'POST', ['closed_on' => date('Y-m-d', strtotime('+2 months')), 'close_reason' => 'refinancing', 'amount' => 1000], 'finance-viewer');
     $request('/loans/1', 403, 'DELETE', session: 'finance-viewer');
