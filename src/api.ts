@@ -40,6 +40,21 @@ export interface Transaction {
   description: string;
   document_id: number | null;
   document_name: string | null;
+  created_by_name: string;
+  created_by_avatar_key: string | null;
+}
+
+export interface AuditNotification {
+  id: number;
+  entity_type: 'transaction' | 'document';
+  entity_id: number;
+  action: 'created' | 'updated' | 'deleted';
+  property_id: number;
+  property_name: string;
+  created_at: string;
+  actor_name: string;
+  actor_avatar_key: string | null;
+  read_at: string | null;
 }
 
 export interface DashboardData {

@@ -42,22 +42,25 @@ interface DocumentRecord {
   document_date: string | null; original_name: string; mime_type: string; created_at: string;
   transaction_kind: 'income' | 'expense' | null;
   transaction_category: string | null; transaction_amount: string | null;
+  created_by_name: string; created_by_avatar_key: string | null;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Die Anfrage ist fehlgeschlagen.';
 const propertyParam = (propertyId: string) => propertyId === 'all' ? '' : `?property_id=${encodeURIComponent(propertyId)}`;
 
-function FeatureViews({ tenantId, view, properties, selectedProperty, selectedMonth, selectedYear, bookingAction, onBookingActionHandled, onPeriodChange, dataRevision, taxTripReturnRevision, taxPageRequest, onError, onRefresh, onOpenTrip }: {
+function FeatureViews({ tenantId, view, properties, selectedProperty, selectedMonth, selectedYear, bookingAction, onBookingActionHandled, onPeriodChange, dataRevision, taxTripReturnRevision, taxPageRequest, onError, onRefresh, onOpenTrip, notificationDocumentId, onNotificationDocumentOpened }: {
   tenantId: number | null;
   view: View; properties: Property[]; selectedProperty: string; selectedMonth: string; selectedYear: string;
   bookingAction: { type: 'booking' | 'trip'; id: number } | null; onBookingActionHandled: () => void;
   onPeriodChange: (month: string, year: string) => void; dataRevision: number; taxTripReturnRevision?: number; taxPageRequest?: { page: 'overview' | 'travel'; revision: number }; onError: (message: string) => void; onRefresh: () => void;
   onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void;
+  notificationDocumentId: number | null;
+  onNotificationDocumentOpened: () => void;
 }) {
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} bookingAction={bookingAction} onBookingActionHandled={onBookingActionHandled} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
-  if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} />;
+  if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} notificationDocumentId={notificationDocumentId} onNotificationDocumentOpened={onNotificationDocumentOpened} />;
   return <TaxView key={tenantId} tenantId={tenantId} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} pageRequest={taxPageRequest} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
 }
 
@@ -402,7 +405,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
 const invoiceCategories = ['Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
 interface InvoiceSuggestion { amount: number; date: string | null; description: string | null; source: string }
 
-function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void }) {
+function DocumentsView({ properties, selectedProperty, onError, onRefresh, notificationDocumentId, onNotificationDocumentOpened }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void; notificationDocumentId: number | null; onNotificationDocumentOpened: () => void }) {
   const editableProperties = properties.filter((property) => property.can_edit);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
@@ -417,10 +420,18 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
   useEffect(() => {
     let active = true;
     api<{ documents: DocumentRecord[] }>(`/documents${propertyParam(selectedProperty)}`)
-      .then((result) => { if (active) setDocuments(result.documents); })
+      .then((result) => {
+        if (!active) return;
+        setDocuments(result.documents);
+        if (notificationDocumentId !== null) {
+          const target = result.documents.find((document) => document.id === notificationDocumentId);
+          if (target) setDetailDocument(target);
+          onNotificationDocumentOpened();
+        }
+      })
       .catch((error: unknown) => { if (active) onError(errorText(error)); });
     return () => { active = false; };
-  }, [onError, refresh, selectedProperty]);
+  }, [notificationDocumentId, onError, onNotificationDocumentOpened, refresh, selectedProperty]);
   const upload = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (actionInFlight.current) return;
@@ -497,7 +508,7 @@ function DocumentsView({ properties, selectedProperty, onError, onRefresh }: { p
         {canEdit(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void deleteDocument(document)}>Löschen</button>}
       </div>)}</div>}
       {saved && <p className="success-message" role="status">{saved}</p>}
-      {detailDocument && <Modal title="Dokumentdetails" onClose={() => setDetailDocument(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{properties.find((property) => property.id === detailDocument.property_id)?.name ?? 'Unbekannt'}</dd><dt>Dokument</dt><dd>{detailDocument.original_name}</dd><dt>Dokumenttyp</dt><dd>{detailDocument.document_type}</dd><dt>Datum</dt><dd>{detailDocument.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${detailDocument.document_date}T12:00:00`)) : 'Kein Datum hinterlegt'}</dd><dt>Beschreibung</dt><dd>{detailDocument.description || 'Keine Beschreibung'}</dd>{detailDocument.transaction_kind && <><dt>Buchung</dt><dd>{detailDocument.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · {detailDocument.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailDocument.transaction_amount))}</dd></>}</dl><div className="feature-actions transaction-detail-actions"><a className="button button-dark" href={apiUrl(`/documents/${detailDocument.id}/download`)}>Download</a><button type="button" className="button button-light" onClick={() => setDetailDocument(null)}>Schließen</button></div></Modal>}
+      {detailDocument && <Modal title="Dokumentdetails" onClose={() => setDetailDocument(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{properties.find((property) => property.id === detailDocument.property_id)?.name ?? 'Unbekannt'}</dd><dt>Dokument</dt><dd>{detailDocument.original_name}</dd><dt>Dokumenttyp</dt><dd>{detailDocument.document_type}</dd><dt>Datum</dt><dd>{detailDocument.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${detailDocument.document_date}T12:00:00`)) : 'Kein Datum hinterlegt'}</dd><dt>Beschreibung</dt><dd>{detailDocument.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailDocument.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailDocument.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailDocument.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailDocument.created_by_name}</span></dd>{detailDocument.transaction_kind && <><dt>Buchung</dt><dd>{detailDocument.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · {detailDocument.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailDocument.transaction_amount))}</dd></>}</dl><div className="feature-actions transaction-detail-actions"><a className="button button-dark" href={apiUrl(`/documents/${detailDocument.id}/download`)}>Download</a><button type="button" className="button button-light" onClick={() => setDetailDocument(null)}>Schließen</button></div></Modal>}
       {pending && <form key={pending.document.id} className="document-upload-form" onSubmit={confirmExpense}>
         <strong>Erkannten Betrag prüfen: {pending.document.original_name}</strong>
         <label>Buchungsart<select value={transactionKind} onChange={(event) => setTransactionKind(event.target.value === 'income' ? 'income' : 'expense')}><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label>

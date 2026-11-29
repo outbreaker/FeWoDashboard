@@ -28,7 +28,14 @@ assert.match(styles, /\.finance-analysis-spinner \{[^}]*animation: finance-analy
 assert.match(views, /document\.transaction_category/);
 assert.match(views, /document\.transaction_amount/);
 assert.match(api, /document_id: number \| null/);
+assert.match(api, /created_by_name: string/);
+assert.match(api, /actor_avatar_key: string \| null/);
 assert.match(app, /onOpen=\{setDetailTransaction\}/);
+assert.match(app, /<dt>Angelegt von<\/dt><dd><span className="audit-user">/);
+assert.match(app, /api<\{ notifications: AuditNotification\[\] \}>\('\/notifications'\)/);
+assert.match(app, /\/notifications\/\$\{notification\.id\}\/read/);
+assert.match(app, /setAppBadge\?\.\(unreadNotifications\)/);
+assert.match(app, /setView\(notification\.entity_type === 'document' \? 'documents' : 'finances'\)/);
 assert.match(app, /aria-label="Dokument hinterlegt"/);
 assert.match(app, /detailTransaction\.document_id \? <a className="button button-dark" href=\{apiUrl\(`\/documents\/\$\{detailTransaction\.document_id\}\/download`\)\}>Download<\/a>/);
 assert.match(styles, /\.button-dark \{[^}]*background: #50694c; color: #fffdf8;/);
@@ -41,6 +48,7 @@ assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocume
 assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}>[\s\S]*?<span className="document-icon">[\s\S]*?<span className="document-copy"><strong>\{document\.original_name\}<\/strong><small>[\s\S]*?<\/small>[\s\S]*?<\/button>\s*\{canRead\(document\)/);
 assert.match(styles, /\.document-open \{[^}]*display: flex; flex: 1;/);
 assert.match(views, /title="Dokumentdetails"/);
+assert.match(views, /<dt>Angelegt von<\/dt><dd><span className="audit-user">/);
 assert.match(views, /properties\.find\(\(property\) => property\.id === detailDocument\.property_id\)\?\.name/);
 assert.match(views, /detailDocument\.document_date/);
 assert.match(views, /href=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download`\)\}>Download<\/a>/);

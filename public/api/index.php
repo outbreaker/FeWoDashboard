@@ -9,6 +9,7 @@ require __DIR__ . '/tax_report.php';
 require __DIR__ . '/travel_helpers.php';
 require __DIR__ . '/oauth_helpers.php';
 require __DIR__ . '/tenant_helpers.php';
+require __DIR__ . '/audit_helpers.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -480,6 +481,17 @@ try {
 
     if ($path === '/account/avatar' && $method === 'GET') {
         $avatarKey = (string)($user['avatar_key'] ?? '');
+        $requestedAvatarKey = (string)($_GET['v'] ?? '');
+        if ($requestedAvatarKey !== '' && $requestedAvatarKey !== $avatarKey) {
+            $tenantId = requested_tenant_id();
+            if ($tenantId === null) {
+                respond(['error' => 'Keine Berechtigung für dieses Profilbild.'], 403);
+            }
+            tenant_access($db, $user, $tenantId);
+            $avatar = $db->prepare('SELECT u.avatar_key FROM users u JOIN tenant_memberships m ON m.user_id = u.id WHERE m.tenant_id = ? AND u.avatar_key = ?');
+            $avatar->execute([$tenantId, $requestedAvatarKey]);
+            $avatarKey = (string)($avatar->fetchColumn() ?: '');
+        }
         if (preg_match('/\A([a-f0-9]{48})\.(jpg|png|webp)\z/', $avatarKey, $matches) !== 1) {
             respond(['error' => 'Kein Profilbild vorhanden.'], 404);
         }
@@ -638,6 +650,41 @@ try {
     $visibleQuery->execute($selectedTenantId === null ? [$userId] : [$userId, $selectedTenantId]);
     $visiblePropertyIds = array_map('intval', $visibleQuery->fetchAll(PDO::FETCH_COLUMN));
     $visiblePropertySql = $visiblePropertyIds ? implode(',', $visiblePropertyIds) : '0';
+
+    if ($path === '/notifications' && $method === 'GET') {
+        if ($selectedTenantId === null) {
+            respond(['notifications' => []]);
+        }
+        $notifications = $db->prepare('SELECT e.id, e.entity_type, e.entity_id, e.action, e.property_id, p.name AS property_name,
+            e.created_at, u.name AS actor_name, u.avatar_key AS actor_avatar_key, r.read_at
+            FROM audit_events e
+            JOIN properties p ON p.id = e.property_id
+            JOIN users u ON u.id = e.actor_user_id
+            LEFT JOIN audit_event_reads r ON r.event_id = e.id AND r.user_id = ?
+            WHERE e.tenant_id = ? AND e.actor_user_id <> ?
+            ORDER BY e.created_at DESC, e.id DESC LIMIT 40');
+        $notifications->execute([$userId, $selectedTenantId, $userId]);
+        respond(['notifications' => $notifications->fetchAll()]);
+    }
+
+    if (preg_match('#^/notifications/(\d+)/read$#', $path, $notificationMatches) === 1 && $method === 'POST') {
+        if ($selectedTenantId === null) {
+            respond(['error' => 'Mandant nicht ausgewählt.'], 400);
+        }
+        $eventId = (int)$notificationMatches[1];
+        $event = $db->prepare('SELECT id FROM audit_events WHERE id = ? AND tenant_id = ? AND actor_user_id <> ?');
+        $event->execute([$eventId, $selectedTenantId, $userId]);
+        if (!$event->fetchColumn()) {
+            respond(['error' => 'Benachrichtigung nicht gefunden.'], 404);
+        }
+        if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
+            $read = $db->prepare('INSERT INTO audit_event_reads (event_id, user_id) VALUES (?, ?) ON CONFLICT(event_id, user_id) DO UPDATE SET read_at = CURRENT_TIMESTAMP');
+        } else {
+            $read = $db->prepare('INSERT INTO audit_event_reads (event_id, user_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE read_at = CURRENT_TIMESTAMP');
+        }
+        $read->execute([$eventId, $userId]);
+        respond(['ok' => true]);
+    }
 
     if ($path === '/settings' && $method === 'GET') {
         require_admin($user);
@@ -804,12 +851,14 @@ try {
 
     if ($path === '/transactions' && $method === 'GET') {
         $propertyId = filter_input(INPUT_GET, 'property_id', FILTER_VALIDATE_INT) ?: null;
+        $transactionId = filter_input(INPUT_GET, 'transaction_id', FILTER_VALIDATE_INT);
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
         $query = "SELECT t.id, t.property_id, p.name AS property_name, t.kind, t.category, t.amount, t.transaction_date, t.description,
+            u.name AS created_by_name, u.avatar_key AS created_by_avatar_key,
             d.id AS document_id, d.original_name AS document_name
-            FROM transactions t JOIN properties p ON p.id = t.property_id
+            FROM transactions t JOIN properties p ON p.id = t.property_id JOIN users u ON u.id = t.user_id
             LEFT JOIN document_transactions dt ON dt.transaction_id = t.id
             LEFT JOIN documents d ON d.id = dt.document_id AND d.property_id = t.property_id
             WHERE t.property_id IN ({$visiblePropertySql})";
@@ -817,6 +866,10 @@ try {
         if ($propertyId !== null) {
             $query .= ' AND t.property_id = ?';
             $params[] = $propertyId;
+        }
+        if ($transactionId !== false && $transactionId !== null && $transactionId > 0) {
+            $query .= ' AND t.id = ?';
+            $params[] = $transactionId;
         }
         $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT);
         $month = filter_input(INPUT_GET, 'month', FILTER_VALIDATE_INT);
@@ -948,6 +1001,7 @@ try {
                 $link = $db->prepare('INSERT INTO document_transactions (document_id, transaction_id) VALUES (?, ?)');
                 $link->execute([$documentId, $transactionId]);
             }
+            record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'created');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) {
@@ -989,6 +1043,7 @@ try {
         }
         $update = $db->prepare('UPDATE transactions SET property_id = ?, kind = ?, category = ?, amount = ?, transaction_date = ?, description = ? WHERE id = ?');
         $update->execute([$propertyId, $kind, $category, $amount, $date, $description, $transactionId]);
+        record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'updated');
         respond(['ok' => true]);
     }
 
@@ -1003,6 +1058,7 @@ try {
         require_property_access($db, $user, (int)$propertyId, 'edit');
         $delete = $db->prepare('DELETE FROM transactions WHERE id = ?');
         $delete->execute([$transactionId]);
+        record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'deleted');
         respond(['ok' => true]);
     }
 
@@ -1364,8 +1420,9 @@ try {
             COALESCE(NULLIF(d.description, ''), t.description, '') AS description,
             COALESCE(d.document_date, t.transaction_date) AS document_date,
             d.original_name, d.mime_type, d.created_at,
+            u.name AS created_by_name, u.avatar_key AS created_by_avatar_key,
             t.kind AS transaction_kind, t.category AS transaction_category, t.amount AS transaction_amount
-            FROM documents d
+            FROM documents d JOIN users u ON u.id = d.user_id
             LEFT JOIN document_transactions dt ON dt.document_id = d.id
             LEFT JOIN transactions t ON t.id = dt.transaction_id AND t.property_id = d.property_id
             WHERE d.property_id IN ({$visiblePropertySql})";
@@ -1454,6 +1511,7 @@ try {
             $documentId = (int)$db->lastInsertId();
             $insertHash = $db->prepare('INSERT INTO document_file_hashes (document_id, property_id, content_hash) VALUES (?, ?, ?)');
             $insertHash->execute([$documentId, $propertyId, $hash]);
+            record_audit_event($db, $userId, (int)$propertyId, 'document', $documentId, 'created');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) {
@@ -1490,6 +1548,7 @@ try {
             }
             $delete = $db->prepare('DELETE FROM documents WHERE id = ?');
             $delete->execute([(int)$matches[1]]);
+            record_audit_event($db, $userId, (int)$document['property_id'], 'document', (int)$matches[1], 'deleted');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) {
