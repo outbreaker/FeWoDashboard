@@ -28,6 +28,7 @@ assert.deepEqual(labels, ['Überblick', 'Einnahmen & Ausgaben', 'Buchungen', 'Do
 assert.match(app, /<button className="text-button" onClick=\{\(\) => setView\('properties'\)\}>Alle ansehen/);
 assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('trip'\)\}>＋ Fahrt erfassen<\/button>/);
 assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('booking'\)\}>＋ Buchung erfassen<\/button>/);
+assert.match(app, /<a className="button button-light" href=\{apiUrl\('\/export\.csv'\)\}><span>↓<\/span> CSV<\/a><button className="button button-dark" onClick=\{\(\) => void exportFinances\(\)\}>XLSX ↓<\/button>/);
 assert.match(styles, /\.main-nav \{[^}]*overflow-x: auto/);
 assert.match(styles, /@media \(max-width: 468px\) \{\s*\.sidebar::after \{[^}]*content: '›'/);
 

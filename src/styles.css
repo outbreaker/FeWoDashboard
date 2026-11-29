@@ -591,6 +591,9 @@ input::placeholder { color: #aeb7b0; }
   .feature-heading { align-items: flex-start; flex-direction: column; }
   .feature-heading h1 { font-size: 22px; }
   .feature-card { padding: 14px 12px; }
+  .property-tax-heading { align-items: flex-start; flex-direction: column; }
+  .feature-actions.property-tax-actions { width: 100%; flex-wrap: nowrap; }
+  .property-tax-actions .button { flex: 1 1 0; min-width: 0; }
   .finance-document-dropzone { padding: 18px 12px; }
   .finance-document-upload { width: 100%; min-height: 58px; font-size: 13px; }
   .finance-document-crop-actions { display: grid; grid-template-columns: 1fr; }
