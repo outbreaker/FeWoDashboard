@@ -65,6 +65,7 @@ function Icon({ name }: { name: string }) {
     calendar: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4',
     document: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6',
     bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
+    checkAll: 'm3 12 4 4 8-8 M11 16l2 2 8-8',
     tax: 'M5 19 19 5 M7.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M16.5 18a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
     users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14a6 6 0 0 1 3.5 6',
     settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1-2 3.4-.2-.1a1.7 1.7 0 0 0-1.9.2 1.7 1.7 0 0 0-.9 1.6V22h-4v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.8-.2l-.2.1-2-3.4.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3v-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1 2-3.4.2.1a1.7 1.7 0 0 0 1.9-.2 1.7 1.7 0 0 0 .9-1.6V2h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.8.2l.2-.1 2 3.4-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21v4h-.1a1.7 1.7 0 0 0-1.5 1z',
@@ -262,6 +263,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [notifications, setNotifications] = useState<AuditNotification[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsBusy, setNotificationsBusy] = useState(false);
   const [notificationDocumentId, setNotificationDocumentId] = useState<number | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
@@ -283,6 +285,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const [headerPinned, setHeaderPinned] = useState(() => localStorage.getItem('fewo-header-pinned') === 'true');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const notificationsRef = useRef<HTMLDivElement>(null);
+  const notificationRevision = useRef(0);
   const [helpQuery, setHelpQuery] = useState('');
   const [helpSearchOpen, setHelpSearchOpen] = useState(false);
   const [taxPageRequest, setTaxPageRequest] = useState<{ page: 'overview' | 'travel'; revision: number }>({ page: 'overview', revision: 0 });
@@ -366,6 +369,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
 
   const resetWorkspace = () => {
     loadRevision.current++;
+    notificationRevision.current++;
     setSelectedProperty('all');
     setProperties([]);
     setTransactions([]);
@@ -378,6 +382,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     setDetailTransaction(null);
     setNotifications([]);
     setNotificationsOpen(false);
+    setNotificationsBusy(false);
     setNotificationDocumentId(null);
   };
   const refreshTenants = async () => {
@@ -448,8 +453,9 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     }
     let active = true;
     const refresh = () => {
+      const revision = notificationRevision.current;
       api<{ notifications: AuditNotification[] }>('/notifications')
-        .then((result) => { if (active) setNotifications(result.notifications); })
+        .then((result) => { if (active && revision === notificationRevision.current) setNotifications(result.notifications); })
         .catch(() => undefined);
     };
     refresh();
@@ -463,6 +469,24 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
     else void badgeNavigator.clearAppBadge?.().catch(() => undefined);
   }, [unreadNotifications]);
+
+  const updateNotifications = async (action: 'read' | 'delete') => {
+    if (notificationsBusy || selectedTenant === null) return;
+    const tenantId = selectedTenant;
+    setNotificationsBusy(true);
+    notificationRevision.current++;
+    try {
+      await api(action === 'read' ? '/notifications/read-all' : '/notifications', action === 'read' ? 'POST' : 'DELETE', {});
+      if (tenantScope.current !== tenantId) return;
+      const revision = ++notificationRevision.current;
+      const result = await api<{ notifications: AuditNotification[] }>('/notifications');
+      if (tenantScope.current === tenantId && revision === notificationRevision.current) setNotifications(result.notifications);
+    } catch (issue) {
+      if (tenantScope.current === tenantId) reportError(issue instanceof Error ? issue.message : 'Benachrichtigungen konnten nicht aktualisiert werden.');
+    } finally {
+      if (tenantScope.current === tenantId) setNotificationsBusy(false);
+    }
+  };
 
   const openNotification = async (notification: AuditNotification) => {
     setNotificationsOpen(false);
@@ -645,7 +669,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
               </div>}
             </div>}
           </div>
-          <div className="topbar-actions"><div className="notification-menu" ref={notificationsRef}><button type="button" className="icon-button notification-trigger" aria-label={`Benachrichtigungen${unreadNotifications ? `, ${unreadNotifications} ungelesen` : ''}`} aria-expanded={notificationsOpen} aria-controls="notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button>{notificationsOpen && <div className="notifications-panel" id="notifications-panel"><strong>Benachrichtigungen</strong>{notifications.length === 0 ? <p>Keine neuen Änderungen.</p> : notifications.map((notification) => <button type="button" key={notification.id} className={`notification-item${notification.read_at === null ? ' unread' : ''}`} onClick={() => void openNotification(notification)}><span className="notification-copy"><strong>{notification.actor_name}</strong><small>{notification.action === 'created' ? 'hat einen Eintrag angelegt' : notification.action === 'updated' ? 'hat einen Eintrag geändert' : 'hat einen Eintrag gelöscht'} · {notification.property_name}</small><small>{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(`${notification.created_at.replace(' ', 'T')}Z`))}</small></span></button>)}</div>}</div><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
+          <div className="topbar-actions"><div className="notification-menu" ref={notificationsRef}><button type="button" className="icon-button notification-trigger" aria-label={`Benachrichtigungen${unreadNotifications ? `, ${unreadNotifications} ungelesen` : ''}`} aria-expanded={notificationsOpen} aria-controls="notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button>{notificationsOpen && <div className="notifications-panel" id="notifications-panel"><div className="notifications-heading"><strong>Benachrichtigungen</strong><div className="notifications-actions"><button type="button" className="icon-button" title="Alle als gelesen markieren" aria-label="Alle als gelesen markieren" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('read')}><Icon name="checkAll" /></button><button type="button" className="icon-button" title="Alle Benachrichtigungen löschen" aria-label="Alle Benachrichtigungen löschen" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('delete')}><Icon name="trash" /></button></div></div>{notifications.length === 0 ? <p>Keine neuen Änderungen.</p> : notifications.map((notification) => <button type="button" key={notification.id} className={`notification-item${notification.read_at === null ? ' unread' : ''}`} onClick={() => void openNotification(notification)}><span className="notification-copy"><strong>{notification.actor_name}</strong><small>{notification.action === 'created' ? 'hat einen Eintrag angelegt' : notification.action === 'updated' ? 'hat einen Eintrag geändert' : 'hat einen Eintrag gelöscht'} · {notification.property_name}</small><small>{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(`${notification.created_at.replace(' ', 'T')}Z`))}</small></span></button>)}</div>}</div><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
         </header>
 
         <div className="page-content" key={selectedTenant ?? 'none'}>

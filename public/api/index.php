@@ -661,10 +661,26 @@ try {
             JOIN properties p ON p.id = e.property_id
             JOIN users u ON u.id = e.actor_user_id
             LEFT JOIN audit_event_reads r ON r.event_id = e.id AND r.user_id = ?
-            WHERE e.tenant_id = ? AND e.actor_user_id <> ?
+            WHERE e.tenant_id = ? AND e.actor_user_id <> ? AND r.deleted_at IS NULL
             ORDER BY e.created_at DESC, e.id DESC LIMIT 40');
         $notifications->execute([$userId, $selectedTenantId, $userId]);
         respond(['notifications' => $notifications->fetchAll()]);
+    }
+
+    if (($path === '/notifications/read-all' && $method === 'POST') || ($path === '/notifications' && $method === 'DELETE')) {
+        if ($selectedTenantId === null) {
+            respond(['error' => 'Mandant nicht ausgewählt.'], 400);
+        }
+        $sqlite = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+        if ($method === 'POST') {
+            $sql = ($sqlite ? 'INSERT OR IGNORE' : 'INSERT IGNORE')
+                . ' INTO audit_event_reads (event_id, user_id) SELECT id, ? FROM audit_events WHERE tenant_id = ? AND actor_user_id <> ?';
+        } else {
+            $sql = 'INSERT INTO audit_event_reads (event_id, user_id, deleted_at) SELECT id, ?, CURRENT_TIMESTAMP FROM audit_events WHERE tenant_id = ? AND actor_user_id <> ?'
+                . ($sqlite ? ' ON CONFLICT(event_id, user_id) DO UPDATE SET deleted_at = CURRENT_TIMESTAMP' : ' ON DUPLICATE KEY UPDATE deleted_at = CURRENT_TIMESTAMP');
+        }
+        $db->prepare($sql)->execute([$userId, $selectedTenantId, $userId]);
+        respond(['ok' => true]);
     }
 
     if (preg_match('#^/notifications/(\d+)/read$#', $path, $notificationMatches) === 1 && $method === 'POST') {
@@ -672,8 +688,8 @@ try {
             respond(['error' => 'Mandant nicht ausgewählt.'], 400);
         }
         $eventId = (int)$notificationMatches[1];
-        $event = $db->prepare('SELECT id FROM audit_events WHERE id = ? AND tenant_id = ? AND actor_user_id <> ?');
-        $event->execute([$eventId, $selectedTenantId, $userId]);
+        $event = $db->prepare('SELECT e.id FROM audit_events e LEFT JOIN audit_event_reads r ON r.event_id = e.id AND r.user_id = ? WHERE e.id = ? AND e.tenant_id = ? AND e.actor_user_id <> ? AND r.deleted_at IS NULL');
+        $event->execute([$userId, $eventId, $selectedTenantId, $userId]);
         if (!$event->fetchColumn()) {
             respond(['error' => 'Benachrichtigung nicht gefunden.'], 404);
         }
