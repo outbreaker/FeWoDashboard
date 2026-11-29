@@ -31,10 +31,14 @@ const labelInput = await readFile(new URL('../src/LabelInput.tsx', import.meta.u
 assert.match(labelInput, /startsWith\(draft\.toLocaleLowerCase/);
 assert.match(labelInput, /aria-label=\{`Label \$\{label\} entfernen`\}/);
 assert.match(labelInput, /event\.key === 'Enter'/);
-assert.match(labelInput, /onChange=.*setFocused\(true\)/);
+assert.match(labelInput, /event\.key === ' '/);
+assert.match(labelInput, /value\.split\(\/\\s\+\/u\)/);
+assert.match(labelInput, /onCompositionEnd=/);
 assert.match(styles, /\.label-editor-control:focus-within \{ border-color: #808080; \}/);
 assert.match(styles, /\.modal-form \.label-editor-control input:focus-visible \{ outline: none; \}/);
 assert.match(styles, /\.label-suggestions \{[^}]*box-shadow:/);
+assert.match(styles, /\.label-suggestions \{[^}]*background: var\(--label-suggestions\)/);
+assert.match(styles, /\.dark \{[^}]*--label-suggestions:/);
 assert.match(styles, /\.label-suggestions li \{[^}]*font-size: 13px/);
 assert.match(styles, /\.label-suggestions li:hover, \.label-suggestions li\[aria-selected="true"\] \{[^}]*font-weight: 700/);
 assert.match(app, /labels: form\.getAll\('labels'\)/);

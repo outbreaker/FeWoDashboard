@@ -12,6 +12,8 @@
   --line: #d6ddcf;
   --green: #50694c;
   --soft-green: #e8eee4;
+  --label-suggestions: #e4ecf7;
+  --label-suggestion-active: #c7d9ed;
   --sea: #426e76;
   --sand: #eae2d3;
   --accent: #dfbd85;
@@ -340,10 +342,10 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .label-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 7px; border-radius: 4px; background: var(--soft-green); color: var(--ink); overflow-wrap: anywhere; font-size: 11px; }
 .label-chip button { padding: 0 3px; border: 0; background: transparent; color: inherit; font-size: 16px; line-height: 1; }
 .label-chip button:focus-visible { outline: 2px solid #808080; outline-offset: 1px; }
-.label-suggestions { max-height: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid #808080; border-radius: 6px; background: var(--surface); box-shadow: 0 4px 12px #00000026; list-style: none; }
+.label-suggestions { max-height: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid #808080; border-radius: 6px; background: var(--label-suggestions); box-shadow: 0 4px 12px #00000026; list-style: none; }
 .label-suggestions li { padding: 10px 12px; border-radius: 4px; color: var(--ink); font-size: 13px; line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
 .label-suggestions li + li { border-top: 1px solid var(--line); }
-.label-suggestions li:hover, .label-suggestions li[aria-selected="true"] { background: var(--soft-green); font-weight: 700; }
+.label-suggestions li:hover, .label-suggestions li[aria-selected="true"] { background: var(--label-suggestion-active); font-weight: 700; }
 .label-editor small { color: var(--muted); font-size: 10px; }
 
 .feature-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -557,7 +559,7 @@ input::placeholder { color: #aeb7b0; }
 .account-pending > .legal-links { justify-content: flex-start; }
 .loading-screen { min-height: 100vh; display: grid; place-items: center; background: var(--page); }
 
-.dark { --page: #1e2823; --surface: #26332c; --ink: #e7ece8; --muted: #a8b1aa; --line: #3a4840; --soft-green: #304337; color: var(--ink); }
+.dark { --page: #1e2823; --surface: #26332c; --ink: #e7ece8; --muted: #a8b1aa; --line: #3a4840; --soft-green: #304337; --label-suggestions: #384b5c; --label-suggestion-active: #536c82; color: var(--ink); }
 .dark .sidebar, .dark .topbar, .dark .panel, .dark .metric-card, .dark .property-card, .dark .modal { background: var(--surface); }
 .dark .main-nav button, .dark .breadcrumb strong, .dark .transaction-copy strong, .dark td:last-child, .dark .property-card-title h2 { color: var(--ink); }
 .dark .account-menu-panel { background: var(--surface); }

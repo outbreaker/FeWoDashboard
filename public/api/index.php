@@ -37,7 +37,7 @@ session_set_cookie_params([
 ]);
 session_start();
 
-function transaction_input_labels(array $input): ?array
+function transaction_input_labels(array $input, array $existingLabels = []): ?array
 {
     // The array takes precedence over the compatibility field when both are sent.
     if (array_key_exists('labels', $input)) {
@@ -52,10 +52,12 @@ function transaction_input_labels(array $input): ?array
     }
     $labels = [];
     foreach ($values as $value) {
-        if (!is_string($value) || mb_strlen(trim($value)) > 100) {
+        if (!is_string($value) || mb_strlen($value) > 100) {
             throw new DomainException('Labels müssen Texte mit höchstens 100 Zeichen sein.', 422);
         }
-        $value = trim($value);
+        if ($value !== '' && preg_match('/[\s\p{Z}]/u', $value) && !in_array($value, $existingLabels, true)) {
+            throw new DomainException('Neue Labels dürfen keine Leerzeichen enthalten.', 422);
+        }
         if ($value !== '' && !in_array($value, $labels, true)) {
             $labels[] = $value;
         }
@@ -1113,12 +1115,10 @@ try {
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
         $kind = $input['kind'] ?? '';
         $category = trim((string)($input['category'] ?? ''));
-        $labels = transaction_input_labels($input);
-        $label = $labels === null ? null : ($labels[0] ?? '');
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $date = $input['transaction_date'] ?? '';
         $description = trim((string)($input['description'] ?? ''));
-        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80 || mb_strlen($label ?? '') > 100
+        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80
             || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 500) {
             respond(['error' => 'Bitte prüfen Sie Datum, Betrag, Kategorie und Label.'], 422);
         }
@@ -1131,6 +1131,11 @@ try {
         }
         require_property_access($db, $user, (int)$existingPropertyId, 'edit');
         require_property_access($db, $user, (int)$propertyId, 'edit');
+        $existingLabelsQuery = $db->prepare('SELECT label FROM transaction_labels WHERE transaction_id = ?');
+        $existingLabelsQuery->execute([$transactionId]);
+        $existingLabels = $existingLabelsQuery->fetchAll(PDO::FETCH_COLUMN);
+        $labels = transaction_input_labels($input, $existingLabels);
+        $label = $labels === null ? null : ($labels[0] ?? '');
         if ((int)$existingPropertyId !== (int)$propertyId) {
             $documentLink = $db->prepare('SELECT 1 FROM document_transactions WHERE transaction_id = ?');
             $documentLink->execute([$transactionId]);

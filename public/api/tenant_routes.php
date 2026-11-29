@@ -28,6 +28,48 @@ if (($path === '/tenants' || $path === '/tenants/join') && $method === 'POST') {
     respond(['id' => $id, 'ok' => true], 201);
 }
 
+if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($method, ['GET', 'DELETE'], true)) {
+    $tenantId = (int)$labelMatches[1];
+    $tenant = tenant_access($db, $user, $tenantId);
+    if (!in_array($tenant['membership_role'], ['owner', 'user'], true)) {
+        respond(['error' => 'Für diese Aktion ist eine Bearbeitungsberechtigung erforderlich.'], 403);
+    }
+    if ($method === 'GET') {
+        $query = $db->prepare('SELECT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ?');
+        $query->execute([$tenantId]);
+        $labels = array_values(array_unique($query->fetchAll(PDO::FETCH_COLUMN), SORT_STRING));
+        sort($labels, SORT_STRING);
+        respond(['labels' => $labels]);
+    }
+    $input = request_data();
+    if (!isset($input['label']) || !is_string($input['label']) || $input['label'] === '') {
+        throw new DomainException('Bitte ein gültiges Label angeben.', 422);
+    }
+    $label = $input['label'];
+    $exact = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY tl.label = BINARY ?' : 'tl.label = ? COLLATE BINARY';
+    $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $db->beginTransaction();
+    try {
+        $query = $db->prepare("SELECT t.id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? AND EXISTS (SELECT 1 FROM transaction_labels tl WHERE tl.transaction_id = t.id AND $exact)$lock");
+        $query->execute([$tenantId, $label]);
+        $ids = $query->fetchAll(PDO::FETCH_COLUMN);
+        $delete = $db->prepare("DELETE FROM transaction_labels WHERE transaction_id = ? AND " . ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY label = BINARY ?' : 'label = ? COLLATE BINARY'));
+        $first = $db->prepare('SELECT label FROM transaction_labels WHERE transaction_id = ? ORDER BY position, label LIMIT 1');
+        $update = $db->prepare('UPDATE transactions SET label = ? WHERE id = ?');
+        foreach ($ids as $id) {
+            $delete->execute([$id, $label]);
+            $first->execute([$id]);
+            $remaining = $first->fetchColumn();
+            $update->execute([$remaining === false ? '' : $remaining, $id]);
+        }
+        $db->commit();
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+    respond(['ok' => true]);
+}
+
 if (preg_match('#^/tenants/(\d+)(?:/(members|invitations|invitation-settings)(?:/(\d+))?)?$#', $path, $matches)) {
     $tenantId = (int)$matches[1];
     $resource = $matches[2] ?? '';

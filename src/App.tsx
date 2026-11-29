@@ -273,6 +273,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const [notificationDocumentId, setNotificationDocumentId] = useState<number | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
+  const [labelRefresh, setLabelRefresh] = useState(0);
   const [selectedProperty, setSelectedProperty] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
@@ -461,7 +462,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     if (selectedLabel && !labelTotals.some((row) => row.label === selectedLabel)) setSelectedLabel('');
   }, [labelTotals, selectedLabel]);
 
-  useEffect(() => { void loadData(); }, [loadData]);
+  useEffect(() => { void loadData(); }, [loadData, labelRefresh]);
 
   useEffect(() => {
     if (!tenantReady || !canAccessTenantData || selectedTenant === null) {
@@ -761,7 +762,11 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
             <RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} />
           </>}
 
-          {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} />}
+          {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} onLabelDeleted={(tenantId, label) => {
+            if (tenantScope.current !== tenantId) return;
+            setSelectedLabel((current) => current === label ? '' : current);
+            setLabelRefresh((current) => current + 1);
+          }} />}
           {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
           {view === 'settings' && <AccountSettings onError={reportError} avatarKey={avatarKey} userName={user.name} onAvatarChange={setAvatarKey} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}

@@ -8,7 +8,7 @@ export default function LabelInput({ initialLabels, suggestions }: { initialLabe
   const [activeIndex, setActiveIndex] = useState(-1);
   const draft = query.trim();
   const candidates = draft
-    ? suggestions.filter((label) => label.toLocaleLowerCase('de').startsWith(draft.toLocaleLowerCase('de')) && !labels.includes(label))
+    ? suggestions.filter((label) => !/\s/u.test(label) && label.toLocaleLowerCase('de').startsWith(draft.toLocaleLowerCase('de')) && !labels.includes(label))
     : [];
   const matches = focused ? candidates : [];
   const addLabel = (value: string) => {
@@ -16,6 +16,18 @@ export default function LabelInput({ initialLabels, suggestions }: { initialLabe
     if (!label || label.length > 100 || labels.length >= 20) return;
     setLabels((current) => current.includes(label) ? current : [...current, label]);
     setQuery('');
+    setActiveIndex(-1);
+  };
+  const updateQuery = (value: string) => {
+    const parts = value.split(/\s+/u);
+    const remainder = parts.pop() ?? '';
+    const next = [...labels];
+    for (const part of parts) {
+      if (part && part.length <= 100 && next.length < 20 && !next.includes(part)) next.push(part);
+    }
+    setLabels(next);
+    setQuery(next.length < 20 ? remainder : '');
+    setFocused(true);
     setActiveIndex(-1);
   };
   return <div className="label-editor">
@@ -32,10 +44,17 @@ export default function LabelInput({ initialLabels, suggestions }: { initialLabe
         disabled={labels.length >= 20}
         onFocus={() => setFocused(true)}
         onBlur={() => { addLabel(query); setFocused(false); }}
-        onChange={(event) => { setQuery(event.target.value); setFocused(true); setActiveIndex(-1); }}
+        onChange={(event) => {
+          if ((event.nativeEvent as InputEvent).isComposing) setQuery(event.target.value);
+          else updateQuery(event.target.value);
+        }}
+        onCompositionEnd={(event) => updateQuery(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
-          if (event.key === 'Enter') {
+          if (event.key === ' ') {
+            event.preventDefault();
+            addLabel(query);
+          } else if (event.key === 'Enter') {
             event.preventDefault();
             addLabel(activeIndex >= 0 && matches[activeIndex] ? matches[activeIndex] : query);
           } else if (event.key === 'ArrowDown' && candidates.length) {
@@ -51,6 +70,6 @@ export default function LabelInput({ initialLabels, suggestions }: { initialLabe
       {matches.map((label, index) => <li role="option" id={`${id}-option-${index}`} aria-selected={activeIndex === index} key={label}
         onMouseDown={(event) => event.preventDefault()} onClick={() => addLabel(label)}>{label}</li>)}
     </ul>}
-    <small>Mit Enter hinzufügen, mit × entfernen. Maximal 20 Labels.</small>
+    <small>Mit Leertaste oder Enter hinzufügen, mit × entfernen. Maximal 20 Labels.</small>
   </div>;
 }
