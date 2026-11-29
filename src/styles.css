@@ -255,6 +255,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .transaction-details dt { color: #87938b; }
 .transaction-details dd { margin: 0; overflow-wrap: anywhere; }
 .amount-income { color: #4f805d !important; }
+.amount-expense { color: #a73535 !important; }
+.dark .amount-expense { color: #ff9999 !important; }
 .empty-table { display: grid; justify-items: center; padding: 28px 10px 24px; color: #87938b; text-align: center; }
 .empty-icon { width: 32px; height: 32px; display: grid; place-items: center; margin-bottom: 7px; border-radius: 9px; background: #eff5f0; color: #5d8a69; }
 .empty-table strong { color: #66756b; font-size: 11px; }

@@ -13,6 +13,8 @@ assert.match(transactionTable, /className="transaction-category-label">\{transac
 assert.match(transactionTable, /className=\{`transaction-kind \$\{transaction\.kind\}`\}[\s\S]*?<button type="button" className="transaction-open transaction-category-open"[\s\S]*?<span className="transaction-category-symbol" role="img" aria-label=\{transaction\.category\}/);
 assert.match(transactionTable, /transactionCategorySymbols\[transaction\.category\] \?\? '•'/);
 assert.match(transactionTable, /className="transaction-amount-column"/);
+assert.match(transactionTable, /transaction\.kind === 'income' \? 'amount-income' : 'amount-expense'/);
+assert.match(transactionTable, /transaction\.kind === 'income' \? '\+' : '−'/);
 assert.match(transactionTable, /className="transaction-property-column" title=\{transaction\.property_name\}>\{transaction\.property_name\}/);
 assert.match(transactionTable, /className="transaction-date-column">\{new Intl\.DateTimeFormat/);
 assert.match(transactionTable, /\{transaction\.description && <small>\{transaction\.description\}<\/small>\}/);
@@ -23,6 +25,9 @@ assert.match(app, /<dt>Kategorie<\/dt><dd>\{detailTransaction\.category\}<\/dd>/
 assert.match(app, /transaction-detail-actions[\s\S]*?Bearbeiten[\s\S]*?Löschen/);
 
 assert.match(styles, /\.transaction-category-symbol \{[^}]*display: grid;[^}]*flex: 0 0 18px/);
+assert.match(styles, /\.amount-income \{ color: #4f805d !important; \}/);
+assert.match(styles, /\.amount-expense \{ color: #a73535 !important; \}/);
+assert.match(styles, /\.dark \.amount-expense \{ color: #ff9999 !important; \}/);
 assert.match(styles, /\.transaction-description-row \{ display: none; \}/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.transaction-table \{ table-layout: fixed; \}/);
 assert.match(styles, /\.transaction-table \.transaction-actions-column \{ display: none; \}/);
