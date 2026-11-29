@@ -596,7 +596,7 @@ input::placeholder { color: #aeb7b0; }
   .transaction-table .transaction-description-row { display: table-row; cursor: pointer; }
   .transaction-table .transaction-description-row td { padding-top: 0; }
   .transaction-table .transaction-description-row td:first-child { display: table-cell; }
-  .transaction-mobile-description { display: block; width: 100%; overflow: hidden; color: #9aa49c; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-mobile-description { display: block; width: 100%; overflow: hidden; padding-left: 44px; color: #9aa49c; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
   .transaction-table .transaction-property-column { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .transaction-table .transaction-amount-column { text-align: right; overflow-wrap: anywhere; white-space: normal; }
   .transaction-copy { min-width: 0; overflow: hidden; }
