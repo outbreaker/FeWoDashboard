@@ -334,13 +334,16 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .finance-actions { flex-wrap: wrap; }
 .label-editor { position: relative; display: grid; gap: 7px; }
 .label-editor-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
-.label-editor-control:focus-within { outline: 2px solid var(--accent); }
+.label-editor-control:focus-within { border-color: #808080; }
 .modal-form .label-editor-control input:not([type="hidden"]) { flex: 1; min-width: 130px; width: auto; height: 28px; padding: 3px; border: 0; background: transparent; }
+.modal-form .label-editor-control input:focus-visible { outline: none; }
 .label-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 7px; border-radius: 4px; background: var(--soft-green); color: var(--ink); overflow-wrap: anywhere; font-size: 11px; }
 .label-chip button { padding: 0 3px; border: 0; background: transparent; color: inherit; font-size: 16px; line-height: 1; }
-.label-suggestions { max-height: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); list-style: none; }
-.label-suggestions li { padding: 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
-.label-suggestions li:hover, .label-suggestions li[aria-selected="true"] { background: var(--soft-green); }
+.label-chip button:focus-visible { outline: 2px solid #808080; outline-offset: 1px; }
+.label-suggestions { max-height: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid #808080; border-radius: 6px; background: var(--surface); box-shadow: 0 4px 12px #00000026; list-style: none; }
+.label-suggestions li { padding: 10px 12px; border-radius: 4px; color: var(--ink); font-size: 13px; line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
+.label-suggestions li + li { border-top: 1px solid var(--line); }
+.label-suggestions li:hover, .label-suggestions li[aria-selected="true"] { background: var(--soft-green); font-weight: 700; }
 .label-editor small { color: var(--muted); font-size: 10px; }
 
 .feature-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
