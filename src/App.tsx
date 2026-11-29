@@ -20,7 +20,7 @@ import { findHelpPages, HelpDestination } from './helpSearch';
 import LabelInput from './LabelInput';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
-type LabelTotal = { label: string; year: number; total: string };
+type LabelTotal = { label: string; year: number; total: string; income: string; expense: string };
 
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 const transactionCategorySymbols: Record<string, string> = {
@@ -622,6 +622,8 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   };
 
   const totals = dashboard?.totals ?? {};
+  const selectedLabelTotals = selectedLabel ? labelTotals.filter((row) => row.label === selectedLabel) : [];
+  const selectedLabelYear = selectedLabelTotals.find((row) => row.year === Number(selectedYear));
   const monthlySum = Number(totals.income_month ?? 0) - Number(totals.expense_month ?? 0);
   const yearlySum = Number(totals.income_year ?? 0) - Number(totals.expense_year ?? 0);
   const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
@@ -743,18 +745,17 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
 
           {view === 'finances' && <>
             <FinanceDocumentDrop properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} />
-            <section className="panel label-totals-panel">
-              <div className="panel-heading">
-                <div><span className="eyebrow">JAHRESSUMMEN NACH LABEL</span><h2>Summen nach Label</h2></div>
-              </div>
-              <LabelTotalsTable totals={labelTotals.filter((row) => !selectedLabel || row.label === selectedLabel)} />
-            </section>
             <section className="panel transactions-panel finance-view">
               <div className="panel-heading">
                 <div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div>
                 <div className="feature-actions finance-actions"><select className="finance-label-filter" aria-label="Label filtern" value={selectedLabel} onChange={(event) => setSelectedLabel(event.target.value)}><option value="">Alle Labels</option>{[...new Set(labelTotals.map((row) => row.label))].sort().map((label) => <option key={label}>{label}</option>)}</select><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX ↓</button></div>
               </div>
-              <div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div>
+              <div className="finance-totals">
+                <span><small>Einnahmen {selectedYear}</small><strong>{euro(selectedLabel ? selectedLabelYear?.income ?? 0 : totals.income_year)}</strong></span>
+                <span><small>Ausgaben {selectedYear}</small><strong>{euro(selectedLabel ? selectedLabelYear?.expense ?? 0 : totals.expense_year)}</strong></span>
+                {selectedLabel && <span><small>Summe gesamt (alle Jahre)</small><strong>{euro(selectedLabelTotals.reduce((sum, row) => sum + Number(row.total), 0))}</strong></span>}
+                <span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span>
+              </div>
               <TransactionTable transactions={transactions} onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} />
             </section>
             <RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} />
@@ -778,17 +779,6 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
       {detailTransaction && <Modal title="Finanzbewegung" subtitle={detailTransaction.kind === 'income' ? 'Einnahme' : 'Ausgabe'} onClose={() => setDetailTransaction(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{detailTransaction.property_name}</dd><dt>Kategorie</dt><dd>{detailTransaction.category}</dd>{detailTransaction.labels.length > 0 && <><dt>Labels</dt><dd>{detailTransaction.labels.map((label) => <span className="label-chip" key={label}>{label}</span>)}</dd></>}<dt>Datum</dt><dd>{new Intl.DateTimeFormat('de-DE').format(new Date(`${detailTransaction.transaction_date}T12:00:00`))}</dd><dt>Betrag</dt><dd>{new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailTransaction.amount))}</dd><dt>Beschreibung</dt><dd>{detailTransaction.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailTransaction.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailTransaction.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailTransaction.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailTransaction.created_by_name}</span></dd><dt>Dokument</dt><dd>{detailTransaction.document_id ? <a className="button button-dark" href={apiUrl(`/documents/${detailTransaction.document_id}/download`)}>Download</a> : 'Kein Dokument hinterlegt'}</dd></dl>{editableProperties.some((property) => property.id === detailTransaction.property_id) && <div className="feature-actions transaction-detail-actions"><button type="button" className="button button-light" onClick={() => editTransaction(detailTransaction)}><Icon name="edit" /> Bearbeiten</button><button type="button" className="button transaction-detail-delete" onClick={() => void deleteTransaction(detailTransaction)}><Icon name="trash" /> Löschen</button></div>}</Modal>}
     </div>
   );
-}
-
-function LabelTotalsTable({ totals }: { totals: LabelTotal[] }) {
-  if (totals.length === 0) return <p className="label-totals-empty">Noch keine Labels vergeben.</p>;
-  const years = [...new Set(totals.map((row) => row.year))].sort((a, b) => a - b);
-  const labels = [...new Set(totals.map((row) => row.label))].sort((a, b) => a.localeCompare(b, 'de'));
-  return <div className="table-scroll"><table className="label-totals-table"><thead><tr><th>Label</th>{years.map((year) => <th key={year}>{year}</th>)}<th>Summe gesamt</th></tr></thead><tbody>{labels.map((label) => {
-    const amounts = new Map(totals.filter((row) => row.label === label).map((row) => [row.year, Number(row.total)]));
-    const total = [...amounts.values()].reduce((sum, amount) => sum + amount, 0);
-    return <tr key={label}><th scope="row">{label}</th>{years.map((year) => <td key={year}>{euro(amounts.get(year) ?? 0)}</td>)}<td>{euro(total)}</td></tr>;
-  })}</tbody></table></div>;
 }
 
 function TransactionTable({ transactions, onOpen, canEdit, onEdit, onDelete }: { transactions: Transaction[]; onOpen: (transaction: Transaction) => void; canEdit?: (transaction: Transaction) => boolean; onEdit?: (transaction: Transaction) => void; onDelete?: (transaction: Transaction) => void }) {

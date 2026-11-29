@@ -33,8 +33,10 @@ assert.match(labelInput, /aria-label=\{`Label \$\{label\} entfernen`\}/);
 assert.match(labelInput, /event\.key === 'Enter'/);
 assert.match(labelInput, /onChange=.*setFocused\(true\)/);
 assert.match(app, /labels: form\.getAll\('labels'\)/);
-assert.match(app, /function LabelTotalsTable/);
-assert.match(app, /Summe gesamt/);
+assert.doesNotMatch(app, /LabelTotalsTable|JAHRESSUMMEN NACH LABEL/);
+assert.match(app, /selectedLabelTotals\.find\(\(row\) => row\.year === Number\(selectedYear\)\)/);
+assert.match(app, /className="finance-totals"[\s\S]*?selectedLabelYear\?\.income \?\? 0 : totals\.income_year[\s\S]*?selectedLabelYear\?\.expense \?\? 0 : totals\.expense_year[\s\S]*?selectedLabel && <span><small>Summe gesamt \(alle Jahre\)<\/small>/);
+assert.match(styles, /\.finance-label-filter:focus-visible \{ outline: 2px solid #808080;/);
 assert.match(app, /selectedLabel && !labelTotals\.some/);
 
 assert.match(styles, /\.transaction-category-symbol \{[^}]*display: grid;[^}]*flex: 0 0 18px/);

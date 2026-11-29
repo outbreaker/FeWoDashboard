@@ -323,9 +323,10 @@ try {
     $equal('Label totals stay scoped to the selected property', in_array('Förderung', array_column($request('/transactions?property_id=1')['label_totals'], 'label'), true), false);
     $multiTotals = array_values(array_filter($request('/transactions?property_id=2')['label_totals'], static fn(array $row): bool => in_array($row['label'], ['Förderung', 'Renovierung'], true)));
     $equal('Each label gets the full transaction amount separately', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $multiTotals), [['Förderung', 10.0], ['Renovierung', 10.0]]);
-    $secondMultiId = $request('/transactions', 201, 'POST', [...$multiInput, 'amount' => 6, 'labels' => ['Förderung', 'Renovierung']], 'finance-editor')['id'];
+    $secondMultiId = $request('/transactions', 201, 'POST', [...$multiInput, 'kind' => 'income', 'amount' => 6, 'labels' => ['Förderung', 'Renovierung']], 'finance-editor')['id'];
     $sharedTotals = array_values(array_filter($request('/transactions?property_id=2')['label_totals'], static fn(array $row): bool => in_array($row['label'], ['Förderung', 'Renovierung'], true)));
     $equal('Shared labels aggregate independently of label order', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $sharedTotals), [['Förderung', 16.0], ['Renovierung', 16.0]]);
+    $equal('Both transaction kinds are subtotaled separately for the label', array_map(static fn(array $row): array => [(float)$row['income'], (float)$row['expense']], $sharedTotals), [[6.0, 10.0], [6.0, 10.0]]);
     $request("/transactions/$secondMultiId", 200, 'DELETE', session: 'finance-editor');
     $csvRow = array_values(array_filter($request('/export.csv?tenant_id=1', csv: true), static fn(array $row): bool => ($row[3] ?? '') === 'Multiple labels'))[0];
     $equal('CSV export includes all labels in a single escaped cell', [count($csvRow), $csvRow[4]], [7, 'Renovierung, Förderung']);

@@ -329,8 +329,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .finance-totals span { display: grid; gap: 5px; }
 .finance-totals small { color: #909b93; font-size: 9px; }
 .finance-totals strong { font: 700 15px 'Manrope', sans-serif; }
-.label-totals-panel { margin-bottom: 15px; padding: 19px; }
 .finance-label-filter { min-width: 130px; max-width: 220px; height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
+.finance-label-filter:focus-visible { outline: 2px solid #808080; outline-offset: 2px; }
 .finance-actions { flex-wrap: wrap; }
 .label-editor { position: relative; display: grid; gap: 7px; }
 .label-editor-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
@@ -342,10 +342,6 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .label-suggestions li { padding: 8px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
 .label-suggestions li:hover, .label-suggestions li[aria-selected="true"] { background: var(--soft-green); }
 .label-editor small { color: var(--muted); font-size: 10px; }
-.label-totals-table { min-width: max-content; }
-.label-totals-table th:not(:first-child), .label-totals-table td { text-align: right; }
-.label-totals-table tbody th { color: var(--ink); text-align: left; }
-.label-totals-empty { margin: 14px 0 2px; color: #909b93; font-size: 10px; }
 
 .feature-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .bookings-layout { display: grid; gap: 18px; }
@@ -695,8 +691,6 @@ input::placeholder { color: #aeb7b0; }
   .property-cover { height: 160px; }
   .property-add-card { min-height: 145px; }
   .finance-totals { flex-wrap: wrap; gap: 16px 25px; padding: 12px; }
-  .label-totals-panel { padding: 14px; }
-  .label-totals-panel .panel-heading { align-items: flex-start; flex-direction: column; }
   .finance-actions { justify-content: flex-end; }
   .welcome-card { min-height: 350px; align-items: flex-start; padding: 29px 24px; }
   .welcome-copy h2 { font-size: 23px; }
