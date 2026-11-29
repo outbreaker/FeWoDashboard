@@ -203,6 +203,21 @@ try {
     $ownerNotifications = $request('/notifications?tenant_id=1')['notifications'];
     $readEditorUpdate = array_values(array_filter($ownerNotifications, static fn(array $notification): bool => (int)$notification['id'] === (int)$editorUpdate['id']))[0];
     $equal('Read status is returned to the tenant member', $readEditorUpdate['read_at'] !== null, true);
+    $eventId = (int)$editorUpdate['id'];
+    $request("/notifications/$eventId/read", 400, 'DELETE');
+    $request("/notifications/$eventId/read?tenant_id=2", 403, 'DELETE', session: 'finance-editor');
+    $request("/notifications/$eventId/read?tenant_id=1", 404, 'DELETE', session: 'finance-editor');
+    $request('/notifications/999999/read?tenant_id=1', 404, 'DELETE');
+    $equal('Notification can be marked unread', $request("/notifications/$eventId/read?tenant_id=1", 200, 'DELETE'), ['ok' => true]);
+    $unreadEditorUpdate = array_values(array_filter($request('/notifications?tenant_id=1')['notifications'], static fn(array $notification): bool => (int)$notification['id'] === $eventId))[0];
+    $equal('Unread status is returned to the tenant member', $unreadEditorUpdate['read_at'], null);
+    $equal('Marking unread is repeatable', $request("/notifications/$eventId/read?tenant_id=1", 200, 'DELETE'), ['ok' => true]);
+    $request("/notifications/$eventId/read?tenant_id=1", 200, 'POST', [], 'finance-viewer');
+    $request("/notifications/$eventId/read?tenant_id=1", 200, 'POST', []);
+    $request("/notifications/$eventId/read?tenant_id=1", 200, 'DELETE');
+    $viewerEvent = array_values(array_filter($request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications'], static fn(array $notification): bool => (int)$notification['id'] === $eventId))[0];
+    $equal('Marking unread does not change another member’s read state', $viewerEvent['read_at'] !== null, true);
+    $equal('Notification can be marked read again', $request("/notifications/$eventId/read?tenant_id=1", 200, 'POST', []), ['ok' => true]);
     $editorNotifications = $request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-editor')['notifications'];
     $equal('Members do not receive their own changes', count(array_filter($editorNotifications, static fn(array $notification): bool => $notification['actor_name'] === 'Editor')), 0);
     for ($i = 0; $i < 45; $i++) {
@@ -211,6 +226,7 @@ try {
     $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (2, 1, 'viewer')");
     $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (2, 3, 2, 'transaction', 5, 'updated')");
     $otherTenantEventId = (int)$db->lastInsertId();
+    $request("/notifications/$otherTenantEventId/read?tenant_id=1", 404, 'DELETE');
     $countBefore = (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn();
     $equal('Notification list is limited to 40', count($request('/notifications?tenant_id=1')['notifications']), 40);
     $request('/notifications/read-all', 400, 'POST', []);
@@ -230,6 +246,7 @@ try {
     $equal('Deleting does not hide another member’s notifications', count($request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications']), 40);
     $equal('Deleting does not hide notifications from another tenant', (int)$request('/notifications?tenant_id=2')['notifications'][0]['id'], $otherTenantEventId);
     $request("/notifications/{$editorUpdate['id']}/read?tenant_id=1", 404, 'POST', []);
+    $request("/notifications/{$editorUpdate['id']}/read?tenant_id=1", 404, 'DELETE');
     $request('/notifications/read-all?tenant_id=1', 200, 'POST', []);
     $equal('Mark all does not restore deleted notifications', $request('/notifications?tenant_id=1')['notifications'], []);
     $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (1, 1, 3, 'transaction', $transactionId, 'updated')");

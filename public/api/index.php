@@ -683,7 +683,7 @@ try {
         respond(['ok' => true]);
     }
 
-    if (preg_match('#^/notifications/(\d+)/read$#', $path, $notificationMatches) === 1 && $method === 'POST') {
+    if (preg_match('#^/notifications/(\d+)/read$#', $path, $notificationMatches) === 1 && in_array($method, ['POST', 'DELETE'], true)) {
         if ($selectedTenantId === null) {
             respond(['error' => 'Mandant nicht ausgewählt.'], 400);
         }
@@ -692,6 +692,11 @@ try {
         $event->execute([$userId, $eventId, $selectedTenantId, $userId]);
         if (!$event->fetchColumn()) {
             respond(['error' => 'Benachrichtigung nicht gefunden.'], 404);
+        }
+        if ($method === 'DELETE') {
+            $unread = $db->prepare('DELETE FROM audit_event_reads WHERE event_id = ? AND user_id = ? AND deleted_at IS NULL');
+            $unread->execute([$eventId, $userId]);
+            respond(['ok' => true]);
         }
         if ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
             $read = $db->prepare('INSERT INTO audit_event_reads (event_id, user_id) VALUES (?, ?) ON CONFLICT(event_id, user_id) DO UPDATE SET read_at = CURRENT_TIMESTAMP');
