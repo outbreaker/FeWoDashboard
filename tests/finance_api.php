@@ -24,7 +24,34 @@ try {
             $db->exec("INSERT INTO loans (id, user_id, property_id, bank, principal, interest_rate, repayment_rate, term_months, start_date) VALUES (900, 900, 900, 'Migration bank', 1000, 2, 1, 120, '$month-01')");
             $db->exec("INSERT INTO loan_extra_payments (id, user_id, loan_id, payment_date, amount) VALUES (900, 900, 900, '$month-15', 100)");
         }
+        if (basename($migration) === '031_transaction_labels.sqlite.sql') {
+            $db->exec("INSERT INTO users (id, email, password_hash, name, account_status) VALUES (900, 'labels-migration@example.test', '', 'Migration', 'active')");
+            $db->exec("INSERT INTO tenants (id, name, created_by) VALUES (900, 'Migration tenant', 900)");
+            $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (900, 900, 900, 'Migration property')");
+            $db->exec("INSERT INTO transactions (id, user_id, property_id, kind, category, amount, transaction_date, label) VALUES
+                (900, 900, 900, 'expense', 'Migration', 1, '$date', '  Existing label  '),
+                (901, 900, 900, 'expense', 'Migration', 1, '$date', '   ')");
+        }
         $db->exec((string)file_get_contents($migration));
+        if (basename($migration) === '031_transaction_labels.sqlite.sql') {
+            if ($db->query('SELECT label FROM transaction_labels WHERE transaction_id = 900')->fetchColumn() !== 'Existing label'
+                || $db->query('SELECT label FROM transactions WHERE id = 900')->fetchColumn() !== 'Existing label'
+                || (int)$db->query('SELECT COUNT(*) FROM transaction_labels WHERE transaction_id = 901')->fetchColumn() !== 0) {
+                throw new RuntimeException('Label migration did not backfill and trim legacy labels');
+            }
+            $checks++;
+            $db->exec('PRAGMA foreign_keys = ON');
+            $db->exec('DELETE FROM properties WHERE id = 900');
+            if ((int)$db->query('SELECT COUNT(*) FROM transaction_labels')->fetchColumn() !== 0) {
+                throw new RuntimeException('Deleting a property did not cascade transaction labels');
+            }
+            $checks++;
+            $db->exec('DELETE FROM tenants WHERE id = 900');
+            $db->exec('DELETE FROM users WHERE id = 900');
+            foreach (['transactions', 'properties', 'tenants', 'users'] as $table) {
+                $db->exec("UPDATE sqlite_sequence SET seq = COALESCE((SELECT MAX(id) FROM $table), 0) WHERE name = '$table'");
+            }
+        }
         if (basename($migration) === '028_loan_optional_start_date.sqlite.sql') {
             $preservedLoan = $db->query('SELECT start_date FROM loans WHERE id = 900')->fetchColumn();
             if ($preservedLoan !== $month . '-01' || (int)$db->query('SELECT COUNT(*) FROM loan_extra_payments WHERE id = 900 AND loan_id = 900')->fetchColumn() !== 1) {
@@ -98,7 +125,7 @@ try {
     if (!$ready) {
         throw new RuntimeException('API server did not become ready');
     }
-    $request = static function (string $path, int $expectedStatus = 200, string $method = 'GET', ?array $body = null, string $session = 'finance-regression') use ($address): array {
+    $request = static function (string $path, int $expectedStatus = 200, string $method = 'GET', ?array $body = null, string $session = 'finance-regression', bool $csv = false) use ($address): array {
         $context = stream_context_create(['http' => [
             'header' => "Cookie: PHPSESSID=$session\r\nContent-Type: application/json\r\nX-CSRF-Token: fixture-csrf\r\n",
             'method' => $method, 'content' => $body === null ? '' : json_encode($body, JSON_THROW_ON_ERROR),
@@ -111,6 +138,17 @@ try {
         $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : $http_response_header;
         if (!str_contains($headers[0] ?? '', " $expectedStatus ")) {
             throw new RuntimeException('Unexpected HTTP status for ' . $path . ': ' . ($headers[0] ?? 'none') . ' ' . $response);
+        }
+        if ($csv) {
+            $stream = fopen('php://memory', 'w+');
+            fwrite($stream, $response);
+            rewind($stream);
+            $rows = [];
+            while (($row = fgetcsv($stream, separator: ';')) !== false) {
+                $rows[] = $row;
+            }
+            fclose($stream);
+            return $rows;
         }
         return json_decode($response, true, 512, JSON_THROW_ON_ERROR);
     };
@@ -191,6 +229,7 @@ try {
     $updatedRows = $request('/transactions?property_id=1')['transactions'];
     $updatedRow = array_values(array_filter($updatedRows, static fn(array $transaction): bool => (int)$transaction['id'] === $transactionId))[0];
     $equal('Transaction edit updates all fields including its label', [(int)$updatedRow['property_id'], $updatedRow['kind'], $updatedRow['category'], $updatedRow['label'], (float)$updatedRow['amount'], $updatedRow['transaction_date'], $updatedRow['description']], [1, 'income', 'Updated income', 'Modernisierung', 56.78, $date, 'Updated description']);
+    $equal('Legacy labels are also returned as an array', $updatedRow['labels'], ['Modernisierung']);
     $equal('Finance detail identifies the original creator', $updatedRow['created_by_name'], 'Fixture');
     $editorCreatedId = $request('/transactions', 201, 'POST', ['property_id' => 1, 'kind' => 'expense', 'category' => 'Shared entry', 'amount' => 7.5, 'transaction_date' => $date], 'finance-editor')['id'];
     $editorCreated = $request("/transactions?transaction_id=$editorCreatedId", 200, 'GET', null, 'finance-editor')['transactions'][0];
@@ -268,8 +307,80 @@ try {
     $preservedRow = array_values(array_filter($request('/transactions?property_id=1')['transactions'], static fn(array $transaction): bool => (int)$transaction['id'] === $transactionId))[0];
     $equal('Transaction updates from older clients preserve labels', $preservedRow['label'], 'Modernisierung');
     $db->exec("UPDATE transactions SET label = 'Private label' WHERE property_id = 3");
+    $db->exec("INSERT INTO transaction_labels (transaction_id, label) SELECT id, label FROM transactions WHERE property_id = 3");
     $visibleLabels = $request('/transactions')['label_totals'];
     $equal('Label totals do not expose another tenant', in_array('Private label', array_column($visibleLabels, 'label'), true), false);
+    $equal('Label suggestions do not expose another tenant', in_array('Private label', $request('/transactions?property_id=1')['available_labels'], true), false);
+
+    $multiInput = ['property_id' => 2, 'kind' => 'expense', 'category' => 'Multiple labels', 'amount' => 10, 'transaction_date' => $date,
+        'label' => 'Ignored compatibility label', 'labels' => ['  Renovierung  ', 'Förderung', 'Renovierung', ' ']];
+    $multiId = $request('/transactions', 201, 'POST', $multiInput, 'finance-editor')['id'];
+    $multiRow = $request("/transactions?transaction_id=$multiId")['transactions'][0];
+    $equal('Multiple labels are trimmed, deduplicated and authoritative', [$multiRow['labels'], $multiRow['label']], [['Renovierung', 'Förderung'], 'Renovierung']);
+    $equal('An unlabeled transaction returns an empty array', $request('/transactions?transaction_id=1')['transactions'][0]['labels'], []);
+    $equal('Filtering matches a secondary label only once', array_column($request('/transactions?property_id=2&label=' . rawurlencode('Förderung'))['transactions'], 'id'), [$multiId]);
+    $equal('Labels from other properties remain available despite date and label filters', $request('/transactions?tenant_id=1&property_id=1&year=2000&month=1&label=Absent')['available_labels'], ['Förderung', 'Modernisierung', 'Renovierung']);
+    $equal('Label totals stay scoped to the selected property', in_array('Förderung', array_column($request('/transactions?property_id=1')['label_totals'], 'label'), true), false);
+    $multiTotals = array_values(array_filter($request('/transactions?property_id=2')['label_totals'], static fn(array $row): bool => in_array($row['label'], ['Förderung', 'Renovierung'], true)));
+    $equal('Each label gets the full transaction amount separately', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $multiTotals), [['Förderung', 10.0], ['Renovierung', 10.0]]);
+    $secondMultiId = $request('/transactions', 201, 'POST', [...$multiInput, 'amount' => 6, 'labels' => ['Förderung', 'Renovierung']], 'finance-editor')['id'];
+    $sharedTotals = array_values(array_filter($request('/transactions?property_id=2')['label_totals'], static fn(array $row): bool => in_array($row['label'], ['Förderung', 'Renovierung'], true)));
+    $equal('Shared labels aggregate independently of label order', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $sharedTotals), [['Förderung', 16.0], ['Renovierung', 16.0]]);
+    $request("/transactions/$secondMultiId", 200, 'DELETE', session: 'finance-editor');
+    $csvRow = array_values(array_filter($request('/export.csv?tenant_id=1', csv: true), static fn(array $row): bool => ($row[3] ?? '') === 'Multiple labels'))[0];
+    $equal('CSV export includes all labels in a single escaped cell', [count($csvRow), $csvRow[4]], [7, 'Renovierung, Förderung']);
+    $request("/transactions/$multiId", 200, 'PUT', [...$multiInput, 'labels' => ['=SUM(1;2)', 'Quoted "label"; extra']], 'finance-editor');
+    $csvRow = array_values(array_filter($request('/export.csv?tenant_id=1', csv: true), static fn(array $row): bool => ($row[3] ?? '') === 'Multiple labels'))[0];
+    $equal('CSV labels retain quotes and separators and neutralize formulas', [count($csvRow), $csvRow[4]], [7, '\'=SUM(1;2), Quoted "label"; extra']);
+    $request("/transactions/$multiId", 200, 'PUT', [...array_diff_key($multiInput, ['labels' => true]), 'label' => 'Legacy replacement'], 'finance-editor');
+    $equal('A legacy label replacement updates the normalized array', $request("/transactions?transaction_id=$multiId")['transactions'][0]['labels'], ['Legacy replacement']);
+    $request("/transactions/$multiId", 200, 'PUT', $multiInput, 'finance-editor');
+    $request("/transactions/$multiId", 200, 'PUT', ['property_id' => 1, ...array_diff_key($multiInput, ['property_id' => true, 'labels' => true, 'label' => true])], 'finance-editor');
+    $equal('Omitted labels survive property moves', $request("/transactions?transaction_id=$multiId")['transactions'][0]['labels'], ['Renovierung', 'Förderung']);
+    $request("/transactions/$multiId", 200, 'PUT', [...$multiInput, 'labels' => ['Förderung']], 'finance-editor');
+    $equal('Removing the first label updates the compatibility label', $request("/transactions?transaction_id=$multiId")['transactions'][0]['label'], 'Förderung');
+    $equal('Removed labels disappear from suggestions', in_array('Renovierung', $request('/transactions')['available_labels'], true), false);
+    $equal('Removed labels no longer match filters', $request('/transactions?label=Renovierung')['transactions'], []);
+    $request("/transactions/$multiId", 200, 'PUT', [...$multiInput, 'labels' => []], 'finance-editor');
+    $equal('An empty labels array clears the legacy field', $request("/transactions?transaction_id=$multiId")['transactions'][0]['label'], '');
+    $request("/transactions/$multiId", 200, 'PUT', [...$multiInput, 'labels' => ['Förderung']], 'finance-editor');
+    $request("/transactions/$multiId", 200, 'PUT', [...array_diff_key($multiInput, ['labels' => true]), 'label' => ''], 'finance-editor');
+    $equal('An empty legacy label clears all normalized labels', $request("/transactions?transaction_id=$multiId")['transactions'][0]['labels'], []);
+    $request("/transactions/$multiId", 200, 'PUT', [...$multiInput, 'labels' => ['Förderung']], 'finance-editor');
+    foreach ([null, 'Not an array', ['nested' => 'Invalid'], [123], [null], [[]], [str_repeat('ä', 101)], array_fill(0, 21, 'Label')] as $invalidLabels) {
+        $request('/transactions', 422, 'POST', [...$multiInput, 'labels' => $invalidLabels]);
+        $request("/transactions/$multiId", 422, 'PUT', [...$multiInput, 'labels' => $invalidLabels]);
+    }
+    $equal('Invalid updates preserve existing labels', $request("/transactions?transaction_id=$multiId")['transactions'][0]['labels'], ['Förderung']);
+    $boundaryLabels = [str_repeat('ä', 100), ...array_map(static fn(int $i): string => "Label $i", range(1, 19))];
+    $request("/transactions/$multiId", 200, 'PUT', [...$multiInput, 'labels' => $boundaryLabels], 'finance-editor');
+    $equal('Twenty labels and one-hundred-character Unicode labels are accepted', $request("/transactions?transaction_id=$multiId")['transactions'][0]['labels'], $boundaryLabels);
+    $request("/transactions/$multiId", 200, 'PUT', [...$multiInput, 'labels' => ['Förderung']], 'finance-editor');
+    $request("/transactions/$multiId", 403, 'PUT', [...$multiInput, 'labels' => ['Unauthorized']], 'finance-viewer');
+    $request("/transactions/$multiId", 403, 'PUT', [...$multiInput, 'property_id' => 3, 'labels' => ['Unauthorized']], 'finance-editor');
+    $request('/transactions/5', 403, 'PUT', $multiInput, 'finance-editor');
+    $request('/transactions?property_id=3&label=Private', 403, session: 'finance-editor');
+    $request('/transactions', 403, 'POST', $multiInput, 'finance-viewer');
+    $request('/transactions', 403, 'POST', [...$multiInput, 'property_id' => 3], 'finance-editor');
+    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (2, 1, 'viewer')");
+    $equal('Suggestions are scoped to the requested tenant even with access to another', $request('/transactions?tenant_id=2')['available_labels'], ['Private label']);
+    $equal('A different accessible tenant does not leak into selected tenant suggestions', in_array('Private label', $request('/transactions?tenant_id=1')['available_labels'], true), false);
+    $db->exec("DELETE FROM tenant_memberships WHERE tenant_id = 2 AND user_id = 1");
+
+    $auditCount = (int)$db->query('SELECT COUNT(*) FROM audit_events')->fetchColumn();
+    $transactionCount = (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn();
+    $db->exec("CREATE TRIGGER reject_label BEFORE INSERT ON transaction_labels WHEN NEW.label = 'Rejected' BEGIN SELECT RAISE(ABORT, 'Fixture label failure'); END");
+    $request('/transactions', 500, 'POST', [...$multiInput, 'labels' => ['Rejected']]);
+    $equal('A label insertion failure rolls back transaction creation', (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn(), $transactionCount);
+    $request("/transactions/$multiId", 500, 'PUT', [...$multiInput, 'amount' => 99, 'labels' => ['New label', 'Rejected']]);
+    $rolledBackRow = $request("/transactions?transaction_id=$multiId")['transactions'][0];
+    $equal('A label insertion failure rolls back all transaction changes', [$rolledBackRow['labels'], $rolledBackRow['label'], (float)$rolledBackRow['amount']], [['Förderung'], 'Förderung', 10.0]);
+    $equal('Failed writes leave no audit events', (int)$db->query('SELECT COUNT(*) FROM audit_events')->fetchColumn(), $auditCount);
+    $db->exec('DROP TRIGGER reject_label');
+    $request("/transactions/$multiId", 200, 'DELETE', session: 'finance-editor');
+    $equal('Deletion cascades all normalized labels', (int)$db->query("SELECT COUNT(*) FROM transaction_labels WHERE transaction_id = $multiId")->fetchColumn(), 0);
+    $equal('Deletion removes obsolete label totals', in_array('Förderung', array_column($request('/transactions')['label_totals'], 'label'), true), false);
+    $equal('Successful multiple-label deletion retains its audit event', (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'transaction' AND entity_id = $multiId AND action = 'deleted'")->fetchColumn(), 1);
     $request('/transactions', 422, 'POST', ['property_id' => 1, 'kind' => 'expense', 'category' => 'Too long', 'amount' => 1, 'transaction_date' => $date, 'label' => str_repeat('x', 101)]);
     $request("/transactions/$transactionId", 422, 'PUT', [...$updatedTransaction, 'amount' => 0]);
     $request("/transactions/$transactionId", 403, 'PUT', $updatedTransaction, 'finance-viewer');

@@ -36,6 +36,7 @@ export interface Transaction {
   kind: 'income' | 'expense';
   category: string;
   label: string;
+  labels: string[];
   amount: string;
   transaction_date: string;
   description: string;

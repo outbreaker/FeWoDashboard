@@ -105,6 +105,10 @@ foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings
     $table->execute([$tableName]);
     $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];
 }
+$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/031_transaction_labels.sqlite.sql'));
+$cases[] = ['SQLite schema includes normalized transaction labels', (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'transaction_labels'")->fetchColumn(), 1];
+$labelForeignKeys = $db->query("PRAGMA foreign_key_list('transaction_labels')")->fetchAll(PDO::FETCH_ASSOC);
+$cases[] = ['Transaction labels cascade on transaction deletion', [$labelForeignKeys[0]['table'], $labelForeignKeys[0]['on_delete']], ['transactions', 'CASCADE']];
 $monthlyPaymentColumn = $db->query("PRAGMA table_info('loans')");
 $loanColumns = array_column($monthlyPaymentColumn->fetchAll(PDO::FETCH_ASSOC), 'name');
 $cases[] = ['SQLite loans schema supports fixed monthly payments', in_array('monthly_payment', $loanColumns, true), true];

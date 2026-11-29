@@ -23,8 +23,16 @@ assert.match(transactionTable, /\{showActions && <td className="transaction-acti
 assert.doesNotMatch(transactionTable, /transaction\.description \|\|/);
 assert.match(app, /<dt>Kategorie<\/dt><dd>\{detailTransaction\.category\}<\/dd>/);
 assert.match(app, /transaction-detail-actions[\s\S]*?Bearbeiten[\s\S]*?Löschen/);
-assert.match(app, /<label>Label<input name="label" maxLength=\{100\} placeholder="Optional"/);
+assert.match(app, /<LabelInput initialLabels=\{editingTransaction\?\.labels \?\? \[\]\} suggestions=\{availableLabels\}/);
 assert.match(app, /aria-label="Label filtern"/);
+assert.match(app, /finance-actions"><select className="finance-label-filter"[\s\S]*?CSV[\s\S]*?XLSX/);
+assert.doesNotMatch(app, />Label filtern<select/);
+const labelInput = await readFile(new URL('../src/LabelInput.tsx', import.meta.url), 'utf8');
+assert.match(labelInput, /startsWith\(draft\.toLocaleLowerCase/);
+assert.match(labelInput, /aria-label=\{`Label \$\{label\} entfernen`\}/);
+assert.match(labelInput, /event\.key === 'Enter'/);
+assert.match(labelInput, /onChange=.*setFocused\(true\)/);
+assert.match(app, /labels: form\.getAll\('labels'\)/);
 assert.match(app, /function LabelTotalsTable/);
 assert.match(app, /Summe gesamt/);
 assert.match(app, /selectedLabel && !labelTotals\.some/);

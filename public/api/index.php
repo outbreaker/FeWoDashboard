@@ -37,6 +37,41 @@ session_set_cookie_params([
 ]);
 session_start();
 
+function transaction_input_labels(array $input): ?array
+{
+    // The array takes precedence over the compatibility field when both are sent.
+    if (array_key_exists('labels', $input)) {
+        if (!is_array($input['labels']) || !array_is_list($input['labels']) || count($input['labels']) > 20) {
+            throw new DomainException('Bitte höchstens 20 Labels als Liste angeben.', 422);
+        }
+        $values = $input['labels'];
+    } elseif (array_key_exists('label', $input)) {
+        $values = [$input['label']];
+    } else {
+        return null;
+    }
+    $labels = [];
+    foreach ($values as $value) {
+        if (!is_string($value) || mb_strlen(trim($value)) > 100) {
+            throw new DomainException('Labels müssen Texte mit höchstens 100 Zeichen sein.', 422);
+        }
+        $value = trim($value);
+        if ($value !== '' && !in_array($value, $labels, true)) {
+            $labels[] = $value;
+        }
+    }
+    return $labels;
+}
+
+function replace_transaction_labels(PDO $db, int $transactionId, array $labels): void
+{
+    $db->prepare('DELETE FROM transaction_labels WHERE transaction_id = ?')->execute([$transactionId]);
+    $insert = $db->prepare('INSERT INTO transaction_labels (transaction_id, label, position) VALUES (?, ?, ?)');
+    foreach ($labels as $position => $label) {
+        $insert->execute([$transactionId, $label, $position]);
+    }
+}
+
 function calculate_afa(array $property, int $year): array
 {
     $buildingPrice = array_key_exists('building_price', $property) && $property['building_price'] !== null
@@ -890,7 +925,7 @@ try {
         }
         $label = trim((string)($_GET['label'] ?? ''));
         if ($label !== '') {
-            $query .= ' AND t.label = ?';
+            $query .= ' AND EXISTS (SELECT 1 FROM transaction_labels tl WHERE tl.transaction_id = t.id AND tl.label = ?)';
             $params[] = $label;
         }
         if ($transactionId !== false && $transactionId !== null && $transactionId > 0) {
@@ -910,20 +945,36 @@ try {
         $query .= ' ORDER BY t.transaction_date DESC, t.id DESC LIMIT ' . $limit;
         $statement = $db->prepare($query);
         $statement->execute($params);
+        $transactions = $statement->fetchAll();
+        $labelsByTransaction = [];
+        if ($transactions !== []) {
+            $ids = array_values(array_unique(array_column($transactions, 'id')));
+            $placeholders = implode(',', array_fill(0, count($ids), '?'));
+            $transactionLabels = $db->prepare("SELECT transaction_id, label FROM transaction_labels WHERE transaction_id IN ({$placeholders}) ORDER BY position, label");
+            $transactionLabels->execute($ids);
+            foreach ($transactionLabels->fetchAll() as $row) {
+                $labelsByTransaction[$row['transaction_id']][] = $row['label'];
+            }
+        }
+        foreach ($transactions as &$transaction) {
+            $transaction['labels'] = $labelsByTransaction[$transaction['id']] ?? [];
+        }
+        unset($transaction);
         $yearExpression = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
             ? "CAST(strftime('%Y', t.transaction_date) AS INTEGER)"
             : 'YEAR(t.transaction_date)';
-        $labelQuery = "SELECT t.label, {$yearExpression} AS year, SUM(t.amount) AS total
-            FROM transactions t WHERE t.property_id IN ({$visiblePropertySql}) AND t.label <> ''";
+        $labelQuery = "SELECT tl.label, {$yearExpression} AS year, SUM(t.amount) AS total
+            FROM transactions t JOIN transaction_labels tl ON tl.transaction_id = t.id WHERE t.property_id IN ({$visiblePropertySql})";
         $labelParams = [];
         if ($propertyId !== null) {
             $labelQuery .= ' AND t.property_id = ?';
             $labelParams[] = $propertyId;
         }
-        $labelQuery .= ' GROUP BY t.label, year ORDER BY t.label, year';
+        $labelQuery .= ' GROUP BY tl.label, year ORDER BY tl.label, year';
         $labelStatement = $db->prepare($labelQuery);
         $labelStatement->execute($labelParams);
-        respond(['transactions' => $statement->fetchAll(), 'label_totals' => $labelStatement->fetchAll()]);
+        $availableLabels = $db->query("SELECT DISTINCT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY tl.label")->fetchAll(PDO::FETCH_COLUMN);
+        respond(['transactions' => $transactions, 'label_totals' => $labelStatement->fetchAll(), 'available_labels' => $availableLabels]);
     }
 
     if ($path === '/recurring-expenses' && $method === 'GET') {
@@ -1001,7 +1052,8 @@ try {
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
         $kind = $input['kind'] ?? '';
         $category = trim((string)($input['category'] ?? ''));
-        $label = trim((string)($input['label'] ?? ''));
+        $labels = transaction_input_labels($input) ?? [];
+        $label = $labels[0] ?? '';
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $date = $input['transaction_date'] ?? '';
         $description = trim((string)($input['description'] ?? ''));
@@ -1037,6 +1089,7 @@ try {
             $statement = $db->prepare('INSERT INTO transactions (user_id, property_id, kind, category, label, amount, transaction_date, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
             $statement->execute([$userId, $propertyId, $kind, $category, $label, $amount, $date, $description]);
             $transactionId = (int)$db->lastInsertId();
+            replace_transaction_labels($db, $transactionId, $labels);
             if ($documentId !== null) {
                 $link = $db->prepare('INSERT INTO document_transactions (document_id, transaction_id) VALUES (?, ?)');
                 $link->execute([$documentId, $transactionId]);
@@ -1058,7 +1111,8 @@ try {
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
         $kind = $input['kind'] ?? '';
         $category = trim((string)($input['category'] ?? ''));
-        $label = array_key_exists('label', $input) ? trim((string)$input['label']) : null;
+        $labels = transaction_input_labels($input);
+        $label = $labels === null ? null : ($labels[0] ?? '');
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $date = $input['transaction_date'] ?? '';
         $description = trim((string)($input['description'] ?? ''));
@@ -1082,9 +1136,19 @@ try {
                 respond(['error' => 'Ein Eintrag mit verknüpftem Dokument kann nicht einer anderen Ferienwohnung zugeordnet werden.'], 409);
             }
         }
-        $update = $db->prepare('UPDATE transactions SET property_id = ?, kind = ?, category = ?, label = COALESCE(?, label), amount = ?, transaction_date = ?, description = ? WHERE id = ?');
-        $update->execute([$propertyId, $kind, $category, $label, $amount, $date, $description, $transactionId]);
-        record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'updated');
+        $db->beginTransaction();
+        try {
+            $update = $db->prepare('UPDATE transactions SET property_id = ?, kind = ?, category = ?, label = COALESCE(?, label), amount = ?, transaction_date = ?, description = ? WHERE id = ?');
+            $update->execute([$propertyId, $kind, $category, $label, $amount, $date, $description, $transactionId]);
+            if ($labels !== null) {
+                replace_transaction_labels($db, $transactionId, $labels);
+            }
+            record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'updated');
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
         respond(['ok' => true]);
     }
 
@@ -1097,9 +1161,16 @@ try {
             respond(['error' => 'Eintrag nicht gefunden.'], 404);
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
-        $delete = $db->prepare('DELETE FROM transactions WHERE id = ?');
-        $delete->execute([$transactionId]);
-        record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'deleted');
+        $db->beginTransaction();
+        try {
+            $delete = $db->prepare('DELETE FROM transactions WHERE id = ?');
+            $delete->execute([$transactionId]);
+            record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'deleted');
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
         respond(['ok' => true]);
     }
 
@@ -2057,8 +2128,15 @@ try {
         $output = fopen('php://output', 'w');
         fwrite($output, "\xEF\xBB\xBF");
         fputcsv($output, ['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Label', 'Betrag', 'Beschreibung'], ';');
-        $statement = $db->query("SELECT t.transaction_date, p.name, t.kind, t.category, t.label, t.amount, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY t.transaction_date DESC");
+        $exportLabels = [];
+        $labelStatement = $db->query("SELECT tl.transaction_id, tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY tl.position, tl.label");
+        while ($labelRow = $labelStatement->fetch()) {
+            $exportLabels[$labelRow['transaction_id']][] = $labelRow['label'];
+        }
+        $statement = $db->query("SELECT t.transaction_date, p.name, t.kind, t.category, t.label, t.amount, t.description, t.id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY t.transaction_date DESC");
         while ($row = $statement->fetch(PDO::FETCH_NUM)) {
+            $transactionId = array_pop($row);
+            $row[4] = implode(', ', $exportLabels[$transactionId] ?? []);
             $row[2] = $row[2] === 'income' ? 'Einnahme' : 'Ausgabe';
             foreach ([1, 3, 4, 6] as $index) {
                 if (preg_match('/^[\x00-\x20]*[=+\-@]/', (string)$row[$index])) {
