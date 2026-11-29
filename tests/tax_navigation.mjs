@@ -57,8 +57,12 @@ assert.match(app, /if \(tripReturnView === 'tax'\) setTaxTripReturnRevision\(\(r
 assert.match(app, /taxTripReturnRevision=\{taxTripReturnRevision\}/);
 assert.match(features, /returnRevision=\{taxTripReturnRevision\}/);
 assert.match(travel, /useLayoutEffect\(\(\) => \{\s*let active = true;\s*setPage\(0\); setTrips\(\[\]\);[\s\S]*?\[onError, propertyId, revision, year, dataRevision, returnRevision\]/);
+assert.match(taxView, /className="panel-heading property-tax-heading"[\s\S]*?className="feature-actions property-tax-actions"[\s\S]*?＋ Zahlung[\s\S]*?Fälligkeit einrichten/);
 assert.doesNotMatch(features, /tax-nav/);
 assert.doesNotMatch(styles, /tax-nav/);
+assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.property-tax-heading \{[^}]*flex-direction: column/);
+assert.match(styles, /\.feature-actions\.property-tax-actions \{[^}]*width: 100%; flex-wrap: nowrap/);
+assert.match(styles, /\.property-tax-actions \.button \{[^}]*flex: 1 1 0; min-width: 0/);
 assert.match(styles, /\.tax-detail-selector \{[^}]*width: 100%;[^}]*max-width: 420px;[^}]*min-width: 0;/);
 assert.match(styles, /\.tax-detail-selector select \{[^}]*width: 100%;[^}]*min-width: 0;/);
 assert.match(styles, /\.tax-detail-selector select:focus-visible \{[^}]*outline:/);
