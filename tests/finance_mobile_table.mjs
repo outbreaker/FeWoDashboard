@@ -10,19 +10,24 @@ const transactionTable = app.match(/function TransactionTable\([\s\S]*?(?=\nfunc
 assert.ok(transactionTable);
 assert.match(transactionTable, /className="transaction-table"/);
 assert.match(transactionTable, /className="transaction-category-label">\{transaction\.category\}/);
-assert.match(transactionTable, /className=\{`transaction-kind \$\{transaction\.kind\}`\}[\s\S]*?<span className="transaction-category-symbol" role="img" aria-label=\{transaction\.category\}/);
+assert.match(transactionTable, /className=\{`transaction-kind \$\{transaction\.kind\}`\}[\s\S]*?<button type="button" className="transaction-open transaction-category-open"[\s\S]*?<span className="transaction-category-symbol" role="img" aria-label=\{transaction\.category\}/);
 assert.match(transactionTable, /transactionCategorySymbols\[transaction\.category\] \?\? '•'/);
 assert.match(transactionTable, /className="transaction-amount-column"/);
 assert.match(transactionTable, /className="transaction-property-column" title=\{transaction\.property_name\}>\{transaction\.property_name\}/);
 assert.match(transactionTable, /className="transaction-date-column">\{new Intl\.DateTimeFormat/);
 assert.match(transactionTable, /\{transaction\.description && <small>\{transaction\.description\}<\/small>\}/);
+assert.match(transactionTable, /\{transaction\.description && <tr className="transaction-description-row" onClick=\{\(\) => onOpen\(transaction\)\}><td \/><td colSpan=\{2\}><button type="button" className="transaction-open transaction-mobile-description"[\s\S]*?\{transaction\.description\}<\/button><\/td><td \/><\/tr>\}/);
 assert.doesNotMatch(transactionTable, /transaction\.description \|\|/);
 assert.match(app, /<dt>Kategorie<\/dt><dd>\{detailTransaction\.category\}<\/dd>/);
 assert.match(app, /transaction-detail-actions[\s\S]*?Bearbeiten[\s\S]*?Löschen/);
 
 assert.match(styles, /\.transaction-category-symbol \{[^}]*display: grid;[^}]*flex: 0 0 18px/);
+assert.match(styles, /\.transaction-description-row \{ display: none; \}/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.transaction-table \{ table-layout: fixed; \}/);
 assert.match(styles, /\.transaction-table \.transaction-actions-column \{ display: none; \}/);
+assert.match(styles, /\.transaction-table \.transaction-description-row \{ display: table-row; cursor: pointer; \}/);
+assert.match(styles, /\.transaction-mobile-description \{[^}]*text-overflow: ellipsis; white-space: nowrap;/);
+assert.match(styles, /\.transaction-copy small \{ display: none; \}/);
 assert.doesNotMatch(styles, /\.transaction-table \.transaction-kind\s*\{\s*display:\s*none/);
 assert.doesNotMatch(styles, /\.transaction-table \.transaction-(?:property|date)-column[^{}]*\{[^}]*display:\s*none/);
 assert.match(styles, /\.transaction-table \.transaction-property-column \{[^}]*text-overflow: ellipsis/);
