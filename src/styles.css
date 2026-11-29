@@ -546,6 +546,8 @@ input::placeholder { color: #aeb7b0; }
 
 @media (min-width: 761px) {
   .main-content { zoom: 1.15; }
+  .app-shell:not(.header-pinned) .topbar { position: relative; transform: none; }
+  .header-pinned .sidebar { position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto; }
 }
 
 @media (min-width: 1200px) {

@@ -538,7 +538,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const acknowledgeBookingAction = useCallback(() => setBookingAction(null), []);
 
   return (
-    <div className={`app-shell${darkMode ? ' dark' : ''}`}>
+    <div className={`app-shell${darkMode ? ' dark' : ''}${headerPinned ? ' header-pinned' : ''}`}>
       <aside className="sidebar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>FEWO MANAGEMENT</small></span></a>
         <div className="workspace-label">DEIN ARBEITSBEREICH</div>

@@ -14,6 +14,7 @@ assert.ok(topbar);
 assert.match(topbar, /className="header-filters"[\s\S]*?aria-label="Ferienwohnung filtern"[\s\S]*?aria-label="Monat filtern"[\s\S]*?aria-label="Jahr filtern"/);
 assert.match(topbar, /className="icon-button header-pin" aria-label="Header fixieren" aria-pressed=\{headerPinned\}[\s\S]*?onClick=\{toggleHeaderPin\}/);
 assert.match(app, /useState\(\(\) => localStorage\.getItem\('fewo-header-pinned'\) === 'true'\)/);
+assert.match(app, /className=\{`app-shell\$\{darkMode \? ' dark' : ''\}\$\{headerPinned \? ' header-pinned' : ''\}`\}/);
 assert.match(app, /localStorage\.setItem\('fewo-header-pinned', String\(next\)\)/);
 assert.match(app, /setHeaderPinned\(next\);\s*setHeaderHidden\(false\)/);
 assert.match(app, /if \(headerPinned \|\| currentScrollY <= 0 \|\| currentScrollY < lastScrollY\.current\) setHeaderHidden\(false\)/);
@@ -48,7 +49,9 @@ assert.match(styles, /\.topbar-hidden \{ transform: translateY\(-100%\); \}/);
 assert.match(styles, /\.tenant-selector select \{[^}]*color: var\(--ink\)/);
 assert.match(styles, /\.header-filters select \{[^}]*color: var\(--ink\)/);
 assert.match(styles, /\.header-pin\[aria-pressed='true'\] \{/);
+assert.match(styles, /@media \(min-width: 761px\) \{\s*\.main-content \{[^}]*\}\s*\.app-shell:not\(\.header-pinned\) \.topbar \{ position: relative; transform: none; \}\s*\.header-pinned \.sidebar \{ position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto; \}\s*\}/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.topbar \{ grid-template: "tenant search actions" "filters filters filters"/);
+assert.match(styles, /@media \(max-width: 760px\) \{\s*\.sidebar \{ position: fixed;[^}]*bottom: 0;/);
 assert.match(styles, /@media \(max-width: 468px\) \{\s*\.sidebar::after \{[^}]*content: '›'/);
 
 console.log('Navigation order and mobile overflow cue checks passed.');
