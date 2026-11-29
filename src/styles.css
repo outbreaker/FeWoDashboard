@@ -122,7 +122,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .notifications-panel > p { margin: 0; padding: 8px; color: var(--muted); font-size: 11px; }
 .notification-item { display: flex; width: 100%; padding: 9px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); text-align: left; }
 .notification-item:hover, .notification-item.unread { background: var(--soft-green); }
-.notification-copy { display: grid; gap: 4px; }
+.notification-copy { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
 .notification-copy strong { font-size: 11px; }
 .notification-copy small { color: var(--muted); font-size: 10px; line-height: 1.4; }
 .audit-user { display: inline-flex; align-items: center; gap: 8px; }
@@ -590,6 +590,8 @@ input::placeholder { color: #aeb7b0; }
   .topbar { grid-template: "tenant search actions" "filters filters filters" / minmax(0, 1fr) auto auto; gap: 8px 10px; padding: 8px 17px; }
   .topbar-date { display: none; }
   .topbar-actions { gap: 10px; }
+  .notification-menu { position: static; }
+  .notifications-panel { top: calc(100% + 7px); right: 17px; width: min(340px, calc(100% - 34px)); }
   .tenant-selector { max-width: 100%; }
   .tenant-selector select { width: 100%; max-width: 100%; }
   .header-filters { grid-template-columns: 1.3fr 1fr .75fr; gap: 6px; }
