@@ -58,6 +58,7 @@ function Icon({ name }: { name: string }) {
     arrow: 'M5 12h14 M13 6l6 6-6 6',
     sun: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6 7 7 M17 17l1.4 1.4 M18.4 5.6 17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     moon: 'M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13z',
+    pin: 'M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6z M12 14v7',
     search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M17 17l4 4',
     bank: 'M3 10 12 4l9 6z M5 10v8 M9 10v8 M15 10v8 M19 10v8 M3 21h18',
     booking: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3',
@@ -275,6 +276,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const [loading, setLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
   const [headerHidden, setHeaderHidden] = useState(false);
+  const [headerPinned, setHeaderPinned] = useState(() => localStorage.getItem('fewo-header-pinned') === 'true');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [helpQuery, setHelpQuery] = useState('');
   const [helpSearchOpen, setHelpSearchOpen] = useState(false);
@@ -294,13 +296,13 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     lastScrollY.current = window.scrollY;
     const handleScroll = () => {
       const currentScrollY = window.scrollY;
-      if (currentScrollY <= 0 || currentScrollY < lastScrollY.current) setHeaderHidden(false);
+      if (headerPinned || currentScrollY <= 0 || currentScrollY < lastScrollY.current) setHeaderHidden(false);
       else if (currentScrollY > lastScrollY.current) setHeaderHidden(true);
       lastScrollY.current = currentScrollY;
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [headerPinned]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -487,6 +489,13 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     localStorage.setItem('fewo-theme', next ? 'dark' : 'light');
   };
 
+  const toggleHeaderPin = () => {
+    const next = !headerPinned;
+    setHeaderPinned(next);
+    setHeaderHidden(false);
+    localStorage.setItem('fewo-header-pinned', String(next));
+  };
+
   const totals = dashboard?.totals ?? {};
   const monthlySum = Number(totals.income_month ?? 0) - Number(totals.expense_month ?? 0);
   const yearlySum = Number(totals.income_year ?? 0) - Number(totals.expense_year ?? 0);
@@ -568,7 +577,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
               </div>}
             </div>}
           </div>
-          <div className="topbar-actions"><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
+          <div className="topbar-actions"><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
         </header>
 
         <div className="page-content" key={selectedTenant ?? 'none'}>

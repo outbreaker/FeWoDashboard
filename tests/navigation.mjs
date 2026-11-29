@@ -12,6 +12,12 @@ assert.ok(mainNavigation);
 const topbar = app.match(/<header className=\{`topbar[\s\S]*?<\/header>/)?.[0];
 assert.ok(topbar);
 assert.match(topbar, /className="header-filters"[\s\S]*?aria-label="Ferienwohnung filtern"[\s\S]*?aria-label="Monat filtern"[\s\S]*?aria-label="Jahr filtern"/);
+assert.match(topbar, /className="icon-button header-pin" aria-label="Header fixieren" aria-pressed=\{headerPinned\}[\s\S]*?onClick=\{toggleHeaderPin\}/);
+assert.match(app, /useState\(\(\) => localStorage\.getItem\('fewo-header-pinned'\) === 'true'\)/);
+assert.match(app, /localStorage\.setItem\('fewo-header-pinned', String\(next\)\)/);
+assert.match(app, /setHeaderPinned\(next\);\s*setHeaderHidden\(false\)/);
+assert.match(app, /if \(headerPinned \|\| currentScrollY <= 0 \|\| currentScrollY < lastScrollY\.current\) setHeaderHidden\(false\)/);
+assert.match(app, /removeEventListener\('scroll', handleScroll\);\s*\}, \[headerPinned\]\)/);
 assert.match(app, /window\.addEventListener\('scroll', handleScroll, \{ passive: true \}\)/);
 assert.match(app, /currentScrollY < lastScrollY\.current\) setHeaderHidden\(false\)/);
 assert.match(app, /currentScrollY > lastScrollY\.current\) setHeaderHidden\(true\)/);
@@ -39,6 +45,9 @@ assert.match(app, /<a className="button button-light" href=\{apiUrl\('\/export\.
 assert.match(styles, /\.main-nav \{[^}]*overflow-x: auto/);
 assert.match(styles, /\.topbar \{[^}]*position: sticky;[^}]*top: 0/);
 assert.match(styles, /\.topbar-hidden \{ transform: translateY\(-100%\); \}/);
+assert.match(styles, /\.tenant-selector select \{[^}]*color: var\(--ink\)/);
+assert.match(styles, /\.header-filters select \{[^}]*color: var\(--ink\)/);
+assert.match(styles, /\.header-pin\[aria-pressed='true'\] \{/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.topbar \{ grid-template: "tenant search actions" "filters filters filters"/);
 assert.match(styles, /@media \(max-width: 468px\) \{\s*\.sidebar::after \{[^}]*content: '›'/);
 
