@@ -83,6 +83,7 @@ try {
     $id = $document['id'];
     $key = $db->query("SELECT storage_key FROM documents WHERE id = $id")->fetchColumn();
     $equal('New upload is not duplicate', $document['duplicate'], false);
+    $equal('Document upload creates a tenant audit event', (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'document' AND entity_id = $id AND actor_user_id = 1")->fetchColumn(), 1);
     $equal('New file is stored in tenant/property directories', str_starts_with($key, 'tenant-1/property-1/'), true);
     $equal('Uploaded document can be downloaded', $request("/documents/$id/download", json: false), $pdf);
     $equal('No marker before booking', $request('/documents')['documents'][0]['transaction_kind'], null);
@@ -107,6 +108,7 @@ try {
     $db->exec('DROP TRIGGER fail_document_link');
     $booking = $request('/transactions', 201, 'POST', json_encode($transaction));
     $listedDocument = $request('/documents?property_id=1', session: 'documents-reader')['documents'][0];
+    $equal('Document details identify the uploader', $listedDocument['created_by_name'], 'Fixture');
     $equal('Linked document shows confirmed booking details', [$listedDocument['transaction_kind'], $listedDocument['transaction_category'], (float)$listedDocument['transaction_amount'], $listedDocument['document_date'], $listedDocument['description']], ['expense', 'Strom', 42.5, '2026-11-01', 'Stromrechnung']);
     $listedTransaction = $request('/transactions?property_id=1&year=2026&month=11', session: 'documents-reader')['transactions'][0];
     $equal('Transaction exposes linked document', [$listedTransaction['document_id'], $listedTransaction['document_name']], [$id, 'invoice.pdf']);

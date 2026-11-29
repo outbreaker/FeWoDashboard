@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { api, apiUrl, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
+import { api, apiUrl, AuditNotification, DashboardData, euro, incomeCategories, initializeSession, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews, { FinanceDocumentDrop } from './FeatureViews';
 import TravelPanel from './TravelPanel';
@@ -64,6 +64,10 @@ function Icon({ name }: { name: string }) {
     booking: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3',
     calendar: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4',
     document: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6',
+    bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
+    eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+    eyeOff: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M4 4l16 16',
+    checkAll: 'm3 12 4 4 8-8 M11 16l2 2 8-8',
     tax: 'M5 19 19 5 M7.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z M16.5 18a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z',
     users: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 6.5 M18 14a6 6 0 0 1 3.5 6',
     settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1-2 3.4-.2-.1a1.7 1.7 0 0 0-1.9.2 1.7 1.7 0 0 0-.9 1.6V22h-4v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.8-.2l-.2.1-2-3.4.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3v-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1 2-3.4.2.1a1.7 1.7 0 0 0 1.9-.2 1.7 1.7 0 0 0 .9-1.6V2h4v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.8.2l.2-.1 2 3.4-.1.1a1.7 1.7 0 0 0-.3 1.8 1.7 1.7 0 0 0 1.5 1H21v4h-.1a1.7 1.7 0 0 0-1.5 1z',
@@ -259,6 +263,10 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [notifications, setNotifications] = useState<AuditNotification[]>([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsBusy, setNotificationsBusy] = useState(false);
+  const [notificationDocumentId, setNotificationDocumentId] = useState<number | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
   const [selectedProperty, setSelectedProperty] = useState('all');
@@ -278,6 +286,8 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerPinned, setHeaderPinned] = useState(() => localStorage.getItem('fewo-header-pinned') === 'true');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const notificationRevision = useRef(0);
   const [helpQuery, setHelpQuery] = useState('');
   const [helpSearchOpen, setHelpSearchOpen] = useState(false);
   const [taxPageRequest, setTaxPageRequest] = useState<{ page: 'overview' | 'travel'; revision: number }>({ page: 'overview', revision: 0 });
@@ -291,6 +301,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const loadRevision = useRef(0);
   const tenantScope = useRef<number | null>(null);
   const reportError = useCallback((message: string) => setError(message), []);
+  const acknowledgeNotificationDocument = useCallback(() => setNotificationDocumentId(null), []);
 
   useEffect(() => {
     lastScrollY.current = window.scrollY;
@@ -324,6 +335,22 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   }, [accountMenuOpen]);
 
   useEffect(() => {
+    if (!notificationsOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!notificationsRef.current?.contains(event.target as Node)) setNotificationsOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotificationsOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [notificationsOpen]);
+
+  useEffect(() => {
     if (!helpSearchOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
       if (!helpSearchRef.current?.contains(event.target as Node)) setHelpSearchOpen(false);
@@ -344,6 +371,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
 
   const resetWorkspace = () => {
     loadRevision.current++;
+    notificationRevision.current++;
     setSelectedProperty('all');
     setProperties([]);
     setTransactions([]);
@@ -354,6 +382,10 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     setShowTransactionForm(false);
     setEditingTransaction(null);
     setDetailTransaction(null);
+    setNotifications([]);
+    setNotificationsOpen(false);
+    setNotificationsBusy(false);
+    setNotificationDocumentId(null);
   };
   const refreshTenants = async () => {
     const data = await api<{ tenants: Tenant[] }>('/tenants');
@@ -415,6 +447,83 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   }, [selectedMonth, selectedProperty, selectedYear, selectedTenant, tenantReady, tenants, canAccessTenantData]);
 
   useEffect(() => { void loadData(); }, [loadData]);
+
+  useEffect(() => {
+    if (!tenantReady || !canAccessTenantData || selectedTenant === null) {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      const revision = notificationRevision.current;
+      api<{ notifications: AuditNotification[] }>('/notifications')
+        .then((result) => { if (active && revision === notificationRevision.current) setNotifications(result.notifications); })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [canAccessTenantData, selectedTenant, tenantReady]);
+
+  const unreadNotifications = notifications.filter((notification) => notification.read_at === null).length;
+  useEffect(() => {
+    const badgeNavigator = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
+    else void badgeNavigator.clearAppBadge?.().catch(() => undefined);
+  }, [unreadNotifications]);
+
+  const updateNotifications = async (action: 'read' | 'delete') => {
+    if (notificationsBusy || selectedTenant === null) return;
+    const tenantId = selectedTenant;
+    setNotificationsBusy(true);
+    notificationRevision.current++;
+    try {
+      await api(action === 'read' ? '/notifications/read-all' : '/notifications', action === 'read' ? 'POST' : 'DELETE', {});
+      if (tenantScope.current !== tenantId) return;
+      const revision = ++notificationRevision.current;
+      const result = await api<{ notifications: AuditNotification[] }>('/notifications');
+      if (tenantScope.current === tenantId && revision === notificationRevision.current) setNotifications(result.notifications);
+    } catch (issue) {
+      if (tenantScope.current === tenantId) reportError(issue instanceof Error ? issue.message : 'Benachrichtigungen konnten nicht aktualisiert werden.');
+    } finally {
+      if (tenantScope.current === tenantId) setNotificationsBusy(false);
+    }
+  };
+
+  const updateNotificationRead = async (notification: AuditNotification, read: boolean) => {
+    if (notificationsBusy || selectedTenant === null) return;
+    const tenantId = selectedTenant;
+    setNotificationsBusy(true);
+    let revision = ++notificationRevision.current;
+    try {
+      await api(`/notifications/${notification.id}/read`, read ? 'POST' : 'DELETE', {});
+      if (tenantScope.current !== tenantId || notificationRevision.current !== revision) return;
+      revision = ++notificationRevision.current;
+      setNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, read_at: read ? new Date().toISOString() : null } : item));
+    } catch (issue) {
+      if (tenantScope.current === tenantId && notificationRevision.current === revision) reportError(issue instanceof Error ? issue.message : 'Benachrichtigung konnte nicht aktualisiert werden.');
+    } finally {
+      if (tenantScope.current === tenantId && notificationRevision.current === revision) setNotificationsBusy(false);
+    }
+  };
+
+  const openNotification = async (notification: AuditNotification) => {
+    if (notification.read_at === null) void updateNotificationRead(notification, true);
+    setNotificationsOpen(false);
+    setSelectedProperty(String(notification.property_id));
+    setView(notification.entity_type === 'document' ? 'documents' : 'finances');
+    if (notification.entity_type === 'document') {
+      setNotificationDocumentId(notification.entity_id);
+    } else {
+      setNotificationDocumentId(null);
+      try {
+        const result = await api<{ transactions: Transaction[] }>(`/transactions?transaction_id=${notification.entity_id}`);
+        if (result.transactions[0]) setDetailTransaction(result.transactions[0]);
+      } catch (issue) {
+        reportError(issue instanceof Error ? issue.message : 'Eintrag konnte nicht geöffnet werden.');
+      }
+    }
+  };
 
   const saveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -577,7 +686,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
               </div>}
             </div>}
           </div>
-          <div className="topbar-actions"><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
+          <div className="topbar-actions"><div className="notification-menu" ref={notificationsRef}><button type="button" className="icon-button notification-trigger" aria-label={`Benachrichtigungen${unreadNotifications ? `, ${unreadNotifications} ungelesen` : ''}`} aria-expanded={notificationsOpen} aria-controls="notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button>{notificationsOpen && <div className="notifications-panel" id="notifications-panel"><div className="notifications-heading"><strong>Benachrichtigungen</strong><div className="notifications-actions"><button type="button" className="icon-button" title="Alle als gelesen markieren" aria-label="Alle als gelesen markieren" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('read')}><Icon name="checkAll" /></button><button type="button" className="icon-button" title="Alle Benachrichtigungen löschen" aria-label="Alle Benachrichtigungen löschen" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('delete')}><Icon name="trash" /></button></div></div>{notifications.length === 0 ? <p>Keine neuen Änderungen.</p> : notifications.map((notification) => <div key={notification.id} className={`notification-row${notification.read_at === null ? ' unread' : ''}`}><button type="button" className="icon-button notification-read-toggle" title={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} aria-label={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} disabled={notificationsBusy} onClick={() => void updateNotificationRead(notification, notification.read_at === null)}><Icon name={notification.read_at === null ? 'eyeOff' : 'eye'} /></button><button type="button" className="notification-item" disabled={notificationsBusy} onClick={() => void openNotification(notification)}><span className="notification-copy"><strong>{notification.actor_name}</strong><small>{notification.action === 'created' ? 'hat einen Eintrag angelegt' : notification.action === 'updated' ? 'hat einen Eintrag geändert' : 'hat einen Eintrag gelöscht'} · {notification.property_name}</small><small>{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(`${notification.created_at.replace(' ', 'T')}Z`))}</small></span></button></div>)}</div>}</div><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
         </header>
 
         <div className="page-content" key={selectedTenant ?? 'none'}>
@@ -623,8 +732,8 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
           {view === 'settings' && <AccountSettings onError={reportError} avatarKey={avatarKey} userName={user.name} onAvatarChange={setAvatarKey} />}
           {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
           {view === 'trip' && focusedTrip && <TravelPanel focusedOnly focusedTripId={focusedTrip.id} properties={properties} selectedProperty={String(focusedTrip.propertyId)} year={focusedTrip.year} onBack={closeTrip} onError={reportError} onRefresh={() => { void loadData(); }} />}
-          {(['loans', 'bookings', 'documents'] as const).includes(view as 'loans' | 'bookings' | 'documents') && <FeatureViews tenantId={selectedTenant} view={view as 'loans' | 'bookings' | 'documents'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} />}
-          {(view === 'tax' || (view === 'trip' && tripReturnView === 'tax')) && <div hidden={view !== 'tax'}><FeatureViews tenantId={selectedTenant} view="tax" properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} taxPageRequest={taxPageRequest} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} /></div>}
+          {(['loans', 'bookings', 'documents'] as const).includes(view as 'loans' | 'bookings' | 'documents') && <FeatureViews tenantId={selectedTenant} view={view as 'loans' | 'bookings' | 'documents'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} notificationDocumentId={notificationDocumentId} onNotificationDocumentOpened={acknowledgeNotificationDocument} />}
+          {(view === 'tax' || (view === 'trip' && tripReturnView === 'tax')) && <div hidden={view !== 'tax'}><FeatureViews tenantId={selectedTenant} view="tax" properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} taxPageRequest={taxPageRequest} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} notificationDocumentId={null} onNotificationDocumentOpened={acknowledgeNotificationDocument} /></div>}
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
           <footer><LegalLinks /><DeploymentTimestamp /></footer>
@@ -633,7 +742,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
 
       {showPropertyForm && <Modal title={editingProperty ? 'Ferienwohnung bearbeiten' : 'Ferienwohnung anlegen'} subtitle={editingProperty ? 'Aktualisiere die Objektdaten.' : 'Ein neues Zuhause für deine Zahlen.'} onClose={() => { setShowPropertyForm(false); setEditingProperty(null); }}><form className="modal-form" onSubmit={saveProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} defaultValue={editingProperty?.name ?? ''} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} defaultValue={editingProperty?.address ?? ''} /></label><PropertyAllocationFields property={editingProperty} /><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue={editingProperty?.depreciation_rate ?? '2'} /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
       {showTransactionForm && <Modal title={editingTransaction ? 'Eintrag bearbeiten' : transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle={editingTransaction ? 'Passe die Angaben zur Finanzbewegung an.' : 'Trage eine neue Finanzbewegung ein.'} onClose={() => { setShowTransactionForm(false); setEditingTransaction(null); }}><form className="modal-form" onSubmit={saveTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={editingTransaction?.property_id ?? (selectedProperty === 'all' ? '' : selectedProperty)}><option value="" disabled>Ferienwohnung wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required defaultValue={editingTransaction?.category}>{editingTransaction && !(transactionKind === 'income' ? incomeCategories : expenseCategories).includes(editingTransaction.category) && <option>{editingTransaction.category}</option>}{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<CurrencyInput name="amount" min="0.01" placeholder="0,00" required defaultValue={editingTransaction?.amount} /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={editingTransaction?.transaction_date ?? new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" defaultValue={editingTransaction?.description ?? ''} /></label></div><button className="button button-dark full-width" type="submit">{editingTransaction ? 'Änderungen speichern' : 'Eintrag speichern'} <Icon name="arrow" /></button></form></Modal>}
-      {detailTransaction && <Modal title="Finanzbewegung" subtitle={detailTransaction.kind === 'income' ? 'Einnahme' : 'Ausgabe'} onClose={() => setDetailTransaction(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{detailTransaction.property_name}</dd><dt>Kategorie</dt><dd>{detailTransaction.category}</dd><dt>Datum</dt><dd>{new Intl.DateTimeFormat('de-DE').format(new Date(`${detailTransaction.transaction_date}T12:00:00`))}</dd><dt>Betrag</dt><dd>{new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailTransaction.amount))}</dd><dt>Beschreibung</dt><dd>{detailTransaction.description || 'Keine Beschreibung'}</dd><dt>Dokument</dt><dd>{detailTransaction.document_id ? <a className="button button-dark" href={apiUrl(`/documents/${detailTransaction.document_id}/download`)}>Download</a> : 'Kein Dokument hinterlegt'}</dd></dl>{editableProperties.some((property) => property.id === detailTransaction.property_id) && <div className="feature-actions transaction-detail-actions"><button type="button" className="button button-light" onClick={() => editTransaction(detailTransaction)}><Icon name="edit" /> Bearbeiten</button><button type="button" className="button transaction-detail-delete" onClick={() => void deleteTransaction(detailTransaction)}><Icon name="trash" /> Löschen</button></div>}</Modal>}
+      {detailTransaction && <Modal title="Finanzbewegung" subtitle={detailTransaction.kind === 'income' ? 'Einnahme' : 'Ausgabe'} onClose={() => setDetailTransaction(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{detailTransaction.property_name}</dd><dt>Kategorie</dt><dd>{detailTransaction.category}</dd><dt>Datum</dt><dd>{new Intl.DateTimeFormat('de-DE').format(new Date(`${detailTransaction.transaction_date}T12:00:00`))}</dd><dt>Betrag</dt><dd>{new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailTransaction.amount))}</dd><dt>Beschreibung</dt><dd>{detailTransaction.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailTransaction.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailTransaction.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailTransaction.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailTransaction.created_by_name}</span></dd><dt>Dokument</dt><dd>{detailTransaction.document_id ? <a className="button button-dark" href={apiUrl(`/documents/${detailTransaction.document_id}/download`)}>Download</a> : 'Kein Dokument hinterlegt'}</dd></dl>{editableProperties.some((property) => property.id === detailTransaction.property_id) && <div className="feature-actions transaction-detail-actions"><button type="button" className="button button-light" onClick={() => editTransaction(detailTransaction)}><Icon name="edit" /> Bearbeiten</button><button type="button" className="button transaction-detail-delete" onClick={() => void deleteTransaction(detailTransaction)}><Icon name="trash" /> Löschen</button></div>}</Modal>}
     </div>
   );
 }

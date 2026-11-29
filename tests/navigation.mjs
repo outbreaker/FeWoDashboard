@@ -51,6 +51,8 @@ assert.match(styles, /\.header-filters select \{[^}]*color: var\(--ink\)/);
 assert.match(styles, /\.header-pin\[aria-pressed='true'\] \{/);
 assert.match(styles, /@media \(min-width: 761px\) \{\s*\.main-content \{[^}]*\}\s*\.app-shell:not\(\.header-pinned\) \.topbar \{ position: relative; transform: none; \}\s*\.header-pinned \.sidebar \{ position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto; \}\s*\}/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.topbar \{ grid-template: "tenant search actions" "filters filters filters"/);
+assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.notification-menu \{ position: static; \}\s*\.notifications-panel \{ top: calc\(100% \+ 7px\); right: 17px; width: min\(340px, calc\(100% - 34px\)\); \}/);
+assert.match(styles, /\.notification-copy \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/);
 assert.match(styles, /@media \(max-width: 760px\) \{\s*\.sidebar \{ position: fixed;[^}]*bottom: 0;/);
 assert.match(styles, /@media \(max-width: 468px\) \{\s*\.sidebar::after \{[^}]*content: '›'/);
 
