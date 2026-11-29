@@ -11,6 +11,7 @@ assert.ok(mainNavigation);
 
 const topbar = app.match(/<header className=\{`topbar[\s\S]*?<\/header>/)?.[0];
 assert.ok(topbar);
+assert.match(topbar, /<label className="tenant-selector"><select aria-label="Mandant auswählen"/);
 assert.match(topbar, /className="header-filters"[\s\S]*?aria-label="Ferienwohnung filtern"[\s\S]*?aria-label="Monat filtern"[\s\S]*?aria-label="Jahr filtern"/);
 assert.match(topbar, /className="icon-button header-pin" aria-label="Header fixieren" aria-pressed=\{headerPinned\}[\s\S]*?onClick=\{toggleHeaderPin\}/);
 assert.match(app, /useState\(\(\) => localStorage\.getItem\('fewo-header-pinned'\) === 'true'\)/);
@@ -46,8 +47,9 @@ assert.match(app, /<a className="button button-light" href=\{apiUrl\('\/export\.
 assert.match(styles, /\.main-nav \{[^}]*overflow-x: auto/);
 assert.match(styles, /\.topbar \{[^}]*position: sticky;[^}]*top: 0/);
 assert.match(styles, /\.topbar-hidden \{ transform: translateY\(-100%\); \}/);
-assert.match(styles, /\.tenant-selector select \{[^}]*color: var\(--ink\)/);
+assert.match(styles, /\.tenant-selector select \{[^}]*height: 36px;[^}]*color: var\(--ink\)/);
 assert.match(styles, /\.header-filters select \{[^}]*color: var\(--ink\)/);
+assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.tenant-selector select \{[^}]*height: 34px;/);
 assert.match(styles, /\.header-pin\[aria-pressed='true'\] \{/);
 assert.match(styles, /@media \(min-width: 761px\) \{\s*\.main-content \{[^}]*\}\s*\.app-shell:not\(\.header-pinned\) \.topbar \{ position: relative; transform: none; \}\s*\.header-pinned \.sidebar \{ position: sticky; top: 0; align-self: flex-start; height: 100vh; overflow-y: auto; \}\s*\}/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.topbar \{ grid-template: "tenant search actions" "filters filters filters"/);
