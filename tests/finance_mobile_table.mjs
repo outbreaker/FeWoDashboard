@@ -17,7 +17,7 @@ assert.match(transactionTable, /className="transaction-property-column" title=\{
 assert.match(transactionTable, /className="transaction-date-column">\{new Intl\.DateTimeFormat/);
 assert.match(transactionTable, /\{transaction\.description && <small>\{transaction\.description\}<\/small>\}/);
 assert.match(transactionTable, /\{transaction\.description && <tr className="transaction-description-row" onClick=\{\(\) => onOpen\(transaction\)\}><td colSpan=\{3\}><button type="button" className="transaction-open transaction-mobile-description"[\s\S]*?\{transaction\.description\}<\/button><\/td><td \/>.*<\/tr>\}/);
-assert.match(transactionTable, /\{showActions && <td \/>\}/);
+assert.match(transactionTable, /\{showActions && <td className="transaction-actions-column" \/>\}/);
 assert.doesNotMatch(transactionTable, /transaction\.description \|\|/);
 assert.match(app, /<dt>Kategorie<\/dt><dd>\{detailTransaction\.category\}<\/dd>/);
 assert.match(app, /transaction-detail-actions[\s\S]*?Bearbeiten[\s\S]*?Löschen/);
