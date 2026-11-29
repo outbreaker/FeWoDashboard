@@ -9,6 +9,13 @@ const [app, styles] = await Promise.all([
 const mainNavigation = app.match(/<nav className="main-nav"[\s\S]*?<\/nav>/)?.[0];
 assert.ok(mainNavigation);
 
+const topbar = app.match(/<header className=\{`topbar[\s\S]*?<\/header>/)?.[0];
+assert.ok(topbar);
+assert.match(topbar, /className="header-filters"[\s\S]*?aria-label="Ferienwohnung filtern"[\s\S]*?aria-label="Monat filtern"[\s\S]*?aria-label="Jahr filtern"/);
+assert.match(app, /window\.addEventListener\('scroll', handleScroll, \{ passive: true \}\)/);
+assert.match(app, /currentScrollY < lastScrollY\.current\) setHeaderHidden\(false\)/);
+assert.match(app, /currentScrollY > lastScrollY\.current\) setHeaderHidden\(true\)/);
+
 const metricGrid = app.match(/<section className="metric-grid"[\s\S]*?<\/section>/)?.[0];
 assert.ok(metricGrid);
 const metricLabels = [...metricGrid.matchAll(/<span>([^<]+)<\/span>/g)]
@@ -30,6 +37,9 @@ assert.match(app, /<button className="button button-dark booking-heading-action"
 assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('booking'\)\}>＋ Buchung erfassen<\/button>/);
 assert.match(app, /<a className="button button-light" href=\{apiUrl\('\/export\.csv'\)\}><span>↓<\/span> CSV<\/a><button className="button button-dark" onClick=\{\(\) => void exportFinances\(\)\}>XLSX ↓<\/button>/);
 assert.match(styles, /\.main-nav \{[^}]*overflow-x: auto/);
+assert.match(styles, /\.topbar \{[^}]*position: sticky;[^}]*top: 0/);
+assert.match(styles, /\.topbar-hidden \{ transform: translateY\(-100%\); \}/);
+assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.topbar \{ grid-template: "tenant search actions" "filters filters filters"/);
 assert.match(styles, /@media \(max-width: 468px\) \{\s*\.sidebar::after \{[^}]*content: '›'/);
 
 console.log('Navigation order and mobile overflow cue checks passed.');

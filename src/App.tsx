@@ -274,6 +274,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
+  const [headerHidden, setHeaderHidden] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [helpQuery, setHelpQuery] = useState('');
   const [helpSearchOpen, setHelpSearchOpen] = useState(false);
@@ -284,9 +285,22 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const helpSearchRef = useRef<HTMLDivElement>(null);
   const helpSearchTriggerRef = useRef<HTMLButtonElement>(null);
+  const lastScrollY = useRef(0);
   const loadRevision = useRef(0);
   const tenantScope = useRef<number | null>(null);
   const reportError = useCallback((message: string) => setError(message), []);
+
+  useEffect(() => {
+    lastScrollY.current = window.scrollY;
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+      if (currentScrollY <= 0 || currentScrollY < lastScrollY.current) setHeaderHidden(false);
+      else if (currentScrollY > lastScrollY.current) setHeaderHidden(true);
+      lastScrollY.current = currentScrollY;
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -535,11 +549,16 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
       </aside>
 
       <main className="main-content">
-        <header className="topbar">
+        <header className={`topbar${headerHidden ? ' topbar-hidden' : ''}`}>
           <label className="tenant-selector">Mandant<select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
             selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
           }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
+          {selectedTenant !== null && <div className="header-filters">
+            <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
+            <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>
+            <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set(yearOptions)].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>
+          </div>}
           <div className="help-search" ref={helpSearchRef}>
             <button ref={helpSearchTriggerRef} type="button" className="icon-button" aria-label="Hilfe und Suche öffnen" aria-expanded={helpSearchOpen} aria-controls="help-search-panel" onClick={() => setHelpSearchOpen((open) => !open)}><Icon name="search" /></button>
             {helpSearchOpen && <div className="help-search-panel" id="help-search-panel">
@@ -556,10 +575,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           <section className="page-heading">
             <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
-            {!managementView && selectedTenant !== null && <div className="heading-actions">
-              <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
-              {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
-              {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set(yearOptions)].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>}
+            {!managementView && <div className="heading-actions">
               {view === 'finances' && canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setEditingTransaction(null); setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
               {view === 'bookings' && editableProperties.length > 0 && <>
                 <button className="button button-dark booking-heading-action" onClick={() => triggerBookingAction('trip')}>＋ Fahrt erfassen</button>
