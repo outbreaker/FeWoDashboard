@@ -242,15 +242,21 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .transaction-copy { display: grid; gap: 3px; }
 .transaction-copy strong { color: var(--ink); font-size: 9px; font-weight: 600; }
 .transaction-copy small { color: #9aa49c; font-size: 8px; }
+.transaction-category-symbol { width: 18px; height: 18px; display: grid; flex: 0 0 18px; place-items: center; font-size: 13px; }
 .transaction-row { cursor: pointer; }
+.transaction-table .transaction-last td { border-bottom: 0; }
+.transaction-description-row { display: none; }
 .transaction-open { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.transaction-category-open { display: flex; align-items: center; min-width: 0; gap: 8px; }
 .transaction-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.transaction-document { display: inline-flex; width: 16px; height: 16px; color: var(--accent); }
-.transaction-document svg { width: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.transaction-document { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; color: var(--accent); }
+.transaction-document svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .transaction-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: 12px; }
 .transaction-details dt { color: #87938b; }
 .transaction-details dd { margin: 0; overflow-wrap: anywhere; }
 .amount-income { color: #4f805d !important; }
+.amount-expense { color: #a73535 !important; }
+.dark .amount-expense { color: #ff9999 !important; }
 .empty-table { display: grid; justify-items: center; padding: 28px 10px 24px; color: #87938b; text-align: center; }
 .empty-icon { width: 32px; height: 32px; display: grid; place-items: center; margin-bottom: 7px; border-radius: 9px; background: #eff5f0; color: #5d8a69; }
 .empty-table strong { color: #66756b; font-size: 11px; }
@@ -581,6 +587,26 @@ input::placeholder { color: #aeb7b0; }
   .metric-icon { width: 22px; height: 22px; flex: 0 0 auto; }
   .overview-grid { grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
   .chart-panel, .property-panel, .transactions-panel { padding: 15px 13px; }
+  .transaction-table { table-layout: fixed; }
+  .transaction-table th:first-child { width: 78px; }
+  .transaction-table th.transaction-date-column { width: 64px; }
+  .transaction-table th.transaction-amount-column { width: 80px; }
+  .transaction-table th, .transaction-table td { padding-right: 4px; padding-left: 4px; }
+  .transaction-table td:first-child { gap: 4px; }
+  .transaction-table .transaction-actions-column { display: none; }
+  .transaction-table .transaction-has-description td { padding-bottom: 3px; border-bottom: 0; }
+  .transaction-table .transaction-description-row { display: table-row; cursor: pointer; }
+  .transaction-table .transaction-description-row td { padding-top: 0; }
+  .transaction-table .transaction-description-row td:first-child { display: table-cell; }
+  .transaction-mobile-description { display: block; width: 100%; overflow: hidden; padding-left: 44px; color: #9aa49c; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-table .transaction-property-column { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-table .transaction-amount-column { text-align: right; overflow-wrap: anywhere; white-space: normal; }
+  .transaction-copy { min-width: 0; overflow: hidden; }
+  .transaction-copy .transaction-category-label { display: none; }
+  .transaction-copy small { display: none; }
+  .transaction-category-open { gap: 0; }
+  .transaction-category-symbol { width: 14px; height: 18px; flex-basis: 14px; font-size: 12px; }
+  .transaction-copy small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chart { height: 170px; }
   .chart-head-actions { align-items: flex-end; flex-direction: column-reverse; gap: 5px; }
   .chart-head-actions > label { font-size: 8px; }
