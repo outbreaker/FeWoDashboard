@@ -310,6 +310,13 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .finance-totals span { display: grid; gap: 5px; }
 .finance-totals small { color: #909b93; font-size: 9px; }
 .finance-totals strong { font: 700 15px 'Manrope', sans-serif; }
+.label-totals-panel { margin-bottom: 15px; padding: 19px; }
+.finance-label-filter { display: flex; align-items: center; gap: 8px; color: #909b93; font-size: 9px; }
+.finance-label-filter select { min-width: 130px; height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
+.label-totals-table { min-width: max-content; }
+.label-totals-table th:not(:first-child), .label-totals-table td { text-align: right; }
+.label-totals-table tbody th { color: var(--ink); text-align: left; }
+.label-totals-empty { margin: 14px 0 2px; color: #909b93; font-size: 10px; }
 
 .feature-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .bookings-layout { display: grid; gap: 18px; }
@@ -657,6 +664,10 @@ input::placeholder { color: #aeb7b0; }
   .property-cover { height: 160px; }
   .property-add-card { min-height: 145px; }
   .finance-totals { flex-wrap: wrap; gap: 16px 25px; padding: 12px; }
+  .label-totals-panel { padding: 14px; }
+  .label-totals-panel .panel-heading { align-items: flex-start; flex-direction: column; }
+  .finance-label-filter { width: 100%; }
+  .finance-label-filter select { flex: 1; }
   .welcome-card { min-height: 350px; align-items: flex-start; padding: 29px 24px; }
   .welcome-copy h2 { font-size: 23px; }
   .welcome-illustration { right: -35px; bottom: -80px; transform: scale(.78); transform-origin: bottom right; }

@@ -807,7 +807,7 @@ try {
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
-        $query = "SELECT t.id, t.property_id, p.name AS property_name, t.kind, t.category, t.amount, t.transaction_date, t.description,
+        $query = "SELECT t.id, t.property_id, p.name AS property_name, t.kind, t.category, t.label, t.amount, t.transaction_date, t.description,
             d.id AS document_id, d.original_name AS document_name
             FROM transactions t JOIN properties p ON p.id = t.property_id
             LEFT JOIN document_transactions dt ON dt.transaction_id = t.id
@@ -817,6 +817,11 @@ try {
         if ($propertyId !== null) {
             $query .= ' AND t.property_id = ?';
             $params[] = $propertyId;
+        }
+        $label = trim((string)($_GET['label'] ?? ''));
+        if ($label !== '') {
+            $query .= ' AND t.label = ?';
+            $params[] = $label;
         }
         $year = filter_input(INPUT_GET, 'year', FILTER_VALIDATE_INT);
         $month = filter_input(INPUT_GET, 'month', FILTER_VALIDATE_INT);
@@ -831,7 +836,20 @@ try {
         $query .= ' ORDER BY t.transaction_date DESC, t.id DESC LIMIT ' . $limit;
         $statement = $db->prepare($query);
         $statement->execute($params);
-        respond(['transactions' => $statement->fetchAll()]);
+        $yearExpression = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+            ? "CAST(strftime('%Y', t.transaction_date) AS INTEGER)"
+            : 'YEAR(t.transaction_date)';
+        $labelQuery = "SELECT t.label, {$yearExpression} AS year, SUM(t.amount) AS total
+            FROM transactions t WHERE t.property_id IN ({$visiblePropertySql}) AND t.label <> ''";
+        $labelParams = [];
+        if ($propertyId !== null) {
+            $labelQuery .= ' AND t.property_id = ?';
+            $labelParams[] = $propertyId;
+        }
+        $labelQuery .= ' GROUP BY t.label, year ORDER BY t.label, year';
+        $labelStatement = $db->prepare($labelQuery);
+        $labelStatement->execute($labelParams);
+        respond(['transactions' => $statement->fetchAll(), 'label_totals' => $labelStatement->fetchAll()]);
     }
 
     if ($path === '/recurring-expenses' && $method === 'GET') {
@@ -909,12 +927,13 @@ try {
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
         $kind = $input['kind'] ?? '';
         $category = trim((string)($input['category'] ?? ''));
+        $label = trim((string)($input['label'] ?? ''));
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $date = $input['transaction_date'] ?? '';
         $description = trim((string)($input['description'] ?? ''));
-        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80
+        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80 || mb_strlen($label) > 100
             || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 500) {
-            respond(['error' => 'Bitte prüfen Sie Datum, Betrag und Kategorie.'], 422);
+            respond(['error' => 'Bitte prüfen Sie Datum, Betrag, Kategorie und Label.'], 422);
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
         $documentId = null;
@@ -941,8 +960,8 @@ try {
                     respond(['id' => (int)$transactionId, 'duplicate' => true]);
                 }
             }
-            $statement = $db->prepare('INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date, description) VALUES (?, ?, ?, ?, ?, ?, ?)');
-            $statement->execute([$userId, $propertyId, $kind, $category, $amount, $date, $description]);
+            $statement = $db->prepare('INSERT INTO transactions (user_id, property_id, kind, category, label, amount, transaction_date, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $statement->execute([$userId, $propertyId, $kind, $category, $label, $amount, $date, $description]);
             $transactionId = (int)$db->lastInsertId();
             if ($documentId !== null) {
                 $link = $db->prepare('INSERT INTO document_transactions (document_id, transaction_id) VALUES (?, ?)');
@@ -964,12 +983,13 @@ try {
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
         $kind = $input['kind'] ?? '';
         $category = trim((string)($input['category'] ?? ''));
+        $label = array_key_exists('label', $input) ? trim((string)$input['label']) : null;
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $date = $input['transaction_date'] ?? '';
         $description = trim((string)($input['description'] ?? ''));
-        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80
+        if (!$propertyId || !in_array($kind, ['income', 'expense'], true) || $category === '' || mb_strlen($category) > 80 || mb_strlen($label ?? '') > 100
             || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 500) {
-            respond(['error' => 'Bitte prüfen Sie Datum, Betrag und Kategorie.'], 422);
+            respond(['error' => 'Bitte prüfen Sie Datum, Betrag, Kategorie und Label.'], 422);
         }
         $transactionId = (int)$transactionMatches[1];
         $lookup = $db->prepare('SELECT property_id FROM transactions WHERE id = ?');
@@ -987,8 +1007,8 @@ try {
                 respond(['error' => 'Ein Eintrag mit verknüpftem Dokument kann nicht einer anderen Ferienwohnung zugeordnet werden.'], 409);
             }
         }
-        $update = $db->prepare('UPDATE transactions SET property_id = ?, kind = ?, category = ?, amount = ?, transaction_date = ?, description = ? WHERE id = ?');
-        $update->execute([$propertyId, $kind, $category, $amount, $date, $description, $transactionId]);
+        $update = $db->prepare('UPDATE transactions SET property_id = ?, kind = ?, category = ?, label = COALESCE(?, label), amount = ?, transaction_date = ?, description = ? WHERE id = ?');
+        $update->execute([$propertyId, $kind, $category, $label, $amount, $date, $description, $transactionId]);
         respond(['ok' => true]);
     }
 
@@ -1956,11 +1976,11 @@ try {
         header('Cache-Control: no-store');
         $output = fopen('php://output', 'w');
         fwrite($output, "\xEF\xBB\xBF");
-        fputcsv($output, ['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag', 'Beschreibung'], ';');
-        $statement = $db->query("SELECT t.transaction_date, p.name, t.kind, t.category, t.amount, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY t.transaction_date DESC");
+        fputcsv($output, ['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Label', 'Betrag', 'Beschreibung'], ';');
+        $statement = $db->query("SELECT t.transaction_date, p.name, t.kind, t.category, t.label, t.amount, t.description FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY t.transaction_date DESC");
         while ($row = $statement->fetch(PDO::FETCH_NUM)) {
             $row[2] = $row[2] === 'income' ? 'Einnahme' : 'Ausgabe';
-            foreach ([1, 3, 5] as $index) {
+            foreach ([1, 3, 4, 6] as $index) {
                 if (preg_match('/^[\x00-\x20]*[=+\-@]/', (string)$row[$index])) {
                     $row[$index] = "'" . $row[$index];
                 }

@@ -19,6 +19,7 @@ import { LegalLinks } from './LegalPages';
 import { findHelpPages, HelpDestination } from './helpSearch';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
+type LabelTotal = { label: string; year: number; total: string };
 
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 const transactionCategorySymbols: Record<string, string> = {
@@ -259,11 +260,13 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [labelTotals, setLabelTotals] = useState<LabelTotal[]>([]);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
   const [selectedProperty, setSelectedProperty] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
   const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
+  const [selectedLabel, setSelectedLabel] = useState('');
   const [showPropertyForm, setShowPropertyForm] = useState(false);
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
@@ -345,8 +348,10 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const resetWorkspace = () => {
     loadRevision.current++;
     setSelectedProperty('all');
+    setSelectedLabel('');
     setProperties([]);
     setTransactions([]);
+    setLabelTotals([]);
     setDashboard(null);
     setLoading(false);
     setShowPropertyForm(false);
@@ -396,15 +401,17 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     try {
       const filters = new URLSearchParams({ month: selectedMonth, year: selectedYear });
       if (selectedProperty !== 'all') filters.set('property_id', selectedProperty);
+      if (selectedLabel) filters.set('label', selectedLabel);
       const filterQuery = `?${filters.toString()}`;
       const [propertyData, transactionData, summary] = await Promise.all([
         api<{ properties: Property[] }>('/properties'),
-        api<{ transactions: Transaction[] }>(`/transactions${filterQuery}`),
+        api<{ transactions: Transaction[]; label_totals: LabelTotal[] }>(`/transactions${filterQuery}`),
         api<DashboardData>(`/dashboard${filterQuery}`),
       ]);
       if (revision !== loadRevision.current) return;
       setProperties(propertyData.properties);
       setTransactions(transactionData.transactions);
+      setLabelTotals(transactionData.label_totals);
       setDashboard(summary);
       setDataRevision((revision) => revision + 1);
     } catch (issue) {
@@ -412,7 +419,11 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     } finally {
       if (revision === loadRevision.current) setLoading(false);
     }
-  }, [selectedMonth, selectedProperty, selectedYear, selectedTenant, tenantReady, tenants, canAccessTenantData]);
+  }, [selectedMonth, selectedProperty, selectedYear, selectedLabel, selectedTenant, tenantReady, tenants, canAccessTenantData]);
+
+  useEffect(() => {
+    if (selectedLabel && !labelTotals.some((row) => row.label === selectedLabel)) setSelectedLabel('');
+  }, [labelTotals, selectedLabel]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 
@@ -446,7 +457,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     try {
       await api(editingTransaction ? `/transactions/${editingTransaction.id}` : '/transactions', editingTransaction ? 'PUT' : 'POST', {
         property_id: Number(form.get('property_id')), kind: transactionKind, category: form.get('category'),
-        amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
+        label: form.get('label'), amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
       });
       setShowTransactionForm(false);
       setEditingTransaction(null);
@@ -474,9 +485,10 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     try {
       const filters = new URLSearchParams({ month: selectedMonth, year: selectedYear, export: '1' });
       if (selectedProperty !== 'all') filters.set('property_id', selectedProperty);
+      if (selectedLabel) filters.set('label', selectedLabel);
       const data = await api<{ transactions: Transaction[] }>(`/transactions?${filters}`);
       await downloadWorkbook(`finanzen-${selectedYear}-${selectedMonth.padStart(2, '0')}.xlsx`, [
-        { name: 'Bewegungen', rows: [['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Betrag (EUR)', 'Beschreibung'], ...data.transactions.map((transaction) => [transaction.transaction_date, transaction.property_name, transaction.kind === 'income' ? 'Einnahme' : 'Ausgabe', transaction.category, Number(transaction.amount), transaction.description])] },
+        { name: 'Bewegungen', rows: [['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Label', 'Betrag (EUR)', 'Beschreibung'], ...data.transactions.map((transaction) => [transaction.transaction_date, transaction.property_name, transaction.kind === 'income' ? 'Einnahme' : 'Ausgabe', transaction.category, transaction.label, Number(transaction.amount), transaction.description])] },
         { name: 'Monatsübersicht', rows: [['Monat', 'Art', 'Betrag (EUR)'], ...(dashboard?.monthly ?? []).map((row) => [row.month, row.kind === 'income' ? 'Einnahme' : 'Ausgabe', Number(row.total)])] },
         { name: 'Jahresübersicht', rows: [['Kennzahl', 'Betrag (EUR)'], ['Einnahmen', Number(dashboard?.totals.income_year ?? 0)], ['Ausgaben', Number(dashboard?.totals.expense_year ?? 0)], ['Gewinn', Number(dashboard?.totals.income_year ?? 0) - Number(dashboard?.totals.expense_year ?? 0)], ['Kreditsumme', Number(dashboard?.totals.loan_balance ?? 0)]] },
       ]);
@@ -616,7 +628,25 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
 
           {view === 'properties' && <section className="property-grid">{properties.map((property, index) => <article className="property-card" key={property.id}><div className={`property-cover thumb-${index % 3}`}><div className="cover-label">DEIN ZUHAUSE</div><span className="cover-initial">{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-card-body"><div className="property-card-title"><h2>{property.name}</h2><span className={`status-pill${property.active ? '' : ' inactive'}`}>{property.active ? 'Aktiv' : 'Inaktiv'}</span></div><p>{property.address || 'Noch keine Adresse hinterlegt'}</p><div className="property-facts"><span><small>Kaufpreis</small><strong>{euro(property.purchase_price)}</strong></span><span><small>Wohnfläche</small><strong>{property.living_area ? `${property.living_area} m²` : '–'}</strong></span></div><div className="property-card-actions"><button className="text-button" onClick={() => { setSelectedProperty(String(property.id)); setView('overview'); }}>Finanzübersicht ansehen <Icon name="arrow" /></button>{property.can_edit && <button className="text-button" onClick={() => { setEditingProperty(property); setShowPropertyForm(true); }}>Bearbeiten</button>}</div></div></article>)}{canCreateProperties && <button className="property-add-card" onClick={() => setShowPropertyForm(true)}><span className="add-circle"><Icon name="plus" /></span><strong>Ferienwohnung hinzufügen</strong><small>Ergänze dein Portfolio</small></button>}</section>}
 
-          {view === 'finances' && <><FinanceDocumentDrop properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} /><section className="panel transactions-panel finance-view"><div className="panel-heading"><div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div><div className="feature-actions"><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX ↓</button></div></div><div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div><TransactionTable transactions={transactions} onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} /></section><RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} /></>}
+          {view === 'finances' && <>
+            <FinanceDocumentDrop properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} />
+            <section className="panel label-totals-panel">
+              <div className="panel-heading">
+                <div><span className="eyebrow">JAHRESSUMMEN NACH LABEL</span><h2>Summen nach Label</h2></div>
+                <label className="finance-label-filter">Label filtern<select aria-label="Label filtern" value={selectedLabel} onChange={(event) => setSelectedLabel(event.target.value)}><option value="">Alle Labels</option>{[...new Set(labelTotals.map((row) => row.label))].sort().map((label) => <option key={label}>{label}</option>)}</select></label>
+              </div>
+              <LabelTotalsTable totals={labelTotals.filter((row) => !selectedLabel || row.label === selectedLabel)} />
+            </section>
+            <section className="panel transactions-panel finance-view">
+              <div className="panel-heading">
+                <div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div>
+                <div className="feature-actions"><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX ↓</button></div>
+              </div>
+              <div className="finance-totals"><span><small>Einnahmen {selectedYear}</small><strong>{euro(totals.income_year)}</strong></span><span><small>Ausgaben {selectedYear}</small><strong>{euro(totals.expense_year)}</strong></span><span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span></div>
+              <TransactionTable transactions={transactions} onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} />
+            </section>
+            <RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} />
+          </>}
 
           {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} />}
           {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
@@ -632,10 +662,21 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
       </main>
 
       {showPropertyForm && <Modal title={editingProperty ? 'Ferienwohnung bearbeiten' : 'Ferienwohnung anlegen'} subtitle={editingProperty ? 'Aktualisiere die Objektdaten.' : 'Ein neues Zuhause für deine Zahlen.'} onClose={() => { setShowPropertyForm(false); setEditingProperty(null); }}><form className="modal-form" onSubmit={saveProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} defaultValue={editingProperty?.name ?? ''} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} defaultValue={editingProperty?.address ?? ''} /></label><PropertyAllocationFields property={editingProperty} /><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue={editingProperty?.depreciation_rate ?? '2'} /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
-      {showTransactionForm && <Modal title={editingTransaction ? 'Eintrag bearbeiten' : transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle={editingTransaction ? 'Passe die Angaben zur Finanzbewegung an.' : 'Trage eine neue Finanzbewegung ein.'} onClose={() => { setShowTransactionForm(false); setEditingTransaction(null); }}><form className="modal-form" onSubmit={saveTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={editingTransaction?.property_id ?? (selectedProperty === 'all' ? '' : selectedProperty)}><option value="" disabled>Ferienwohnung wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required defaultValue={editingTransaction?.category}>{editingTransaction && !(transactionKind === 'income' ? incomeCategories : expenseCategories).includes(editingTransaction.category) && <option>{editingTransaction.category}</option>}{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<CurrencyInput name="amount" min="0.01" placeholder="0,00" required defaultValue={editingTransaction?.amount} /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={editingTransaction?.transaction_date ?? new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" defaultValue={editingTransaction?.description ?? ''} /></label></div><button className="button button-dark full-width" type="submit">{editingTransaction ? 'Änderungen speichern' : 'Eintrag speichern'} <Icon name="arrow" /></button></form></Modal>}
-      {detailTransaction && <Modal title="Finanzbewegung" subtitle={detailTransaction.kind === 'income' ? 'Einnahme' : 'Ausgabe'} onClose={() => setDetailTransaction(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{detailTransaction.property_name}</dd><dt>Kategorie</dt><dd>{detailTransaction.category}</dd><dt>Datum</dt><dd>{new Intl.DateTimeFormat('de-DE').format(new Date(`${detailTransaction.transaction_date}T12:00:00`))}</dd><dt>Betrag</dt><dd>{new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailTransaction.amount))}</dd><dt>Beschreibung</dt><dd>{detailTransaction.description || 'Keine Beschreibung'}</dd><dt>Dokument</dt><dd>{detailTransaction.document_id ? <a className="button button-dark" href={apiUrl(`/documents/${detailTransaction.document_id}/download`)}>Download</a> : 'Kein Dokument hinterlegt'}</dd></dl>{editableProperties.some((property) => property.id === detailTransaction.property_id) && <div className="feature-actions transaction-detail-actions"><button type="button" className="button button-light" onClick={() => editTransaction(detailTransaction)}><Icon name="edit" /> Bearbeiten</button><button type="button" className="button transaction-detail-delete" onClick={() => void deleteTransaction(detailTransaction)}><Icon name="trash" /> Löschen</button></div>}</Modal>}
+      {showTransactionForm && <Modal title={editingTransaction ? 'Eintrag bearbeiten' : transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle={editingTransaction ? 'Passe die Angaben zur Finanzbewegung an.' : 'Trage eine neue Finanzbewegung ein.'} onClose={() => { setShowTransactionForm(false); setEditingTransaction(null); }}><form className="modal-form" onSubmit={saveTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={editingTransaction?.property_id ?? (selectedProperty === 'all' ? '' : selectedProperty)}><option value="" disabled>Ferienwohnung wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required defaultValue={editingTransaction?.category}>{editingTransaction && !(transactionKind === 'income' ? incomeCategories : expenseCategories).includes(editingTransaction.category) && <option>{editingTransaction.category}</option>}{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<CurrencyInput name="amount" min="0.01" placeholder="0,00" required defaultValue={editingTransaction?.amount} /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={editingTransaction?.transaction_date ?? new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" defaultValue={editingTransaction?.description ?? ''} /></label></div><div className="form-row"><label>Label<input name="label" maxLength={100} placeholder="Optional" defaultValue={editingTransaction?.label ?? ''} /></label></div><button className="button button-dark full-width" type="submit">{editingTransaction ? 'Änderungen speichern' : 'Eintrag speichern'} <Icon name="arrow" /></button></form></Modal>}
+      {detailTransaction && <Modal title="Finanzbewegung" subtitle={detailTransaction.kind === 'income' ? 'Einnahme' : 'Ausgabe'} onClose={() => setDetailTransaction(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{detailTransaction.property_name}</dd><dt>Kategorie</dt><dd>{detailTransaction.category}</dd>{detailTransaction.label && <><dt>Label</dt><dd>{detailTransaction.label}</dd></>}<dt>Datum</dt><dd>{new Intl.DateTimeFormat('de-DE').format(new Date(`${detailTransaction.transaction_date}T12:00:00`))}</dd><dt>Betrag</dt><dd>{new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailTransaction.amount))}</dd><dt>Beschreibung</dt><dd>{detailTransaction.description || 'Keine Beschreibung'}</dd><dt>Dokument</dt><dd>{detailTransaction.document_id ? <a className="button button-dark" href={apiUrl(`/documents/${detailTransaction.document_id}/download`)}>Download</a> : 'Kein Dokument hinterlegt'}</dd></dl>{editableProperties.some((property) => property.id === detailTransaction.property_id) && <div className="feature-actions transaction-detail-actions"><button type="button" className="button button-light" onClick={() => editTransaction(detailTransaction)}><Icon name="edit" /> Bearbeiten</button><button type="button" className="button transaction-detail-delete" onClick={() => void deleteTransaction(detailTransaction)}><Icon name="trash" /> Löschen</button></div>}</Modal>}
     </div>
   );
+}
+
+function LabelTotalsTable({ totals }: { totals: LabelTotal[] }) {
+  if (totals.length === 0) return <p className="label-totals-empty">Noch keine Labels vergeben.</p>;
+  const years = [...new Set(totals.map((row) => row.year))].sort((a, b) => a - b);
+  const labels = [...new Set(totals.map((row) => row.label))].sort((a, b) => a.localeCompare(b, 'de'));
+  return <div className="table-scroll"><table className="label-totals-table"><thead><tr><th>Label</th>{years.map((year) => <th key={year}>{year}</th>)}<th>Summe gesamt</th></tr></thead><tbody>{labels.map((label) => {
+    const amounts = new Map(totals.filter((row) => row.label === label).map((row) => [row.year, Number(row.total)]));
+    const total = [...amounts.values()].reduce((sum, amount) => sum + amount, 0);
+    return <tr key={label}><th scope="row">{label}</th>{years.map((year) => <td key={year}>{euro(amounts.get(year) ?? 0)}</td>)}<td>{euro(total)}</td></tr>;
+  })}</tbody></table></div>;
 }
 
 function TransactionTable({ transactions, onOpen, canEdit, onEdit, onDelete }: { transactions: Transaction[]; onOpen: (transaction: Transaction) => void; canEdit?: (transaction: Transaction) => boolean; onEdit?: (transaction: Transaction) => void; onDelete?: (transaction: Transaction) => void }) {

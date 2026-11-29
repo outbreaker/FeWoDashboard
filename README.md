@@ -50,7 +50,7 @@ Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich de
 - Erstes Administratorkonto nur mit `ADMIN_REGISTRATION_CODE`; weitere Registrierungen sind direkt aktiv und erhalten nur Zugriff auf ihre Mandanten
 - Mandantenverwaltung mit Owner-/Editor-/Viewer-Rollen, einmalig verwendbaren Einladungslinks mit sieben Tagen Gültigkeit und zusätzlicher Plattform-Adminrolle
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
-- Mandantenbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung
+- Mandantenbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung mit optionalen Labels, Label-Filtern und Jahressummen je Label
 - Kreditverwaltung mit Tilgungsplan und Sondertilgungen; regelmäßige Ausgaben mit monatlichem, vierteljährlichem, halbjährlichem oder jährlichem Intervall
 - Buchungsimport aus CSV/XLSX mit Dublettenerkennung und Belegungskalender
 - Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX), Dublettenerkennung pro Ferienwohnung und Löschen mit Bearbeitungsrechten

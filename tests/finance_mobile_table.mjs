@@ -23,6 +23,11 @@ assert.match(transactionTable, /\{showActions && <td className="transaction-acti
 assert.doesNotMatch(transactionTable, /transaction\.description \|\|/);
 assert.match(app, /<dt>Kategorie<\/dt><dd>\{detailTransaction\.category\}<\/dd>/);
 assert.match(app, /transaction-detail-actions[\s\S]*?Bearbeiten[\s\S]*?Löschen/);
+assert.match(app, /<label>Label<input name="label" maxLength=\{100\} placeholder="Optional"/);
+assert.match(app, /aria-label="Label filtern"/);
+assert.match(app, /function LabelTotalsTable/);
+assert.match(app, /Summe gesamt/);
+assert.match(app, /selectedLabel && !labelTotals\.some/);
 
 assert.match(styles, /\.transaction-category-symbol \{[^}]*display: grid;[^}]*flex: 0 0 18px/);
 assert.match(styles, /\.amount-income \{ color: #4f805d !important; \}/);
