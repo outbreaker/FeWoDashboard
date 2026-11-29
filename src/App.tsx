@@ -58,6 +58,7 @@ function Icon({ name }: { name: string }) {
     arrow: 'M5 12h14 M13 6l6 6-6 6',
     sun: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6 7 7 M17 17l1.4 1.4 M18.4 5.6 17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     moon: 'M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13z',
+    pin: 'M8 3h8l-1 6 3 3v2H6v-2l3-3-1-6z M12 14v7',
     search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M17 17l4 4',
     bank: 'M3 10 12 4l9 6z M5 10v8 M9 10v8 M15 10v8 M19 10v8 M3 21h18',
     booking: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3',
@@ -274,6 +275,8 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
+  const [headerHidden, setHeaderHidden] = useState(false);
+  const [headerPinned, setHeaderPinned] = useState(() => localStorage.getItem('fewo-header-pinned') === 'true');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [helpQuery, setHelpQuery] = useState('');
   const [helpSearchOpen, setHelpSearchOpen] = useState(false);
@@ -284,9 +287,22 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const helpSearchRef = useRef<HTMLDivElement>(null);
   const helpSearchTriggerRef = useRef<HTMLButtonElement>(null);
+  const lastScrollY = useRef(0);
   const loadRevision = useRef(0);
   const tenantScope = useRef<number | null>(null);
   const reportError = useCallback((message: string) => setError(message), []);
+
+  useEffect(() => {
+    lastScrollY.current = window.scrollY;
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+      if (headerPinned || currentScrollY <= 0 || currentScrollY < lastScrollY.current) setHeaderHidden(false);
+      else if (currentScrollY > lastScrollY.current) setHeaderHidden(true);
+      lastScrollY.current = currentScrollY;
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [headerPinned]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -473,6 +489,13 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
     localStorage.setItem('fewo-theme', next ? 'dark' : 'light');
   };
 
+  const toggleHeaderPin = () => {
+    const next = !headerPinned;
+    setHeaderPinned(next);
+    setHeaderHidden(false);
+    localStorage.setItem('fewo-header-pinned', String(next));
+  };
+
   const totals = dashboard?.totals ?? {};
   const monthlySum = Number(totals.income_month ?? 0) - Number(totals.expense_month ?? 0);
   const yearlySum = Number(totals.income_year ?? 0) - Number(totals.expense_year ?? 0);
@@ -515,7 +538,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
   const acknowledgeBookingAction = useCallback(() => setBookingAction(null), []);
 
   return (
-    <div className={`app-shell${darkMode ? ' dark' : ''}`}>
+    <div className={`app-shell${darkMode ? ' dark' : ''}${headerPinned ? ' header-pinned' : ''}`}>
       <aside className="sidebar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>FEWO MANAGEMENT</small></span></a>
         <div className="workspace-label">DEIN ARBEITSBEREICH</div>
@@ -535,11 +558,16 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
       </aside>
 
       <main className="main-content">
-        <header className="topbar">
+        <header className={`topbar${headerHidden ? ' topbar-hidden' : ''}`}>
           <label className="tenant-selector">Mandant<select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
             selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
           }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
+          {selectedTenant !== null && <div className="header-filters">
+            <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
+            <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>
+            <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set(yearOptions)].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>
+          </div>}
           <div className="help-search" ref={helpSearchRef}>
             <button ref={helpSearchTriggerRef} type="button" className="icon-button" aria-label="Hilfe und Suche öffnen" aria-expanded={helpSearchOpen} aria-controls="help-search-panel" onClick={() => setHelpSearchOpen((open) => !open)}><Icon name="search" /></button>
             {helpSearchOpen && <div className="help-search-panel" id="help-search-panel">
@@ -549,17 +577,14 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
               </div>}
             </div>}
           </div>
-          <div className="topbar-actions"><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
+          <div className="topbar-actions"><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
         </header>
 
         <div className="page-content" key={selectedTenant ?? 'none'}>
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           <section className="page-heading">
             <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
-            {!managementView && selectedTenant !== null && <div className="heading-actions">
-              <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
-              {view !== 'tax' && <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>}
-              {view !== 'tax' && <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set(yearOptions)].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>}
+            {!managementView && <div className="heading-actions">
               {view === 'finances' && canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setEditingTransaction(null); setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
               {view === 'bookings' && editableProperties.length > 0 && <>
                 <button className="button button-dark booking-heading-action" onClick={() => triggerBookingAction('trip')}>＋ Fahrt erfassen</button>
