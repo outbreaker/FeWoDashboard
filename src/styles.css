@@ -246,8 +246,8 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .transaction-row { cursor: pointer; }
 .transaction-open { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
 .transaction-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.transaction-document { display: inline-flex; width: 16px; height: 16px; color: var(--accent); }
-.transaction-document svg { width: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.transaction-document { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; color: var(--accent); }
+.transaction-document svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
 .transaction-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: 12px; }
 .transaction-details dt { color: #87938b; }
 .transaction-details dd { margin: 0; overflow-wrap: anywhere; }
@@ -583,9 +583,14 @@ input::placeholder { color: #aeb7b0; }
   .overview-grid { grid-template-columns: 1fr; gap: 10px; margin-top: 10px; }
   .chart-panel, .property-panel, .transactions-panel { padding: 15px 13px; }
   .transaction-table { table-layout: fixed; }
-  .transaction-table th:first-child, .transaction-table td:first-child { width: 60%; }
-  .transaction-table .transaction-amount-column { width: 40%; }
-  .transaction-table .transaction-property-column, .transaction-table .transaction-date-column, .transaction-table .transaction-actions-column { display: none; }
+  .transaction-table th:first-child { width: 64px; }
+  .transaction-table th.transaction-date-column { width: 64px; }
+  .transaction-table th.transaction-amount-column { width: 80px; }
+  .transaction-table th, .transaction-table td { padding-right: 4px; padding-left: 4px; }
+  .transaction-table td:first-child { gap: 4px; }
+  .transaction-table .transaction-kind, .transaction-table .transaction-actions-column { display: none; }
+  .transaction-table .transaction-property-column { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-table .transaction-amount-column { text-align: right; overflow-wrap: anywhere; white-space: normal; }
   .transaction-copy { min-width: 0; overflow: hidden; }
   .transaction-copy .transaction-category-label { display: none; }
   .transaction-category-symbol { display: block; font-size: 16px; line-height: 1; }
