@@ -668,7 +668,7 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
 
       <main className="main-content">
         <header className={`topbar${headerHidden ? ' topbar-hidden' : ''}`}>
-          <label className="tenant-selector">Mandant<select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
+          <label className="tenant-selector"><select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
             selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
           }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
