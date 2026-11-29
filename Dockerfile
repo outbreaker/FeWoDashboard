@@ -7,6 +7,7 @@ COPY src ./src
 COPY public/api ./public/api
 COPY public/.htaccess ./public/.htaccess
 COPY public/.user.ini ./public/.user.ini
+COPY public/favicon.svg public/site.webmanifest public/android-chrome-192x192.png public/android-chrome-512x512.png ./public/
 RUN npm run build
 
 FROM php:8.3-apache-bookworm
