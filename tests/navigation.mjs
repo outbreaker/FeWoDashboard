@@ -40,6 +40,14 @@ const labels = [...mainNavigation.matchAll(/<Icon name="[^"]+" \/> ([^<]+)/g)]
   .map(([, label]) => label.replace(/&amp;/g, '&').trim());
 assert.deepEqual(labels, ['Überblick', 'Einnahmen & Ausgaben', 'Buchungen', 'Dokumente', 'Kredite', 'Steuerübersicht']);
 
+assert.match(app, /const urlViews: View\[\] = \[[\s\S]*?'tenants'\];/);
+assert.match(app, /const getUrlView = \(\): View => \{[\s\S]*?urlViews\.includes\(view as View\) \? view as View : 'overview'/);
+assert.match(app, /useState<View>\(getUrlView\)/);
+assert.match(app, /url\.searchParams\.set\('view', nextView\)/);
+assert.match(app, /window\.history\.pushState\(\{\}, '', `\$\{url\.pathname\}\$\{url\.search\}\$\{url\.hash\}`\)/);
+assert.match(app, /window\.addEventListener\('popstate', handlePopState\)/);
+assert.match(app, /const urlView = requestedView === 'trip' \? tripReturnView : requestedView/);
+
 assert.match(app, /<button className="text-button" onClick=\{\(\) => setView\('properties'\)\}>Alle ansehen/);
 assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('trip'\)\}>＋ Fahrt erfassen<\/button>/);
 assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('booking'\)\}>＋ Buchung erfassen<\/button>/);
