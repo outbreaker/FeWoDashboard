@@ -419,6 +419,40 @@ try {
     $equal('A different accessible tenant does not leak into selected tenant suggestions', in_array('Private label', $request('/transactions?tenant_id=1')['available_labels'], true), false);
     $db->exec("DELETE FROM tenant_memberships WHERE tenant_id = 2 AND user_id = 1");
 
+    $db->exec("UPDATE transactions SET label = CASE id WHEN 1 THEN 'Retained' WHEN 2 THEN 'Rename source' WHEN 3 THEN 'Rename source' END WHERE id IN (1, 2, 3)");
+    $db->exec("INSERT INTO transaction_labels (transaction_id, label, position) VALUES (1, 'Retained', 0), (1, 'Rename source', 1), (2, 'Rename source', 0), (3, 'Rename source', 0), (3, 'Target', 1), (5, 'Rename source', 1)");
+    $request('/tenants/1/labels', 422, 'PUT', ['label' => 'Rename source', 'new_label' => 'new label']);
+    $request('/tenants/1/labels', 422, 'PUT', ['label' => 'Rename source', 'new_label' => str_repeat('x', 101)]);
+    $request('/tenants/1/labels', 403, 'PUT', ['label' => 'Rename source', 'new_label' => 'Target'], 'finance-viewer');
+    $renameRowsBefore = $db->query('SELECT id, property_id, kind, category, amount, transaction_date, description FROM transactions ORDER BY id')->fetchAll();
+    $renameLegacyBefore = $db->query('SELECT id, label FROM transactions ORDER BY id')->fetchAll();
+    $renameLabelsBefore = $db->query("SELECT transaction_id, label, position FROM transaction_labels WHERE transaction_id IN (1, 2, 3, 5) ORDER BY transaction_id, position, label")->fetchAll();
+    $db->exec("CREATE TRIGGER reject_tenant_label_rename BEFORE UPDATE OF label ON transactions WHEN OLD.id = 2 BEGIN SELECT RAISE(ABORT, 'Fixture failure'); END");
+    $request('/tenants/1/labels', 500, 'PUT', ['label' => 'Rename source', 'new_label' => 'Target']);
+    $equal('Failed tenant rename rolls back normalized labels', $db->query("SELECT transaction_id, label, position FROM transaction_labels WHERE transaction_id IN (1, 2, 3, 5) ORDER BY transaction_id, position, label")->fetchAll(), $renameLabelsBefore);
+    $equal('Failed tenant rename rolls back compatibility fields and retains transaction rows', [
+        $db->query('SELECT id, label FROM transactions ORDER BY id')->fetchAll(),
+        $db->query('SELECT id, property_id, kind, category, amount, transaction_date, description FROM transactions ORDER BY id')->fetchAll(),
+    ], [$renameLegacyBefore, $renameRowsBefore]);
+    $db->exec('DROP TRIGGER reject_tenant_label_rename');
+    $renameResponse = $request('/tenants/1/labels', 200, 'PUT', ['label' => 'Rename source', 'new_label' => 'Target'], 'finance-editor');
+    $equal('Editor renames a tenant label across properties', $renameResponse['ok'], true);
+    $equal('Rename response returns current tenant labels', [in_array('Rename source', $renameResponse['labels'], true), in_array('Target', $renameResponse['labels'], true)], [false, true]);
+    $equal('Rename preserves row data and transaction records', $db->query('SELECT id, property_id, kind, category, amount, transaction_date, description FROM transactions ORDER BY id')->fetchAll(), $renameRowsBefore);
+    $equal('Rename collapses a destination collision without changing label order', $db->query('SELECT transaction_id, label, position FROM transaction_labels WHERE transaction_id IN (1, 2, 3) ORDER BY transaction_id, position, label')->fetchAll(), [
+        ['transaction_id' => 1, 'label' => 'Retained', 'position' => 0],
+        ['transaction_id' => 1, 'label' => 'Target', 'position' => 1],
+        ['transaction_id' => 2, 'label' => 'Target', 'position' => 0],
+        ['transaction_id' => 3, 'label' => 'Target', 'position' => 1],
+    ]);
+    $equal('Rename updates legacy labels to the first remaining label', $db->query('SELECT id, label FROM transactions WHERE id IN (1, 2, 3) ORDER BY id')->fetchAll(), [
+        ['id' => 1, 'label' => 'Retained'], ['id' => 2, 'label' => 'Target'], ['id' => 3, 'label' => 'Target'],
+    ]);
+    $equal('Rename leaves the other tenant unchanged', $db->query('SELECT label, position FROM transaction_labels WHERE transaction_id = 5 ORDER BY position, label')->fetchAll(), [
+        ['label' => 'Private label', 'position' => 0], ['label' => 'Rename source', 'position' => 1],
+    ]);
+    $equal('Renamed labels are scoped to this tenant', [in_array('Rename source', $request('/tenants/1/labels')['labels'], true), in_array('Target', $request('/tenants/1/labels')['labels'], true)], [false, true]);
+
     $auditCount = (int)$db->query('SELECT COUNT(*) FROM audit_events')->fetchColumn();
     $transactionCount = (int)$db->query('SELECT COUNT(*) FROM transactions')->fetchColumn();
     $db->exec("CREATE TRIGGER reject_label BEFORE INSERT ON transaction_labels WHEN NEW.label = 'Rejected' BEGIN SELECT RAISE(ABORT, 'Fixture label failure'); END");

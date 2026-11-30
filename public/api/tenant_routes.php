@@ -28,7 +28,7 @@ if (($path === '/tenants' || $path === '/tenants/join') && $method === 'POST') {
     respond(['id' => $id, 'ok' => true], 201);
 }
 
-if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($method, ['GET', 'DELETE'], true)) {
+if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($method, ['GET', 'PUT', 'DELETE'], true)) {
     $tenantId = (int)$labelMatches[1];
     $tenant = tenant_access($db, $user, $tenantId);
     if (!in_array($tenant['membership_role'], ['owner', 'user'], true)) {
@@ -46,6 +46,51 @@ if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($m
         throw new DomainException('Bitte ein gültiges Label angeben.', 422);
     }
     $label = $input['label'];
+    if ($method === 'PUT') {
+        $newLabel = $input['new_label'] ?? null;
+        if (!is_string($newLabel) || $newLabel === '' || mb_strlen($newLabel) > 100) {
+            throw new DomainException('Bitte ein gültiges neues Label mit höchstens 100 Zeichen angeben.', 422);
+        }
+        if (preg_match('/[\s\p{Z}]/u', $newLabel)) {
+            throw new DomainException('Neue Labels dürfen keine Leerzeichen enthalten.', 422);
+        }
+        if ($label === $newLabel) {
+            respond(['ok' => true]);
+        }
+        $exact = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY tl.label = BINARY ?' : 'tl.label = ? COLLATE BINARY';
+        $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $db->beginTransaction();
+        try {
+            $query = $db->prepare("SELECT t.id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? AND EXISTS (SELECT 1 FROM transaction_labels tl WHERE tl.transaction_id = t.id AND $exact)$lock");
+            $query->execute([$tenantId, $label]);
+            $ids = $query->fetchAll(PDO::FETCH_COLUMN);
+            $destination = $db->prepare('SELECT 1 FROM transaction_labels WHERE transaction_id = ? AND label = ?');
+            $rename = $db->prepare('UPDATE transaction_labels SET label = ? WHERE transaction_id = ? AND ' . ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY label = BINARY ?' : 'label = ? COLLATE BINARY'));
+            $delete = $db->prepare('DELETE FROM transaction_labels WHERE transaction_id = ? AND ' . ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY label = BINARY ?' : 'label = ? COLLATE BINARY'));
+            $first = $db->prepare('SELECT label FROM transaction_labels WHERE transaction_id = ? ORDER BY position, label LIMIT 1');
+            $update = $db->prepare('UPDATE transactions SET label = ? WHERE id = ?');
+            foreach ($ids as $id) {
+                $destination->execute([$id, $newLabel]);
+                if ($destination->fetchColumn() !== false) {
+                    $delete->execute([$id, $label]);
+                } elseif ($label !== $newLabel) {
+                    $rename->execute([$newLabel, $id, $label]);
+                }
+                $first->execute([$id]);
+                $remaining = $first->fetchColumn();
+                $update->execute([$remaining === false ? '' : $remaining, $id]);
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        $query = $db->prepare('SELECT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? ORDER BY tl.label');
+        $query->execute([$tenantId]);
+        $labels = array_values(array_unique($query->fetchAll(PDO::FETCH_COLUMN), SORT_STRING));
+        sort($labels, SORT_STRING);
+        respond(['ok' => true, 'labels' => $labels]);
+    }
     $exact = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY tl.label = BINARY ?' : 'tl.label = ? COLLATE BINARY';
     $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $db->beginTransaction();

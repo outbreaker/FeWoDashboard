@@ -102,6 +102,11 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .tenant-actions { margin: 20px 0; flex-wrap: wrap; }
 .tenant-table-actions { display: flex; gap: 6px; }
 .tenant-table-actions .icon-button { flex: 0 0 36px; width: 36px; height: 36px; }
+.tenant-label-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.tenant-label-actions .icon-button { width: 34px; height: 34px; }
+.tenant-label-actions .icon-button svg { width: 15px; height: 15px; }
+.tenant-label-rename { display: flex; align-items: center; gap: 5px; }
+.tenant-label-rename input { min-width: 0; height: 34px; }
 .admin-section { scroll-margin-top: 20px; }
 .invitation-create { margin-bottom: 20px; }
 .invitation-create summary { cursor: pointer; }

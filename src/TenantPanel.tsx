@@ -7,9 +7,9 @@ interface InvitationSettings { sender_email: string; email_template: string; sub
 interface InvitationDetail { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null; recipient_email: string | null; sender_email: string | null; sender_name: string | null; subject: string | null; email_template: string | null; tenant_name: string | null; link_base: string | null; code: string | null }
 const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
-export default function TenantPanel({ tenants, user, onChange, onError, onLabelDeleted }: {
+export default function TenantPanel({ tenants, user, onChange, onError, onLabelChanged }: {
   tenants: Tenant[]; user: User; onChange: () => Promise<void>; onError: (message: string) => void;
-  onLabelDeleted: (tenantId: number, label: string) => void;
+  onLabelChanged: (tenantId: number, label: string, newLabel?: string) => void;
 }) {
   const [managingId, setManagingId] = useState<number | null>(null);
   const [labelTenantId, setLabelTenantId] = useState<number | null>(null);
@@ -115,7 +115,7 @@ export default function TenantPanel({ tenants, user, onChange, onError, onLabelD
         <form className="modal-form" onSubmit={(event) => createOrJoin(event, true)}><h3>Einladung annehmen</h3><label>Einmalcode<input name="invitation_code" required minLength={64} maxLength={64} autoComplete="off" /></label><button className="button button-dark" disabled={busy}>Mandant beitreten</button></form>
       </div>
     </section>
-    {labelTenant && <TenantLabels key={labelTenant.id} tenant={labelTenant} onClose={() => setLabelTenantId(null)} onDeleted={onLabelDeleted} />}
+    {labelTenant && <TenantLabels key={labelTenant.id} tenant={labelTenant} onClose={() => setLabelTenantId(null)} onChanged={onLabelChanged} />}
     {managing && <section className="panel admin-section" key={managing.id} ref={managingSectionRef}>
       <div className="panel-heading"><h2>{managing.name} verwalten</h2><button className="text-button" onClick={() => setManagingId(null)}>Schließen</button></div>
       <form className="modal-form" onSubmit={(event) => {
@@ -230,14 +230,17 @@ export default function TenantPanel({ tenants, user, onChange, onError, onLabelD
   </div>;
 }
 
-function TenantLabels({ tenant, onClose, onDeleted }: {
-  tenant: Tenant; onClose: () => void; onDeleted: (tenantId: number, label: string) => void;
+function TenantLabels({ tenant, onClose, onChanged }: {
+  tenant: Tenant; onClose: () => void; onChanged: (tenantId: number, label: string, newLabel?: string) => void;
 }) {
   const [labels, setLabels] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  const [editingLabel, setEditingLabel] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renaming, setRenaming] = useState(false);
   const mounted = useRef(false);
 
   useEffect(() => {
@@ -264,11 +267,30 @@ function TenantLabels({ tenant, onClose, onDeleted }: {
     try {
       await api(`/tenants/${tenant.id}/labels`, 'DELETE', { label });
       if (mounted.current) setLabels((current) => current.filter((item) => item !== label));
-      onDeleted(tenant.id, label);
+      onChanged(tenant.id, label);
     } catch (issue) {
       if (mounted.current) setError(issue instanceof Error ? issue.message : 'Label konnte nicht gelöscht werden.');
     } finally {
       if (mounted.current) setDeleting(false);
+    }
+  };
+
+  const rename = async (label: string) => {
+    const newLabel = renameValue.trim();
+    if (renaming || !newLabel || newLabel === label || /\s/u.test(newLabel) || newLabel.length > 100) return;
+    setRenaming(true);
+    setError('');
+    try {
+      const result = await api<{ labels: string[] }>(`/tenants/${tenant.id}/labels`, 'PUT', { label, new_label: newLabel });
+      if (mounted.current) {
+        setLabels(result.labels);
+        setEditingLabel(null);
+      }
+      onChanged(tenant.id, label, newLabel);
+    } catch (issue) {
+      if (mounted.current) setError(issue instanceof Error ? issue.message : 'Label konnte nicht umbenannt werden.');
+    } finally {
+      if (mounted.current) setRenaming(false);
     }
   };
 
@@ -282,7 +304,16 @@ function TenantLabels({ tenant, onClose, onDeleted }: {
     {error && <p className="form-error" role="alert">{error}</p>}
     {error && !deleting && <button className="button button-light" onClick={() => setReload((value) => value + 1)}>Labels erneut laden</button>}
     {!loading && !error && labels.length === 0 && <p>Keine Labels vorhanden.</p>}
-    {!loading && labels.length > 0 && <div className="table-scroll"><table><thead><tr><th>Label</th><th /></tr></thead><tbody>{labels.map((label) => <tr key={label}><td>{label}</td><td><button className="text-button" disabled={deleting} aria-label={`Label ${label} löschen`} onClick={() => void remove(label)}>Löschen</button></td></tr>)}</tbody></table></div>}
+    {!loading && labels.length > 0 && <div className="table-scroll"><table><thead><tr><th>Label</th><th /></tr></thead><tbody>{labels.map((label) => <tr key={label}><td>{editingLabel === label
+      ? <form className="tenant-label-rename" onSubmit={(event) => { event.preventDefault(); void rename(label); }}>
+        <input aria-label={`Neuer Name für ${label}`} autoFocus maxLength={100} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} />
+        <button type="submit" className="icon-button" title="Umbenennen speichern" aria-label={`Umbenennung von ${label} speichern`} disabled={renaming || !renameValue.trim() || /\s/u.test(renameValue.trim())}>✓</button>
+        <button type="button" className="icon-button" title="Umbenennen abbrechen" aria-label={`Umbenennung von ${label} abbrechen`} disabled={renaming} onClick={() => setEditingLabel(null)}>×</button>
+      </form>
+      : label}</td><td><div className="tenant-label-actions">
+        <button type="button" className="icon-button" title="Label umbenennen" aria-label={`Label ${label} umbenennen`} disabled={deleting || renaming} onClick={() => { setEditingLabel(label); setRenameValue(label); setError(''); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 4 4 M4 20l4-.8L19 8l-3-3L5 16z M14.5 6.5l3 3" /></svg></button>
+        <button type="button" className="icon-button" title="Label löschen" aria-label={`Label ${label} löschen`} disabled={deleting || renaming} onClick={() => void remove(label)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16 M10 11v6 M14 11v6 M6 7l1 14h10l1-14 M9 7V4h6v3" /></svg></button>
+      </div></td></tr>)}</tbody></table></div>}
     </section>
   </div>;
 }

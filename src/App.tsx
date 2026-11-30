@@ -762,9 +762,9 @@ function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: (
             <RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} />
           </>}
 
-          {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} onLabelDeleted={(tenantId, label) => {
+          {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} onLabelChanged={(tenantId, label, newLabel) => {
             if (tenantScope.current !== tenantId) return;
-            setSelectedLabel((current) => current === label ? '' : current);
+            setSelectedLabel((current) => current === label ? (newLabel ?? '') : current);
             setLabelRefresh((current) => current + 1);
           }} />}
           {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
