@@ -39,7 +39,7 @@ if [[ "$ready" != true ]]; then
   exit 1
 fi
 
-container_php 'require "/var/www/html/api/vendor/autoload.php"; if (!extension_loaded("mbstring") || !class_exists(\Minishlink\WebPush\WebPush::class)) exit(1);'
+container_php 'require "/var/www/html/api/vendor/autoload.php"; $sync = new \GuzzleHttp\Client(); $async = \Http\Adapter\Guzzle7\Client::createWithConfig([]); if (!extension_loaded("mbstring") || !($sync instanceof \Psr\Http\Client\ClientInterface) || !($async instanceof \Http\Client\HttpAsyncClient)) exit(1); new \Minishlink\WebPush\WebPush([], [], $sync, null, null, $async);'
 
 grep -q 'Salz &amp; Kiefer' "$temp_dir/home.html"
 docker exec "$container" sh -c "printf '%s' '<?php echo \"configuration\";' > /var/www/html/fewodashboard-config.php.tmp"

@@ -60,15 +60,7 @@ function push_p256_public_key_is_valid(string $point): bool
         . chunk_split(base64_encode($derPrefix . $point), 64, "\n")
         . "-----END PUBLIC KEY-----\n";
     $publicKey = @openssl_pkey_get_public($pem);
-    if ($publicKey === false) {
-        return false;
-    }
-
-    $privateKey = @openssl_pkey_new([
-        'private_key_type' => OPENSSL_KEYTYPE_EC,
-        'curve_name' => 'prime256v1',
-    ]);
-    return $privateKey !== false && @openssl_pkey_derive($publicKey, $privateKey, 32) !== false;
+    return $publicKey !== false;
 }
 
 function push_subscription_data(mixed $input): ?array
@@ -149,33 +141,36 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
             return;
         }
 
-        $httpClient = \Http\Adapter\Guzzle7\Client::createWithConfig([
+        $httpConfig = [
             'timeout' => 5,
             'connect_timeout' => 3,
             'allow_redirects' => false,
-        ]);
+            'http_errors' => false,
+        ];
+        $httpClient = new \GuzzleHttp\Client($httpConfig);
+        $asyncClient = \Http\Adapter\Guzzle7\Client::createWithConfig($httpConfig);
         $webPush = new \Minishlink\WebPush\WebPush([
             'VAPID' => [
                 'subject' => $config['subject'],
                 'publicKey' => $config['public_key'],
                 'privateKey' => $config['private_key'],
             ],
-        ], ['TTL' => 60, 'urgency' => 'low'], $httpClient, null, null, $httpClient);
+        ], ['TTL' => 60, 'urgency' => 'low'], $httpClient, null, null, $asyncClient);
         foreach ($subscriptions as $subscription) {
+            $parsed = push_subscription_data([
+                'endpoint' => $subscription['endpoint'],
+                'keys' => ['p256dh' => $subscription['p256dh'], 'auth' => $subscription['auth']],
+            ]);
+            if ($parsed === null) {
+                $db->prepare('DELETE FROM push_subscriptions WHERE id = ?')->execute([$subscription['id']]);
+                continue;
+            }
             $payload = json_encode([
                 'title' => 'FeWoDashboard',
                 'body' => 'Es gibt neue Aktivitäten.',
                 'count' => push_unread_count($db, $tenantId, (int)$subscription['user_id']),
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             try {
-                $parsed = push_subscription_data([
-                    'endpoint' => $subscription['endpoint'],
-                    'keys' => ['p256dh' => $subscription['p256dh'], 'auth' => $subscription['auth']],
-                ]);
-                if ($parsed === null) {
-                    $db->prepare('DELETE FROM push_subscriptions WHERE id = ?')->execute([$subscription['id']]);
-                    continue;
-                }
                 $webPush->queueNotification(
                     \Minishlink\WebPush\Subscription::create([
                         'endpoint' => $subscription['endpoint'],
@@ -185,7 +180,7 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
                     $payload
                 );
             } catch (Throwable) {
-                $db->prepare('DELETE FROM push_subscriptions WHERE id = ?')->execute([$subscription['id']]);
+                error_log('Web Push subscription could not be queued.');
             }
         }
         $webPush->flushPooled(static function ($report) use ($db): void {
