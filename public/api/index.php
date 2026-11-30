@@ -396,6 +396,7 @@ try {
     }
 
     if ($path === '/logout' && $method === 'POST') {
+        $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([$userId]);
         $_SESSION = [];
         session_destroy();
         respond(['ok' => true]);
@@ -502,11 +503,16 @@ try {
         if (push_configuration() === null) {
             respond(['error' => 'Push-Benachrichtigungen sind nicht konfiguriert.'], 503);
         }
+        $tenantId = requested_tenant_id();
+        if ($tenantId === null) {
+            respond(['error' => 'Mandant nicht ausgewählt.'], 400);
+        }
+        tenant_access($db, $user, $tenantId);
         $subscription = push_subscription_data(request_data());
         if ($subscription === null) {
             respond(['error' => 'Ungültiges Push-Abonnement.'], 422);
         }
-        if (!save_push_subscription($db, $userId, $subscription)) {
+        if (!save_push_subscription($db, $userId, $tenantId, $subscription)) {
             respond(['error' => 'Dieses Push-Abonnement ist bereits einem anderen Konto zugeordnet.'], 409);
         }
         respond(['ok' => true]);

@@ -4,6 +4,7 @@ import logo from './logo.svg';
 import AuthScreen from './AuthScreen';
 import Workspace from './Workspace';
 import { LegalLinks } from './LegalPages';
+import { disablePushNotifications } from './pushNotifications';
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -27,6 +28,7 @@ function App() {
     initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
   }, []);
   const logout = async () => {
+    try { await disablePushNotifications(); } catch { /* The server removes account subscriptions during logout. */ }
     try { await api('/logout', 'POST', {}); selectTenant(null); setUser(null); }
     catch (issue) { setError(issue instanceof Error ? issue.message : 'Abmeldung fehlgeschlagen.'); }
   };

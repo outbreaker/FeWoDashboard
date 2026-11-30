@@ -63,6 +63,8 @@ jobs:
         run: npm run test:deployment
 
       - name: Test Docker image and demo account
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
         run: ./test.sh
 
   deploy:

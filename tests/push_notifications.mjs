@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [worker, client, control, api, vite, workflow] = await Promise.all([
+const [worker, client, control, api, vite, workflow, workspace, app, helpers, dockerfile, migration, readme] = await Promise.all([
   readFile(new URL('../static/push-sw.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/pushNotifications.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/PushNotificationControl.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../public/api/index.php', import.meta.url), 'utf8'),
   readFile(new URL('../vite.config.ts', import.meta.url), 'utf8'),
   readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'),
+  readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../public/api/push_helpers.php', import.meta.url), 'utf8'),
+  readFile(new URL('../Dockerfile', import.meta.url), 'utf8'),
+  readFile(new URL('../database/migrations/033_push_subscription_tenants.sql', import.meta.url), 'utf8'),
+  readFile(new URL('../README.md', import.meta.url), 'utf8'),
 ]);
 
 assert.match(worker, /addEventListener\('push'/);
@@ -20,10 +26,23 @@ assert.match(client, /scope: import\.meta\.env\.BASE_URL/);
 assert.match(client, /Notification\.requestPermission\(\)/);
 assert.match(client, /userVisibleOnly: true/);
 assert.match(control, /Push-Benachrichtigungen aktivieren/);
+assert.match(control, /Launcher/);
 assert.match(api, /if \(\$path === '\/push\/config' && \$method === 'GET'\)/);
 assert.match(api, /if \(\$path === '\/push\/subscription' && \$method === 'POST'\)/);
 assert.match(api, /if \(\$path === '\/push\/subscription' && \$method === 'DELETE'\)/);
+assert.match(api, /DELETE FROM push_subscriptions WHERE user_id = \?/);
 assert.match(vite, /publicDir: 'static'/);
 assert.match(workflow, /VAPID_PRIVATE_KEY/);
+assert.match(workspace, /syncPushSubscriptionTenant\(selectedTenant\)/);
+assert.doesNotMatch(workspace, /if \(document\.visibilityState !== 'visible'\) return/);
+assert.match(app, /disablePushNotifications\(\)/);
+assert.match(helpers, /push_p256_public_key_is_valid/);
+assert.match(helpers, /LIMIT 40/);
+assert.match(helpers, /s\.tenant_id = \?/);
+assert.match(helpers, /\$httpClient, null, null, \$httpClient/);
+assert.match(dockerfile, /composer install/);
+assert.match(dockerfile, /libonig5/);
+assert.match(migration, /tenant_id/);
+assert.match(readme, /an den aktuell ausgewählten Mandanten gebunden/);
 
 console.log('Web Push and service worker wiring checks passed.');

@@ -13,7 +13,8 @@ container_php() {
   docker exec -i "$container" php -r "$1"
 }
 
-docker build --tag "$image" .
+: "${COMPOSER_AUTH:?Set COMPOSER_AUTH with a GitHub OAuth token to install the locked PHP dependencies}"
+docker build --secret id=composer_auth,env=COMPOSER_AUTH --tag "$image" .
 docker rm --force "$container" >/dev/null 2>&1 || true
 docker run --detach \
   --name "$container" \
@@ -37,6 +38,8 @@ if [[ "$ready" != true ]]; then
   echo "Die lokale Anwendung ist nicht gestartet." >&2
   exit 1
 fi
+
+container_php 'require "/var/www/html/api/vendor/autoload.php"; if (!extension_loaded("mbstring") || !class_exists(\Minishlink\WebPush\WebPush::class)) exit(1);'
 
 grep -q 'Salz &amp; Kiefer' "$temp_dir/home.html"
 docker exec "$container" sh -c "printf '%s' '<?php echo \"configuration\";' > /var/www/html/fewodashboard-config.php.tmp"

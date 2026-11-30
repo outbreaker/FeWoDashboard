@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, ApiError } from './api';
 
 type PushConfig = { enabled: boolean; public_key: string | null };
 
@@ -21,19 +21,39 @@ function applicationServerKey(value: string): Uint8Array {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
-export async function currentPushStatus(): Promise<'unsupported' | 'unavailable' | 'enabled' | 'disabled'> {
+async function saveSubscription(
+  registration: ServiceWorkerRegistration,
+  subscription: PushSubscription,
+  publicKey: string,
+): Promise<void> {
+  try {
+    await api('/push/subscription', 'POST', subscription.toJSON());
+  } catch (issue) {
+    if (!(issue instanceof Error) || (issue as ApiError).status !== 409) throw issue;
+    await subscription.unsubscribe();
+    const replacement = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: applicationServerKey(publicKey),
+    });
+    await api('/push/subscription', 'POST', replacement.toJSON());
+  }
+}
+
+export async function currentPushStatus(tenantId: number | null): Promise<'unsupported' | 'unavailable' | 'enabled' | 'disabled'> {
   if (!pushSupported()) return 'unsupported';
+  if (tenantId === null) return 'disabled';
   const config = await api<PushConfig>('/push/config');
   if (!config.enabled || !config.public_key) return 'unavailable';
   const registration = await registerPushServiceWorker();
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) return 'disabled';
-  await api('/push/subscription', 'POST', subscription.toJSON());
+  await saveSubscription(registration, subscription, config.public_key);
   return 'enabled';
 }
 
-export async function enablePushNotifications(): Promise<void> {
+export async function enablePushNotifications(tenantId: number | null): Promise<void> {
   if (!pushSupported()) throw new Error('Push-Benachrichtigungen werden von diesem Browser nicht unterstützt.');
+  if (tenantId === null) throw new Error('Bitte zuerst einen Mandanten auswählen.');
   const config = await api<PushConfig>('/push/config');
   if (!config.enabled || !config.public_key) {
     throw new Error('Push-Benachrichtigungen sind auf diesem Server nicht konfiguriert.');
@@ -46,13 +66,29 @@ export async function enablePushNotifications(): Promise<void> {
       userVisibleOnly: true,
       applicationServerKey: applicationServerKey(config.public_key),
     });
-  await api('/push/subscription', 'POST', subscription.toJSON());
+  await saveSubscription(registration, subscription, config.public_key);
 }
 
 export async function disablePushNotifications(): Promise<void> {
+  if (!pushSupported()) return;
   const registration = await registerPushServiceWorker();
   const subscription = await registration.pushManager.getSubscription();
   if (!subscription) return;
   await api('/push/subscription', 'DELETE', { endpoint: subscription.endpoint });
   await subscription.unsubscribe();
+}
+
+export async function syncPushSubscriptionTenant(tenantId: number | null): Promise<void> {
+  if (!pushSupported() || Notification.permission !== 'granted') return;
+  const registration = await registerPushServiceWorker();
+  const subscription = await registration.pushManager.getSubscription();
+  if (!subscription) return;
+  if (tenantId === null) {
+    await api('/push/subscription', 'DELETE', { endpoint: subscription.endpoint });
+    return;
+  }
+  const config = await api<PushConfig>('/push/config');
+  if (config.enabled && config.public_key) {
+    await saveSubscription(registration, subscription, config.public_key);
+  }
 }
