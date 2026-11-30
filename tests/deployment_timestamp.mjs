@@ -25,6 +25,16 @@ try {
   assert.match(prodDeploy, /if \[\[ "\$status" != 403 \]\]; then[\s\S]*?exit 1[\s\S]*?fi/, 'Production deployment requires storage to be inaccessible over HTTP');
   assert.match(prodDeploy, /rm \\"\$FTP_TARGET_DIR\/storage\/\$probe\\"/, 'Only the generated access probe is removed from storage');
   assert.ok(prodDeploy.indexOf('mirror --reverse') < prodDeploy.indexOf('put \\"$RUNNER_TEMP/fewodashboard-config.php\\"'), 'Deploy bootstrap before configuration that calls application_root');
+  const prDeploy = workflow.split('\n  deploy-pr:\n')[1];
+  assert.ok(prDeploy, 'PR deploy job exists');
+  for (const [name, job, target] of [['Production', prodDeploy, 'FTP_TARGET_DIR'], ['PR', prDeploy, 'PR_TARGET_DIR']]) {
+    const mirror = job.match(/mirror --reverse[^;]*/)?.[0];
+    assert.match(mirror, /--exclude '\^index\[\.\]html\$'/, `${name} mirror does not publish the entry HTML`);
+    const upload = job.indexOf(`-o \\"$${target}/index.html.tmp\\"`);
+    const rename = job.indexOf(`mv \\"$${target}/index.html.tmp\\" \\"$${target}/index.html\\"`);
+    assert.ok(upload > job.indexOf('mirror --reverse') && rename > upload, `${name} publishes entry HTML by rename after uploading assets`);
+    assert.match(job, /set cmd:fail-exit true/, `${name} stops before publishing on transfer errors`);
+  }
 
   await build({
     logLevel: 'silent',
