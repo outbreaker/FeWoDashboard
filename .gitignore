@@ -1,5 +1,6 @@
 node_modules/
 public/api/vendor/
+/public/push-sw.js
 dist/
 public/assets/
 /public/index.html

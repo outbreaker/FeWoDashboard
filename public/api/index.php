@@ -518,7 +518,7 @@ try {
         if (!is_string($endpoint) || !push_endpoint_is_allowed($endpoint)) {
             respond(['error' => 'Ungültiges Push-Abonnement.'], 422);
         }
-        $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?')->execute([$userId, $endpoint]);
+        $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint_hash = ?')->execute([$userId, hash('sha256', $endpoint)]);
         respond(['ok' => true]);
     }
 

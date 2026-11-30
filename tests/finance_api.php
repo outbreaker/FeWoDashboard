@@ -106,7 +106,7 @@ try {
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes,
         null,
-        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'XDEBUG_MODE' => 'off', 'FEWODASHBOARD_CONFIG' => $directory . '/missing-config.php', 'GOOGLE_MAPS_API_KEY' => '', 'OPENROUTESERVICE_API_KEY' => ''])
+        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'XDEBUG_MODE' => 'off', 'FEWODASHBOARD_CONFIG' => $directory . '/missing-config.php', 'GOOGLE_MAPS_API_KEY' => '', 'OPENROUTESERVICE_API_KEY' => '', 'VAPID_PUBLIC_KEY' => '', 'VAPID_PRIVATE_KEY' => '', 'VAPID_SUBJECT' => ''])
     );
     if (!is_resource($server)) {
         throw new RuntimeException('Could not start API server');
@@ -158,6 +158,8 @@ try {
         }
         $checks++;
     };
+    $equal('Push config is disabled without VAPID credentials', $request('/push/config'), ['enabled' => false, 'public_key' => null]);
+    $equal('Push subscriptions fail closed when VAPID is not configured', $request('/push/subscription', 503, 'POST', []), ['error' => 'Push-Benachrichtigungen sind nicht konfiguriert.']);
     foreach (['/transactions/1', '/loans/1', '/documents/1', '/tax/euer/unknown'] as $path) {
         $equal('Unsupported route falls through to the common 404', $request($path, 404), ['error' => 'Endpunkt nicht gefunden.']);
     }

@@ -31,7 +31,8 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of windows) {
-      if ('focus' in client && new URL(client.url).origin === self.location.origin) {
+      if ('focus' in client && new URL(client.url).origin === self.location.origin
+        && new URL(client.url).pathname.startsWith(new URL(self.registration.scope).pathname)) {
         await client.focus();
         return;
       }

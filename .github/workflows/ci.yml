@@ -55,6 +55,8 @@ jobs:
           composer audit --working-dir=public/api --locked
       - name: Build frontend
         run: npm run build
+      - name: Validate built service worker
+        run: npm run test:push-build
       - name: Validate tax exports
         run: npm run test:exports
       - name: Validate deployment timestamp

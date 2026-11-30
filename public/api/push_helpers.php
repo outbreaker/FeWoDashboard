@@ -20,7 +20,7 @@ function push_configuration(): ?array
     $decodedPublic = push_decode_base64url($publicKey);
     $decodedPrivate = push_decode_base64url($privateKey);
     $subjectScheme = strtolower((string)(parse_url($subject, PHP_URL_SCHEME) ?: ''));
-    if (!is_string($decodedPublic) || strlen($decodedPublic) !== 65
+    if (!is_string($decodedPublic) || strlen($decodedPublic) !== 65 || ord($decodedPublic[0]) !== 4
         || !is_string($decodedPrivate) || strlen($decodedPrivate) !== 32
         || !(($subjectScheme === 'https' && filter_var($subject, FILTER_VALIDATE_URL) !== false)
             || ($subjectScheme === 'mailto' && preg_match('/\Amailto:[^@\s]+@[^@\s]+\z/', $subject) === 1))) {
@@ -58,7 +58,8 @@ function push_subscription_data(mixed $input): ?array
     }
     $p256dh = push_decode_base64url($input['keys']['p256dh']);
     $auth = push_decode_base64url($input['keys']['auth']);
-    if (!is_string($p256dh) || strlen($p256dh) !== 65 || !is_string($auth) || strlen($auth) !== 16) {
+    if (!is_string($p256dh) || strlen($p256dh) !== 65 || ord($p256dh[0]) !== 4
+        || !is_string($auth) || strlen($auth) !== 16) {
         return null;
     }
     return [
@@ -70,19 +71,20 @@ function push_subscription_data(mixed $input): ?array
 
 function save_push_subscription(PDO $db, int $userId, array $subscription): bool
 {
-    $existing = $db->prepare('SELECT user_id FROM push_subscriptions WHERE endpoint = ?');
-    $existing->execute([$subscription['endpoint']]);
+    $endpointHash = hash('sha256', $subscription['endpoint']);
+    $existing = $db->prepare('SELECT user_id FROM push_subscriptions WHERE endpoint_hash = ?');
+    $existing->execute([$endpointHash]);
     $ownerId = $existing->fetchColumn();
     if ($ownerId !== false && (int)$ownerId !== $userId) {
         return false;
     }
     if ($ownerId !== false) {
-        $save = $db->prepare('UPDATE push_subscriptions SET p256dh = ?, auth = ? WHERE endpoint = ? AND user_id = ?');
-        $save->execute([$subscription['p256dh'], $subscription['auth'], $subscription['endpoint'], $userId]);
+        $save = $db->prepare('UPDATE push_subscriptions SET p256dh = ?, auth = ? WHERE endpoint_hash = ? AND user_id = ?');
+        $save->execute([$subscription['p256dh'], $subscription['auth'], $endpointHash, $userId]);
         return true;
     }
-    $save = $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)');
-    $save->execute([$userId, $subscription['endpoint'], $subscription['p256dh'], $subscription['auth']]);
+    $save = $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth) VALUES (?, ?, ?, ?, ?)');
+    $save->execute([$userId, $subscription['endpoint'], $endpointHash, $subscription['p256dh'], $subscription['auth']]);
     return true;
 }
 
@@ -95,16 +97,14 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
     require_once __DIR__ . '/vendor/autoload.php';
 
     try {
-        $members = $db->prepare("SELECT DISTINCT m.user_id FROM tenant_memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.user_id <> ? AND u.account_status = 'active'");
-        $members->execute([$tenantId, $actorUserId]);
-        $userIds = array_map('intval', $members->fetchAll(PDO::FETCH_COLUMN));
-        if (!$userIds) {
-            return;
-        }
-        $placeholders = implode(',', array_fill(0, count($userIds), '?'));
         $query = $db->prepare("SELECT s.id, s.user_id, s.endpoint, s.p256dh, s.auth
-            FROM push_subscriptions s WHERE s.user_id IN ($placeholders)");
-        $query->execute($userIds);
+            FROM push_subscriptions s
+            JOIN tenant_memberships m ON m.user_id = s.user_id AND m.tenant_id = ?
+            JOIN tenants t ON t.id = m.tenant_id AND t.status = 'active'
+            JOIN users u ON u.id = m.user_id
+            WHERE m.user_id <> ? AND u.account_status = 'active'
+            ");
+        $query->execute([$tenantId, $actorUserId]);
         $subscriptions = $query->fetchAll();
         if (!$subscriptions) {
             return;
@@ -116,7 +116,11 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
                 'publicKey' => $config['public_key'],
                 'privateKey' => $config['private_key'],
             ],
-        ], ['TTL' => 60, 'urgency' => 'low']);
+        ], ['TTL' => 60, 'urgency' => 'low'], \Http\Adapter\Guzzle7\Client::createWithConfig([
+            'timeout' => 5,
+            'connect_timeout' => 3,
+            'allow_redirects' => false,
+        ]));
         foreach ($subscriptions as $subscription) {
             $unread = $db->prepare('SELECT COUNT(*) FROM (
                 SELECT e.id FROM audit_events e
@@ -135,15 +139,17 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
                 \Minishlink\WebPush\Subscription::create([
                     'endpoint' => $subscription['endpoint'],
                     'keys' => ['p256dh' => $subscription['p256dh'], 'auth' => $subscription['auth']],
+                    'contentEncoding' => 'aes128gcm',
                 ]),
                 $payload
             );
         }
-        foreach ($webPush->flush() as $report) {
+        $webPush->flushPooled(static function ($report) use ($db): void {
             if ($report->isSubscriptionExpired()) {
-                $db->prepare('DELETE FROM push_subscriptions WHERE endpoint = ?')->execute([$report->getEndpoint()]);
+                $endpointHash = hash('sha256', $report->getEndpoint());
+                $db->prepare('DELETE FROM push_subscriptions WHERE endpoint_hash = ?')->execute([$endpointHash]);
             }
-        }
+        }, 20);
     } catch (Throwable) {
         error_log('Web Push delivery failed.');
     }
