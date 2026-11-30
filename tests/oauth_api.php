@@ -98,11 +98,12 @@ try {
         if (isset($data['csrf'])) $csrf = $data['csrf'];
         return ['status' => $status, 'location' => $location, 'data' => $data];
     };
-    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google', bool $acknowledge = true, bool $registering = false) use ($request, $equal, $base): array {
+    $oauth = static function (array $profile, ?string $code = null, string $provider = 'google', bool $acknowledge = true, bool $registering = false, ?string $view = null) use ($request, $equal, $base): array {
         if ($provider === 'google' && $registering && $acknowledge) {
             $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
         }
-        $start = $request('/oauth/' . $provider . '/start' . ($registering ? '?intent=register' : ''));
+        $query = array_filter(['intent' => $registering ? 'register' : null, 'view' => $view], static fn(?string $value): bool => $value !== null);
+        $start = $request('/oauth/' . $provider . '/start' . ($query ? '?' . http_build_query($query) : ''));
         $equal('OAuth starts with redirect', $start['status'], 302);
         parse_str(parse_url($start['location'], PHP_URL_QUERY), $parameters);
         $equal('PR callback URL', $parameters['redirect_uri'], $base . '/api/oauth/' . $provider . '/callback');
@@ -169,6 +170,8 @@ try {
     $cookies = [];
     $request('/session');
     $equal('Additional address login succeeds', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
+    $equal('OAuth restores validated shared menu destination', $oauth($profile('extra@googlemail.com', 'extra'), null, 'google', true, false, 'documents')['location'], $base . '/?view=documents');
+    $equal('OAuth rejects unvalidated shared menu destination', $oauth($profile('extra@googlemail.com', 'extra'), null, 'google', true, false, '//evil.example')['location'], $base . '/');
     $equal('Additional address logs into original account', $request('/session')['data']['user']['id'], $adminId);
     $equal('Primary address also logs in', $oauth($profile('admin@example.test', 'primary'))['location'], $base . '/');
     $equal('Both Google identities linked', (int)$db->query("SELECT COUNT(*) FROM oauth_accounts WHERE provider = 'google'")->fetchColumn(), 2);

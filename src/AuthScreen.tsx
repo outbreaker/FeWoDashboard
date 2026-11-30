@@ -6,6 +6,8 @@ import { LegalLinks } from './LegalPages';
 import DeploymentTimestamp from './DeploymentTimestamp';
 import Icon from './Icon';
 
+const oauthReturnViews = ['overview', 'properties', 'finances', 'loans', 'bookings', 'documents', 'tax', 'admin', 'settings', 'tenants'];
+
 export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; resetToken: string }) {
   const [register, setRegister] = useState(false);
   const [tenantAction, setTenantAction] = useState('none');
@@ -36,6 +38,14 @@ export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: Us
   const [usageNoticeAcknowledged, setUsageNoticeAcknowledged] = useState(false);
   const [authConfig, setAuthConfig] = useState<{ admin_setup_required: boolean; admin_registration_available: boolean; registration_enabled: boolean } | null>(null);
   const isRegister = register && mode === 'login';
+  const oauthStartUrl = (provider: string, registering = false) => {
+    const params = new URLSearchParams();
+    const view = new URLSearchParams(window.location.search).get('view');
+    if (registering) params.set('intent', 'register');
+    if (view && oauthReturnViews.includes(view)) params.set('view', view);
+    const query = params.toString();
+    return apiUrl(`/oauth/${provider}/start${query ? `?${query}` : ''}`);
+  };
   useEffect(() => {
     api<{ admin_setup_required: boolean; admin_registration_available: boolean; registration_enabled: boolean }>('/auth/config')
       .then(setAuthConfig)
@@ -98,10 +108,10 @@ export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: Us
         setBusy(false);
         return;
       }
-      window.location.assign(apiUrl(`/oauth/${provider}/start?intent=register`));
+      window.location.assign(oauthStartUrl(provider, true));
       return;
     }
-    window.location.assign(apiUrl(`/oauth/${provider}/start`));
+    window.location.assign(oauthStartUrl(provider));
   };
 
   return (

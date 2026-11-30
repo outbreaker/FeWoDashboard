@@ -39,7 +39,7 @@ assert.match(app, /privacy_policy_accepted: privacyAcknowledged/);
 assert.match(app, /usage_notice_accepted: usageNoticeAcknowledged/);
 assert.match(app, /api\('\/oauth\/acknowledgements', 'POST'/);
 assert.match(app, /startOAuth\('google', true\)/);
-assert.match(app, /start\?intent=register/);
+assert.match(app, /params\.set\('intent', 'register'\)/);
 assert.ok(loginOauthStart >= 0);
 assert.doesNotMatch(loginOauthFields, /auth-acknowledgment/);
 assert.doesNotMatch(app, /oauthPrivacyAcknowledged|oauthUsageNoticeAcknowledged/);

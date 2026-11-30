@@ -24,18 +24,39 @@ import Modal from './WorkspaceModal';
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
 type LabelTotal = { label: string; year: number; total: string; income: string; expense: string };
 
+const urlViews: View[] = ['overview', 'properties', 'finances', 'loans', 'bookings', 'documents', 'tax', 'admin', 'settings', 'tenants'];
+const getUrlView = (): View => {
+  const view = new URLSearchParams(window.location.search).get('view');
+  return urlViews.includes(view as View) ? view as View : 'overview';
+};
+
 const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 export default function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: () => Promise<void>; invitationCode: string }) {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantReady, setTenantReady] = useState(false);
   const [selectedTenant, setSelectedTenant] = useState<number | null>(null);
-  const [requestedView, setView] = useState<View>('overview');
+  const [requestedView, setRequestedView] = useState<View>(getUrlView);
   const [focusedTrip, setFocusedTrip] = useState<{ id: number; year: number; propertyId: number } | null>(null);
   const [tripReturnView, setTripReturnView] = useState<'bookings' | 'tax'>('bookings');
   const [taxTripReturnRevision, setTaxTripReturnRevision] = useState(0);
   const currentTenant = tenants.find((tenant) => tenant.id === selectedTenant);
   const canAccessTenantData = !!currentTenant?.role && currentTenant.status === 'active';
-  const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
+  const normalizeView = useCallback((candidate: View): View => {
+    const fallbackView = tenantReady && !canAccessTenantData ? 'tenants' : 'overview';
+    if (candidate === 'admin' && user.role !== 'admin') return fallbackView;
+    if (tenantReady && !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(candidate)) return 'tenants';
+    return candidate;
+  }, [canAccessTenantData, tenantReady, user.role]);
+  const view = normalizeView(requestedView);
+  const setView = (nextView: View) => {
+    const normalizedView = normalizeView(nextView);
+    setRequestedView(normalizedView);
+    if (normalizedView === 'trip') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('view') === normalizedView) return;
+    url.searchParams.set('view', normalizedView);
+    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  };
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [labelTotals, setLabelTotals] = useState<LabelTotal[]>([]);
@@ -81,6 +102,21 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const tenantScope = useRef<number | null>(null);
   const reportError = useCallback((message: string) => setError(message), []);
   const acknowledgeNotificationDocument = useCallback(() => setNotificationDocumentId(null), []);
+
+  useEffect(() => {
+    const handlePopState = () => setRequestedView(normalizeView(getUrlView()));
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [normalizeView]);
+
+  useEffect(() => {
+    if (view !== requestedView) setRequestedView(view);
+    const urlView = view === 'trip' ? tripReturnView : view;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('view') === urlView) return;
+    url.searchParams.set('view', urlView);
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [requestedView, tripReturnView, view]);
 
   useEffect(() => {
     lastScrollY.current = window.scrollY;
@@ -483,6 +519,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
 
         <div className="page-content" key={selectedTenant ?? 'none'}>
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
+          {(tenantReady && canAccessTenantData) || ['settings', 'admin', 'tenants'].includes(view) ? <>
           <section className="page-heading">
             <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
             {!managementView && <div className="heading-actions">
@@ -549,6 +586,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
           <footer><LegalLinks /><DeploymentTimestamp /></footer>
+          </> : !error && <p role="status">Mandanten werden geladen …</p>}
         </div>
       </main>
 
