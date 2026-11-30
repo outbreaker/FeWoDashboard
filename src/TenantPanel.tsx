@@ -7,10 +7,12 @@ interface InvitationSettings { sender_email: string; email_template: string; sub
 interface InvitationDetail { id: number; role: TenantRole; created_at: string; used_at: string | null; revoked_at: string | null; recipient_email: string | null; sender_email: string | null; sender_name: string | null; subject: string | null; email_template: string | null; tenant_name: string | null; link_base: string | null; code: string | null }
 const roleOptions = (['viewer', 'user', 'owner'] as const).map((role) => <option key={role} value={role}>{tenantRoleLabels[role]}</option>);
 
-export default function TenantPanel({ tenants, user, onChange, onError }: {
+export default function TenantPanel({ tenants, user, onChange, onError, onLabelChanged }: {
   tenants: Tenant[]; user: User; onChange: () => Promise<void>; onError: (message: string) => void;
+  onLabelChanged: (tenantId: number, label: string, newLabel?: string) => void;
 }) {
   const [managingId, setManagingId] = useState<number | null>(null);
+  const [labelTenantId, setLabelTenantId] = useState<number | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [code, setCode] = useState('');
@@ -26,6 +28,7 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
   const [busy, setBusy] = useState(false);
   const isAdmin = user.role === 'admin';
   const managing = tenants.find((tenant) => tenant.id === managingId && (isAdmin || tenant.role === 'owner'));
+  const labelTenant = tenants.find((tenant) => tenant.id === labelTenantId && tenant.status === 'active' && (tenant.role === 'owner' || tenant.role === 'user'));
   const fail = (issue: unknown) => onError(issue instanceof Error ? issue.message : 'Mandantenverwaltung fehlgeschlagen.');
 
   useEffect(() => {
@@ -102,13 +105,17 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
       <div className="panel-heading"><div><span className="eyebrow">DEINE ARBEITSBEREICHE</span><h2>Mandanten</h2></div><button className="button button-light" disabled={busy} onClick={() => void perform(async () => {})}>Aktualisieren</button></div>
       <p className="muted">Owner verwalten Mitglieder und legen Ferienwohnungen an. Editor bearbeiten bestehende Wohnungen, Dokumente und Berichte. Viewer haben ausschließlich Lesezugriff.</p>
       {isAdmin && <p className="muted">Als Plattform-Admin kannst du alle Mandanten und Mitglieder verwalten. Zugriff auf Wohnungen, Buchungen, Kredite, Dokumente und Finanzen erhältst du nur durch eine zusätzliche Owner-, Editor- oder Viewer-Mitgliedschaft.</p>}
-      <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td>{(tenant.role === 'owner' || isAdmin) && <button className="button button-light" onClick={() => openTenantManagement(tenant.id)}>Verwalten</button>}</td></tr>)}</tbody></table></div>
+      <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td><div className="tenant-table-actions">
+        {(tenant.role === 'owner' || isAdmin) && <button type="button" className="icon-button" title="Mandant verwalten" aria-label={`Mandant ${tenant.name} verwalten`} onClick={() => openTenantManagement(tenant.id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 4 4 M4 20l4-.8L19 8l-3-3L5 16z M14.5 6.5l3 3" /></svg></button>}
+        {tenant.status === 'active' && (tenant.role === 'owner' || tenant.role === 'user') && <button type="button" className="icon-button" title="Labels verwalten" aria-label={`Labels für ${tenant.name} verwalten`} onClick={() => setLabelTenantId(tenant.id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-7 7z M7.5 8h.01" /></svg></button>}
+      </div></td></tr>)}</tbody></table></div>
       {tenants.length === 0 && <p>Noch kein Mandant zugeordnet. Erstelle einen Mandanten oder verwende einen Einladungscode.</p>}
       <div className="tenant-forms">
         <form className="modal-form" onSubmit={(event) => createOrJoin(event, false)}><h3>Neuen Mandanten erstellen</h3><label>Mandantenname<input name="name" required maxLength={160} /></label><button className="button button-dark" disabled={busy}>Erstellen &amp; Owner werden</button></form>
         <form className="modal-form" onSubmit={(event) => createOrJoin(event, true)}><h3>Einladung annehmen</h3><label>Einmalcode<input name="invitation_code" required minLength={64} maxLength={64} autoComplete="off" /></label><button className="button button-dark" disabled={busy}>Mandant beitreten</button></form>
       </div>
     </section>
+    {labelTenant && <TenantLabels key={labelTenant.id} tenant={labelTenant} onClose={() => setLabelTenantId(null)} onChanged={onLabelChanged} />}
     {managing && <section className="panel admin-section" key={managing.id} ref={managingSectionRef}>
       <div className="panel-heading"><h2>{managing.name} verwalten</h2><button className="text-button" onClick={() => setManagingId(null)}>Schließen</button></div>
       <form className="modal-form" onSubmit={(event) => {
@@ -220,5 +227,93 @@ export default function TenantPanel({ tenants, user, onChange, onError }: {
           </div>}
       </>}
     </section>}
+  </div>;
+}
+
+function TenantLabels({ tenant, onClose, onChanged }: {
+  tenant: Tenant; onClose: () => void; onChanged: (tenantId: number, label: string, newLabel?: string) => void;
+}) {
+  const [labels, setLabels] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+  const [reload, setReload] = useState(0);
+  const [editingLabel, setEditingLabel] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    void api<{ labels: string[] }>(`/tenants/${tenant.id}/labels`).then((result) => {
+      if (active) setLabels(result.labels);
+    }).catch((issue) => {
+      if (active) setError(issue instanceof Error ? issue.message : 'Labels konnten nicht geladen werden.');
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [tenant.id, reload]);
+
+  const remove = async (label: string) => {
+    if (deleting || !window.confirm(`Label „${label}“ aus allen Buchungen dieses Mandanten entfernen? Die Buchungen selbst werden nicht gelöscht.`)) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await api(`/tenants/${tenant.id}/labels`, 'DELETE', { label });
+      if (mounted.current) setLabels((current) => current.filter((item) => item !== label));
+      onChanged(tenant.id, label);
+    } catch (issue) {
+      if (mounted.current) setError(issue instanceof Error ? issue.message : 'Label konnte nicht gelöscht werden.');
+    } finally {
+      if (mounted.current) setDeleting(false);
+    }
+  };
+
+  const rename = async (label: string) => {
+    const newLabel = renameValue.trim();
+    if (renaming || !newLabel || newLabel === label || /\s/u.test(newLabel) || newLabel.length > 100) return;
+    setRenaming(true);
+    setError('');
+    try {
+      const result = await api<{ labels: string[] }>(`/tenants/${tenant.id}/labels`, 'PUT', { label, new_label: newLabel });
+      if (mounted.current) {
+        setLabels(result.labels);
+        setEditingLabel(null);
+      }
+      onChanged(tenant.id, label, newLabel);
+    } catch (issue) {
+      if (mounted.current) setError(issue instanceof Error ? issue.message : 'Label konnte nicht umbenannt werden.');
+    } finally {
+      if (mounted.current) setRenaming(false);
+    }
+  };
+
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="modal tenant-label-modal" role="dialog" aria-modal="true" aria-labelledby="tenant-label-title">
+      <button type="button" className="modal-close" onClick={onClose} aria-label="Schließen">×</button>
+      <span className="eyebrow">MANDANTENVERWALTUNG</span>
+      <h2 id="tenant-label-title">Labels – {tenant.name}</h2>
+    <p className="muted">Beim Löschen wird das Label aus allen Buchungen dieses Mandanten entfernt. Die Buchungen bleiben erhalten.</p>
+    {loading && <p role="status">Labels werden geladen …</p>}
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && !deleting && <button className="button button-light" onClick={() => setReload((value) => value + 1)}>Labels erneut laden</button>}
+    {!loading && !error && labels.length === 0 && <p>Keine Labels vorhanden.</p>}
+    {!loading && labels.length > 0 && <div className="table-scroll"><table><thead><tr><th>Label</th><th /></tr></thead><tbody>{labels.map((label) => <tr key={label}><td>{editingLabel === label
+      ? <form className="tenant-label-rename" onSubmit={(event) => { event.preventDefault(); void rename(label); }}>
+        <input aria-label={`Neuer Name für ${label}`} autoFocus maxLength={100} value={renameValue} onChange={(event) => setRenameValue(event.target.value)} />
+        <button type="submit" className="icon-button" title="Umbenennen speichern" aria-label={`Umbenennung von ${label} speichern`} disabled={renaming || !renameValue.trim() || /\s/u.test(renameValue.trim())}>✓</button>
+        <button type="button" className="icon-button" title="Umbenennen abbrechen" aria-label={`Umbenennung von ${label} abbrechen`} disabled={renaming} onClick={() => setEditingLabel(null)}>×</button>
+      </form>
+      : label}</td><td><div className="tenant-label-actions">
+        <button type="button" className="icon-button" title="Label umbenennen" aria-label={`Label ${label} umbenennen`} disabled={deleting || renaming} onClick={() => { setEditingLabel(label); setRenameValue(label); setError(''); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 4 4 M4 20l4-.8L19 8l-3-3L5 16z M14.5 6.5l3 3" /></svg></button>
+        <button type="button" className="icon-button" title="Label löschen" aria-label={`Label ${label} löschen`} disabled={deleting || renaming} onClick={() => void remove(label)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16 M10 11v6 M14 11v6 M6 7l1 14h10l1-14 M9 7V4h6v3" /></svg></button>
+      </div></td></tr>)}</tbody></table></div>}
+    </section>
   </div>;
 }

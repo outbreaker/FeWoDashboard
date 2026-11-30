@@ -12,6 +12,8 @@
   --line: #d6ddcf;
   --green: #50694c;
   --soft-green: #e8eee4;
+  --label-suggestions: #e4ecf7;
+  --label-suggestion-active: #c7d9ed;
   --sea: #426e76;
   --sand: #eae2d3;
   --accent: #dfbd85;
@@ -98,6 +100,13 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .header-filters select { width: 100%; min-width: 0; height: 36px; overflow: hidden; padding: 0 9px; border: 1px solid #e2e7e2; border-radius: 7px; background: var(--surface); color: var(--ink); font-size: 10px; text-overflow: ellipsis; }
 .tenant-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 24px; margin-top: 24px; }
 .tenant-actions { margin: 20px 0; flex-wrap: wrap; }
+.tenant-table-actions { display: flex; gap: 6px; }
+.tenant-table-actions .icon-button { flex: 0 0 36px; width: 36px; height: 36px; }
+.tenant-label-actions { display: flex; justify-content: flex-end; gap: 5px; }
+.tenant-label-actions .icon-button { width: 34px; height: 34px; }
+.tenant-label-actions .icon-button svg { width: 15px; height: 15px; }
+.tenant-label-rename { display: flex; align-items: center; gap: 5px; }
+.tenant-label-rename input { min-width: 0; height: 34px; }
 .admin-section { scroll-margin-top: 20px; }
 .invitation-create { margin-bottom: 20px; }
 .invitation-create summary { cursor: pointer; }
@@ -329,6 +338,22 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .finance-totals span { display: grid; gap: 5px; }
 .finance-totals small { color: #909b93; font-size: 9px; }
 .finance-totals strong { font: 700 15px 'Manrope', sans-serif; }
+.finance-label-filter { min-width: 130px; max-width: 220px; height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 10px; }
+.finance-label-filter:focus-visible { outline: 2px solid #808080; outline-offset: 2px; }
+.finance-actions { flex-wrap: wrap; }
+.label-editor { position: relative; display: grid; gap: 7px; }
+.label-editor-control { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.label-editor-control:focus-within { border-color: #808080; }
+.modal-form .label-editor-control input:not([type="hidden"]) { flex: 1; min-width: 130px; width: auto; height: 28px; padding: 3px; border: 0; background: transparent; }
+.modal-form .label-editor-control input:focus-visible { outline: none; }
+.label-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 7px; border-radius: 4px; background: var(--soft-green); color: var(--ink); overflow-wrap: anywhere; font-size: 11px; }
+.label-chip button { padding: 0 3px; border: 0; background: transparent; color: inherit; font-size: 16px; line-height: 1; }
+.label-chip button:focus-visible { outline: 2px solid #808080; outline-offset: 1px; }
+.label-suggestions { max-height: 180px; overflow-y: auto; margin: 0; padding: 4px; border: 1px solid #808080; border-radius: 6px; background: var(--label-suggestions); box-shadow: 0 4px 12px #00000026; list-style: none; }
+.label-suggestions li { padding: 10px 12px; border-radius: 4px; color: var(--ink); font-size: 13px; line-height: 1.4; cursor: pointer; overflow-wrap: anywhere; }
+.label-suggestions li + li { border-top: 1px solid var(--line); }
+.label-suggestions li:hover, .label-suggestions li[aria-selected="true"] { background: var(--label-suggestion-active); font-weight: 700; }
+.label-editor small { color: var(--muted); font-size: 10px; }
 
 .feature-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .bookings-layout { display: grid; gap: 18px; }
@@ -462,6 +487,11 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 
 .modal-backdrop { position: fixed; z-index: 5; inset: 0; display: grid; place-items: center; padding: 18px; overflow-y: auto; align-items: start; background: #1d2b2580; }
 .modal { position: relative; width: min(460px, 100%); padding: 30px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: auto; box-shadow: 0 20px 70px #12231d30; }
+.tenant-label-modal { width: min(620px, 100%); max-height: calc(100vh - 36px); overflow-y: auto; }
+.tenant-label-modal table { table-layout: fixed; }
+.tenant-label-modal td:first-child { display: table-cell; white-space: normal; overflow-wrap: anywhere; }
+.tenant-label-modal th:last-child, .tenant-label-modal td:last-child { width: 89px; }
+.tenant-label-rename .icon-button { flex: 0 0 32px; }
 .modal-close { position: absolute; top: 14px; right: 15px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: #f3f5f2; color: #69766e; font-size: 20px; }
 .modal h2 { margin: 8px 0 5px; font: 500 23px var(--serif); }
 .muted { color: #8b9690; font-size: 11px; }
@@ -541,7 +571,7 @@ input::placeholder { color: #aeb7b0; }
 .account-pending > .legal-links { justify-content: flex-start; }
 .loading-screen { min-height: 100vh; display: grid; place-items: center; background: var(--page); }
 
-.dark { --page: #1e2823; --surface: #26332c; --ink: #e7ece8; --muted: #a8b1aa; --line: #3a4840; --soft-green: #304337; color: var(--ink); }
+.dark { --page: #1e2823; --surface: #26332c; --ink: #e7ece8; --muted: #a8b1aa; --line: #3a4840; --soft-green: #304337; --label-suggestions: #384b5c; --label-suggestion-active: #536c82; color: var(--ink); }
 .dark .sidebar, .dark .topbar, .dark .panel, .dark .metric-card, .dark .property-card, .dark .modal { background: var(--surface); }
 .dark .main-nav button, .dark .breadcrumb strong, .dark .transaction-copy strong, .dark td:last-child, .dark .property-card-title h2 { color: var(--ink); }
 .dark .account-menu-panel { background: var(--surface); }
@@ -678,6 +708,7 @@ input::placeholder { color: #aeb7b0; }
   .property-cover { height: 160px; }
   .property-add-card { min-height: 145px; }
   .finance-totals { flex-wrap: wrap; gap: 16px 25px; padding: 12px; }
+  .finance-actions { justify-content: flex-end; }
   .welcome-card { min-height: 350px; align-items: flex-start; padding: 29px 24px; }
   .welcome-copy h2 { font-size: 23px; }
   .welcome-illustration { right: -35px; bottom: -80px; transform: scale(.78); transform-origin: bottom right; }
@@ -737,6 +768,8 @@ input::placeholder { color: #aeb7b0; }
 
 @media (max-width: 600px) {
   .admin-section { padding: 13px 10px; }
+  .tenant-label-rename { flex-wrap: wrap; }
+  .tenant-label-rename input { flex: 1 0 100%; }
   .admin-grant-row { grid-template-columns: 1fr 1fr; }
   .admin-grant-row > span { grid-column: 1 / -1; }
   .admin-grant-row .button { grid-column: 1 / -1; }
