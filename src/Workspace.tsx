@@ -287,14 +287,26 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     };
     refresh();
     const timer = window.setInterval(refresh, 30000);
-    return () => { active = false; window.clearInterval(timer); };
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [canAccessTenantData, selectedTenant, tenantReady]);
 
   const unreadNotifications = notifications.filter((notification) => notification.read_at === null).length;
   useEffect(() => {
     const badgeNavigator = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-    if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
-    else void badgeNavigator.clearAppBadge?.().catch(() => undefined);
+    const updateAppBadge = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
+      else void badgeNavigator.clearAppBadge?.().catch(() => undefined);
+    };
+    updateAppBadge();
+    document.addEventListener('visibilitychange', updateAppBadge);
+    return () => document.removeEventListener('visibilitychange', updateAppBadge);
   }, [unreadNotifications]);
 
   const updateNotifications = async (action: 'read' | 'delete') => {
