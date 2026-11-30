@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Icon from './Icon';
 import { currentPushStatus, disablePushNotifications, enablePushNotifications } from './pushNotifications';
 
 export default function PushNotificationControl({ tenantId }: { tenantId: number | null }) {
@@ -36,14 +37,13 @@ export default function PushNotificationControl({ tenantId }: { tenantId: number
     }
   };
 
-  if (status === 'unsupported') return <p className="push-notification-status">Push wird von diesem Browser nicht unterstützt.</p>;
-  if (status === 'unavailable') return <p className="push-notification-status">Push-Benachrichtigungen sind derzeit nicht verfügbar.</p>;
-  if (tenantId === null) return <p className="push-notification-status">Bitte zuerst einen Mandanten auswählen, um Push-Benachrichtigungen zu verwalten.</p>;
+  if (tenantId === null || (status !== 'enabled' && status !== 'disabled')) return null;
+  const enabled = status === 'enabled';
+  const label = enabled ? 'Push-Benachrichtigungen ausschalten' : 'Push-Benachrichtigungen aktivieren';
   return <div className="push-notification-control">
-    <button className="button" type="button" disabled={busy || status === 'loading'} onClick={() => void toggle()}>
-      {status === 'loading' ? 'Push-Status wird geladen …' : status === 'enabled' ? 'Push-Benachrichtigungen ausschalten' : 'Push-Benachrichtigungen aktivieren'}
+    <button className="icon-button" type="button" aria-label="Push-Benachrichtigungen" aria-pressed={enabled} aria-busy={busy} title={`${label}. App-Symbol-Badges hängen von Browser und Launcher ab.`} disabled={busy} onClick={() => void toggle()}>
+      <Icon name={enabled ? 'bell' : 'bellOff'} />
     </button>
-    <small className="push-notification-status">App-Symbol-Badges hängen von Browser und Launcher ab; Android zeigt eventuell nur einen Punkt statt einer Zahl.</small>
     {error && <p className="push-notification-status" role="alert">{error}</p>}
   </div>;
 }
