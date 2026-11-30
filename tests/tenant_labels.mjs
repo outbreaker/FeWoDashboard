@@ -21,6 +21,11 @@ assert.match(panel, /api<\{ labels: string\[\] \}>\(`\/tenants\/\$\{tenant\.id\}
 assert.match(panel, /title="Label löschen" aria-label=\{`Label \$\{label\} löschen`\}[\s\S]*?<svg[^>]*aria-hidden="true"><path d="M4 7h16/);
 assert.match(panel, /title="Label umbenennen" aria-label=\{`Label \$\{label\} umbenennen`\}[\s\S]*?<svg[^>]*aria-hidden="true"><path d="m16 4 4 4/);
 assert.match(styles, /\.tenant-label-actions \{ display: flex; justify-content: flex-end; gap: 5px; \}/);
+assert.match(styles, /\.tenant-label-modal table \{ table-layout: fixed; \}/);
+assert.match(styles, /\.tenant-label-modal td:first-child \{ display: table-cell; white-space: normal; overflow-wrap: anywhere; \}/);
+assert.match(styles, /\.tenant-label-modal th:last-child, \.tenant-label-modal td:last-child \{ width: 89px; \}/);
+assert.match(styles, /\.tenant-label-rename \.icon-button \{ flex: 0 0 32px; \}/);
+assert.match(styles, /@media \(max-width: 600px\) \{[\s\S]*?\.tenant-label-rename \{ flex-wrap: wrap; \}[\s\S]*?\.tenant-label-rename input \{ flex: 1 0 100%; \}/);
 assert.match(panel, /window\.confirm\(`Label „\$\{label\}“ aus allen Buchungen dieses Mandanten entfernen\? Die Buchungen selbst werden nicht gelöscht\.`\)/);
 assert.match(panel, /if \(active\) setLabels\(result\.labels\)/);
 assert.match(panel, /return \(\) => \{ active = false; \}/);
