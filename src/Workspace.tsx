@@ -39,17 +39,24 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const [focusedTrip, setFocusedTrip] = useState<{ id: number; year: number; propertyId: number } | null>(null);
   const [tripReturnView, setTripReturnView] = useState<'bookings' | 'tax'>('bookings');
   const [taxTripReturnRevision, setTaxTripReturnRevision] = useState(0);
-  const setView = (nextView: View) => {
-    setRequestedView(nextView);
-    if (nextView === 'trip') return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('view') === nextView) return;
-    url.searchParams.set('view', nextView);
-    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
-  };
   const currentTenant = tenants.find((tenant) => tenant.id === selectedTenant);
   const canAccessTenantData = !!currentTenant?.role && currentTenant.status === 'active';
-  const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
+  const normalizeView = useCallback((candidate: View): View => {
+    const fallbackView = tenantReady && !canAccessTenantData ? 'tenants' : 'overview';
+    if (candidate === 'admin' && user.role !== 'admin') return fallbackView;
+    if (tenantReady && !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(candidate)) return 'tenants';
+    return candidate;
+  }, [canAccessTenantData, tenantReady, user.role]);
+  const view = normalizeView(requestedView);
+  const setView = (nextView: View) => {
+    const normalizedView = normalizeView(nextView);
+    setRequestedView(normalizedView);
+    if (normalizedView === 'trip') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('view') === normalizedView) return;
+    url.searchParams.set('view', normalizedView);
+    window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  };
   const [properties, setProperties] = useState<Property[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [labelTotals, setLabelTotals] = useState<LabelTotal[]>([]);
@@ -97,18 +104,19 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const acknowledgeNotificationDocument = useCallback(() => setNotificationDocumentId(null), []);
 
   useEffect(() => {
-    const handlePopState = () => setRequestedView(getUrlView());
+    const handlePopState = () => setRequestedView(normalizeView(getUrlView()));
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [normalizeView]);
 
   useEffect(() => {
-    const urlView = requestedView === 'trip' ? tripReturnView : requestedView;
+    if (view !== requestedView) setRequestedView(view);
+    const urlView = view === 'trip' ? tripReturnView : view;
     const url = new URL(window.location.href);
     if (url.searchParams.get('view') === urlView) return;
     url.searchParams.set('view', urlView);
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [requestedView, tripReturnView]);
+  }, [requestedView, tripReturnView, view]);
 
   useEffect(() => {
     lastScrollY.current = window.scrollY;

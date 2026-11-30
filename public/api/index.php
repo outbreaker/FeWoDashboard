@@ -162,9 +162,12 @@ if (preg_match('#^/oauth/(google|microsoft)/start$#', $path, $matches) === 1 && 
     $providerBase = $provider === 'google'
         ? ['authorize' => 'https://accounts.google.com/o/oauth2/v2/auth']
         : ['authorize' => 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize'];
+    $returnView = $_GET['view'] ?? '';
+    $returnViews = ['overview', 'properties', 'finances', 'loans', 'bookings', 'documents', 'tax', 'admin', 'settings', 'tenants'];
+    if (!is_string($returnView) || !in_array($returnView, $returnViews, true)) $returnView = '';
     $state = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $verifier = rtrim(strtr(base64_encode(random_bytes(48)), '+/', '-_'), '=');
-    $_SESSION['oauth_state'][$provider] = ['state' => $state, 'verifier' => $verifier, 'created_at' => time(), 'intent' => $intent];
+    $_SESSION['oauth_state'][$provider] = ['state' => $state, 'verifier' => $verifier, 'created_at' => time(), 'intent' => $intent, 'view' => $returnView];
     $callback = $appUrl . '/api/oauth/' . $provider . '/callback';
     $parameters = [
         'client_id' => $clientId,
@@ -197,9 +200,13 @@ try {
         $oauthState = $_SESSION['oauth_state'][$provider] ?? null;
         unset($_SESSION['oauth_state'][$provider]);
         $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
-        $failure = static function (string $reason) use ($appUrl, $provider): never {
+        $returnView = is_array($oauthState) && is_string($oauthState['view'] ?? null)
+            && in_array($oauthState['view'], ['overview', 'properties', 'finances', 'loans', 'bookings', 'documents', 'tax', 'admin', 'settings', 'tenants'], true)
+            ? $oauthState['view'] : '';
+        $returnQuery = $returnView !== '' ? '&view=' . rawurlencode($returnView) : '';
+        $failure = static function (string $reason) use ($appUrl, $provider, $returnQuery): never {
             error_log('OAuth ' . $provider . ' failed: ' . $reason);
-            header('Location: ' . $appUrl . '/?oauth=failed&reason=' . rawurlencode($reason), true, 302);
+            header('Location: ' . $appUrl . '/?oauth=failed&reason=' . rawurlencode($reason) . $returnQuery, true, 302);
             exit;
         };
         if (!is_array($oauthState) || !isset($_GET['state'], $_GET['code'])
@@ -286,7 +293,7 @@ try {
         $oauthUser['id'] = (int)$oauthUser['id'];
         $oauthUser['can_create_properties'] = (bool)$oauthUser['can_create_properties'];
         $_SESSION['user'] = $oauthUser;
-        header('Location: ' . $appUrl . '/', true, 302);
+        header('Location: ' . $appUrl . '/' . ($returnView !== '' ? '?view=' . rawurlencode($returnView) : ''), true, 302);
         exit;
     }
 

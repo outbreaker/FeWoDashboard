@@ -43,10 +43,20 @@ assert.deepEqual(labels, ['Überblick', 'Einnahmen & Ausgaben', 'Buchungen', 'Do
 assert.match(app, /const urlViews: View\[\] = \[[\s\S]*?'tenants'\];/);
 assert.match(app, /const getUrlView = \(\): View => \{[\s\S]*?urlViews\.includes\(view as View\) \? view as View : 'overview'/);
 assert.match(app, /useState<View>\(getUrlView\)/);
-assert.match(app, /url\.searchParams\.set\('view', nextView\)/);
+assert.match(app, /url\.searchParams\.set\('view', normalizedView\)/);
 assert.match(app, /window\.history\.pushState\(\{\}, '', `\$\{url\.pathname\}\$\{url\.search\}\$\{url\.hash\}`\)/);
 assert.match(app, /window\.addEventListener\('popstate', handlePopState\)/);
 assert.match(app, /const urlView = requestedView === 'trip' \? tripReturnView : requestedView/);
+assert.match(app, /const normalizeView = \(candidate: View\): View => \{/);
+assert.match(app, /candidate === 'admin' && user\.role !== 'admin'/);
+assert.match(app, /tenantReady && !canAccessTenantData && !\['settings', 'admin', 'tenants'\]\.includes\(candidate\)/);
+assert.match(app, /setRequestedView\(normalizeView\(getUrlView\(\)\)\)/);
+assert.match(app, /if \(view !== requestedView\) setRequestedView\(view\)/);
+
+const authScreen = await readFile(new URL('../src/AuthScreen.tsx', import.meta.url), 'utf8');
+assert.match(authScreen, /oauthReturnViews\.includes\(view\)/);
+assert.match(authScreen, /oauthStartUrl\(provider, true\)/);
+assert.match(authScreen, /oauthStartUrl\(provider\)/);
 
 assert.match(app, /<button className="text-button" onClick=\{\(\) => setView\('properties'\)\}>Alle ansehen/);
 assert.match(app, /<button className="button button-dark booking-heading-action" onClick=\{\(\) => triggerBookingAction\('trip'\)\}>＋ Fahrt erfassen<\/button>/);
