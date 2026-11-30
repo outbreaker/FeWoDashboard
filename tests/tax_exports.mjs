@@ -124,7 +124,7 @@ try {
   assert.ok(!/\b(?:api|fetch|localStorage|sessionStorage|tax_profile|TaxData|exportTaxReport)\b/.test(forecastSource), 'Salary component must have no persistence/API/export access');
   assert.ok(forecastSource.includes('onChange={invalidate}'), 'Edits invalidate calculated results');
   assert.ok(forecastSource.includes('setSpouse(emptyCertificate())'), 'Changing assessment clears spouse');
-  const featureSource = await readFile(resolve(root, 'src/FeatureViews.tsx'), 'utf8');
+  const featureSource = await readFile(resolve(root, 'src/features/TaxView.tsx'), 'utf8');
   assert.ok(featureSource.includes('key={`${tenantId}:${yearInput}:${selectedProperty}`}'), 'Forecast remounts for each scope');
   assert.ok(featureSource.includes('loadedScope === scope'), 'Old results immediately hidden during scoped reload');
   const monthly = Array.from({ length: 12 }, (_, index) => ({

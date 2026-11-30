@@ -29,7 +29,7 @@ assert.equal(allocationFromLandAmount(250000, 260000), null);
 const [fields, currencyInput, app] = await Promise.all([
   readFile(new URL('../src/PropertyAllocationFields.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/CurrencyInput.tsx', import.meta.url), 'utf8'),
-  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
 ]);
 for (const [field, calculate] of [
   ['purchase', 'changePurchasePrice'],

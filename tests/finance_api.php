@@ -158,6 +158,16 @@ try {
         }
         $checks++;
     };
+    foreach (['/transactions/1', '/loans/1', '/documents/1', '/tax/euer/unknown'] as $path) {
+        $equal('Unsupported route falls through to the common 404', $request($path, 404), ['error' => 'Endpunkt nicht gefunden.']);
+    }
+    $equal('Tax profile requires a selected tenant', $request('/tax/profile', 422), ['error' => 'Bitte wählen Sie zuerst einen Mandanten aus.']);
+    $taxSetting = ['property_id' => 1, 'annual_amount' => 120, 'interval_months' => 3, 'next_due' => $date];
+    $equal('Viewer cannot change property tax settings', $request('/property-tax', 403, 'POST', $taxSetting, 'finance-viewer'), ['error' => 'Für diese Ferienwohnung wurde nur Lesezugriff erteilt.']);
+    $equal('Property tax settings reject foreign properties', $request('/property-tax', 403, 'POST', [...$taxSetting, 'property_id' => 3]), ['error' => 'Keine Berechtigung für diesen Mandanten.']);
+    $equal('Rejected property tax changes are not persisted', (int)$db->query('SELECT COUNT(*) FROM property_tax_settings')->fetchColumn(), 0);
+    $equal('Analytics rejects invalid grouping', $request('/analytics?group=invalid', 422), ['error' => 'Ungültige Zeitgruppierung.']);
+    $equal('Forecast rejects invalid horizon', $request('/forecast?years=0', 422), ['error' => 'Bitte wählen Sie einen Prognosezeitraum zwischen einem und fünf Jahren.']);
     $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'term_months' => 120, 'start_date' => $date];
     $equal('Loan can be edited', $request('/loans/1', 200, 'PUT', $loanInput), ['ok' => true]);
     $invalidLoan = $request('/loans', 422, 'POST', [

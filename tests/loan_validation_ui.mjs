@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const [featureViews, api, styles] = await Promise.all([
-  readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/features/LoansView.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/api.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
 ]);

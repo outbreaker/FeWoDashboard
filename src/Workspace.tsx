@@ -1,0 +1,560 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { api, apiUrl, AuditNotification, DashboardData, euro, incomeCategories, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
+import AnalyticsChart from './AnalyticsChart';
+import FeatureViews, { FinanceDocumentDrop } from './FeatureViews';
+import TravelPanel from './TravelPanel';
+import AdminPanel from './AdminPanel';
+import SettingsPanel from './SettingsPanel';
+import AccountSettings from './AccountSettings';
+import { downloadWorkbook } from './xlsx';
+import RecurringExpenses from './RecurringExpenses';
+import logo from './logo.svg';
+import DeploymentTimestamp from './DeploymentTimestamp';
+import TenantPanel from './TenantPanel';
+import CurrencyInput from './CurrencyInput';
+import PropertyAllocationFields from './PropertyAllocationFields';
+import Icon from './Icon';
+import { LegalLinks } from './LegalPages';
+import { findHelpPages, HelpDestination } from './helpSearch';
+import LabelInput from './LabelInput';
+import TransactionTable from './TransactionTable';
+import Modal from './WorkspaceModal';
+
+type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
+type LabelTotal = { label: string; year: number; total: string; income: string; expense: string };
+
+const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
+export default function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: () => Promise<void>; invitationCode: string }) {
+  const [tenants, setTenants] = useState<Tenant[]>([]);
+  const [tenantReady, setTenantReady] = useState(false);
+  const [selectedTenant, setSelectedTenant] = useState<number | null>(null);
+  const [requestedView, setView] = useState<View>('overview');
+  const [focusedTrip, setFocusedTrip] = useState<{ id: number; year: number; propertyId: number } | null>(null);
+  const [tripReturnView, setTripReturnView] = useState<'bookings' | 'tax'>('bookings');
+  const [taxTripReturnRevision, setTaxTripReturnRevision] = useState(0);
+  const currentTenant = tenants.find((tenant) => tenant.id === selectedTenant);
+  const canAccessTenantData = !!currentTenant?.role && currentTenant.status === 'active';
+  const view = !canAccessTenantData && !['settings', 'admin', 'tenants'].includes(requestedView) ? 'tenants' : requestedView;
+  const [properties, setProperties] = useState<Property[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [labelTotals, setLabelTotals] = useState<LabelTotal[]>([]);
+  const [availableLabels, setAvailableLabels] = useState<string[]>([]);
+  const [notifications, setNotifications] = useState<AuditNotification[]>([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsBusy, setNotificationsBusy] = useState(false);
+  const [notificationDocumentId, setNotificationDocumentId] = useState<number | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [dataRevision, setDataRevision] = useState(0);
+  const [labelRefresh, setLabelRefresh] = useState(0);
+  const [selectedProperty, setSelectedProperty] = useState('all');
+  const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
+  const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
+  const [selectedLabel, setSelectedLabel] = useState('');
+  const [showPropertyForm, setShowPropertyForm] = useState(false);
+  const [editingProperty, setEditingProperty] = useState<Property | null>(null);
+  const [showTransactionForm, setShowTransactionForm] = useState(false);
+  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
+  const [detailTransaction, setDetailTransaction] = useState<Transaction | null>(null);
+  const [transactionKind, setTransactionKind] = useState<'income' | 'expense'>('income');
+  const [bookingAction, setBookingAction] = useState<{ type: 'booking' | 'trip'; id: number } | null>(null);
+  const bookingActionSequence = useRef(0);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
+  const [headerHidden, setHeaderHidden] = useState(false);
+  const [headerPinned, setHeaderPinned] = useState(() => localStorage.getItem('fewo-header-pinned') === 'true');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+  const notificationRevision = useRef(0);
+  const [helpQuery, setHelpQuery] = useState('');
+  const [helpSearchOpen, setHelpSearchOpen] = useState(false);
+  const [taxPageRequest, setTaxPageRequest] = useState<{ page: 'overview' | 'travel'; revision: number }>({ page: 'overview', revision: 0 });
+  const [avatarKey, setAvatarKey] = useState(user.avatar_key);
+  const invitationAttempted = useRef(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const helpSearchRef = useRef<HTMLDivElement>(null);
+  const helpSearchTriggerRef = useRef<HTMLButtonElement>(null);
+  const lastScrollY = useRef(0);
+  const loadRevision = useRef(0);
+  const tenantScope = useRef<number | null>(null);
+  const reportError = useCallback((message: string) => setError(message), []);
+  const acknowledgeNotificationDocument = useCallback(() => setNotificationDocumentId(null), []);
+
+  useEffect(() => {
+    lastScrollY.current = window.scrollY;
+    const handleScroll = () => {
+      const currentScrollY = window.scrollY;
+      if (headerPinned || currentScrollY <= 0 || currentScrollY < lastScrollY.current) setHeaderHidden(false);
+      else if (currentScrollY > lastScrollY.current) setHeaderHidden(true);
+      lastScrollY.current = currentScrollY;
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [headerPinned]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
+        accountMenuTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [accountMenuOpen]);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!notificationsRef.current?.contains(event.target as Node)) setNotificationsOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotificationsOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [notificationsOpen]);
+
+  useEffect(() => {
+    if (!helpSearchOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!helpSearchRef.current?.contains(event.target as Node)) setHelpSearchOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHelpSearchOpen(false);
+        helpSearchTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [helpSearchOpen]);
+
+  const resetWorkspace = () => {
+    loadRevision.current++;
+    notificationRevision.current++;
+    setSelectedProperty('all');
+    setSelectedLabel('');
+    setProperties([]);
+    setTransactions([]);
+    setLabelTotals([]);
+    setAvailableLabels([]);
+    setDashboard(null);
+    setLoading(false);
+    setShowPropertyForm(false);
+    setEditingProperty(null);
+    setShowTransactionForm(false);
+    setEditingTransaction(null);
+    setDetailTransaction(null);
+    setNotifications([]);
+    setNotificationsOpen(false);
+    setNotificationsBusy(false);
+    setNotificationDocumentId(null);
+  };
+  const refreshTenants = async () => {
+    const data = await api<{ tenants: Tenant[] }>('/tenants');
+    const next = data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active' && tenant.role)
+      ?? data.tenants.find((tenant) => tenant.status === 'active' && tenant.role);
+    const id = next?.id ?? null;
+    selectTenant(id);
+    tenantScope.current = id;
+    resetWorkspace();
+    setSelectedTenant(id);
+    setTenants(data.tenants);
+    setTenantReady(true);
+  };
+  useEffect(() => {
+    const initializeTenants = async () => {
+      if (invitationCode && !invitationAttempted.current) {
+        invitationAttempted.current = true;
+        try {
+          await api('/tenants/join', 'POST', { invitation_code: invitationCode });
+          sessionStorage.removeItem('fewo-invitation');
+          setView('tenants');
+        } catch (issue) {
+          if (!(issue instanceof Error) || !issue.message.startsWith('Server nicht erreichbar')) sessionStorage.removeItem('fewo-invitation');
+          reportError(issue instanceof Error ? issue.message : 'Die Einladung konnte nicht angenommen werden.');
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.delete('invite');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+      await refreshTenants();
+    };
+    void initializeTenants().catch((issue) => reportError(issue instanceof Error ? issue.message : 'Mandanten konnten nicht geladen werden.'));
+  }, [invitationCode]);
+
+  const loadData = useCallback(async () => {
+    if (!tenantReady || !canAccessTenantData || selectedTenant === null || selectedTenant !== tenantScope.current) return;
+    const revision = ++loadRevision.current;
+    setLoading(true);
+    setError('');
+    try {
+      const filters = new URLSearchParams({ month: selectedMonth, year: selectedYear });
+      if (selectedProperty !== 'all') filters.set('property_id', selectedProperty);
+      if (selectedLabel) filters.set('label', selectedLabel);
+      const filterQuery = `?${filters.toString()}`;
+      const [propertyData, transactionData, summary] = await Promise.all([
+        api<{ properties: Property[] }>('/properties'),
+        api<{ transactions: Transaction[]; label_totals: LabelTotal[]; available_labels: string[] }>(`/transactions${filterQuery}`),
+        api<DashboardData>(`/dashboard${filterQuery}`),
+      ]);
+      if (revision !== loadRevision.current) return;
+      setProperties(propertyData.properties);
+      setTransactions(transactionData.transactions);
+      setLabelTotals(transactionData.label_totals);
+      setAvailableLabels(transactionData.available_labels);
+      setDashboard(summary);
+      setDataRevision((revision) => revision + 1);
+    } catch (issue) {
+      if (revision === loadRevision.current) setError(issue instanceof Error ? issue.message : 'Daten konnten nicht geladen werden.');
+    } finally {
+      if (revision === loadRevision.current) setLoading(false);
+    }
+  }, [selectedMonth, selectedProperty, selectedYear, selectedLabel, selectedTenant, tenantReady, tenants, canAccessTenantData]);
+
+  useEffect(() => {
+    if (selectedLabel && !labelTotals.some((row) => row.label === selectedLabel)) setSelectedLabel('');
+  }, [labelTotals, selectedLabel]);
+
+  useEffect(() => { void loadData(); }, [loadData, labelRefresh]);
+
+  useEffect(() => {
+    if (!tenantReady || !canAccessTenantData || selectedTenant === null) {
+      setNotifications([]);
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      const revision = notificationRevision.current;
+      api<{ notifications: AuditNotification[] }>('/notifications')
+        .then((result) => { if (active && revision === notificationRevision.current) setNotifications(result.notifications); })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [canAccessTenantData, selectedTenant, tenantReady]);
+
+  const unreadNotifications = notifications.filter((notification) => notification.read_at === null).length;
+  useEffect(() => {
+    const badgeNavigator = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
+    else void badgeNavigator.clearAppBadge?.().catch(() => undefined);
+  }, [unreadNotifications]);
+
+  const updateNotifications = async (action: 'read' | 'delete') => {
+    if (notificationsBusy || selectedTenant === null) return;
+    const tenantId = selectedTenant;
+    setNotificationsBusy(true);
+    notificationRevision.current++;
+    try {
+      await api(action === 'read' ? '/notifications/read-all' : '/notifications', action === 'read' ? 'POST' : 'DELETE', {});
+      if (tenantScope.current !== tenantId) return;
+      const revision = ++notificationRevision.current;
+      const result = await api<{ notifications: AuditNotification[] }>('/notifications');
+      if (tenantScope.current === tenantId && revision === notificationRevision.current) setNotifications(result.notifications);
+    } catch (issue) {
+      if (tenantScope.current === tenantId) reportError(issue instanceof Error ? issue.message : 'Benachrichtigungen konnten nicht aktualisiert werden.');
+    } finally {
+      if (tenantScope.current === tenantId) setNotificationsBusy(false);
+    }
+  };
+
+  const updateNotificationRead = async (notification: AuditNotification, read: boolean) => {
+    if (notificationsBusy || selectedTenant === null) return;
+    const tenantId = selectedTenant;
+    setNotificationsBusy(true);
+    let revision = ++notificationRevision.current;
+    try {
+      await api(`/notifications/${notification.id}/read`, read ? 'POST' : 'DELETE', {});
+      if (tenantScope.current !== tenantId || notificationRevision.current !== revision) return;
+      revision = ++notificationRevision.current;
+      setNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, read_at: read ? new Date().toISOString() : null } : item));
+    } catch (issue) {
+      if (tenantScope.current === tenantId && notificationRevision.current === revision) reportError(issue instanceof Error ? issue.message : 'Benachrichtigung konnte nicht aktualisiert werden.');
+    } finally {
+      if (tenantScope.current === tenantId && notificationRevision.current === revision) setNotificationsBusy(false);
+    }
+  };
+
+  const openNotification = async (notification: AuditNotification) => {
+    if (notification.read_at === null) void updateNotificationRead(notification, true);
+    setNotificationsOpen(false);
+    setSelectedProperty(String(notification.property_id));
+    setView(notification.entity_type === 'document' ? 'documents' : 'finances');
+    if (notification.entity_type === 'document') {
+      setNotificationDocumentId(notification.entity_id);
+    } else {
+      setNotificationDocumentId(null);
+      try {
+        const result = await api<{ transactions: Transaction[] }>(`/transactions?transaction_id=${notification.entity_id}`);
+        if (result.transactions[0]) setDetailTransaction(result.transactions[0]);
+      } catch (issue) {
+        reportError(issue instanceof Error ? issue.message : 'Eintrag konnte nicht geöffnet werden.');
+      }
+    }
+  };
+
+  const saveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    if (document.activeElement instanceof HTMLInputElement && formElement.contains(document.activeElement)) {
+      flushSync(() => (document.activeElement as HTMLInputElement).blur());
+    }
+    if (!formElement.reportValidity()) return;
+    const form = new FormData(formElement);
+    const propertyData = {
+      name: form.get('name'), address: form.get('address'), purchase_price: Number(form.get('purchase_price') || 0),
+      building_price: Number(form.get('building_price') || 0),
+      purchase_date: form.get('purchase_date') || null, living_area: Number(form.get('living_area') || 0) || null,
+      inventory_price: Number(form.get('inventory_price') || 0), building_share: Number(form.get('building_share') || 80),
+      depreciation_rate: Number(form.get('depreciation_rate') || 2),
+    };
+
+    try {
+      await api(editingProperty ? `/properties/${editingProperty.id}` : '/properties', editingProperty ? 'PUT' : 'POST', propertyData);
+      setShowPropertyForm(false);
+      setEditingProperty(null);
+      await loadData();
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Ferienwohnung konnte nicht gespeichert werden.'); }
+  };
+
+  const saveTransaction = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    try {
+      await api(editingTransaction ? `/transactions/${editingTransaction.id}` : '/transactions', editingTransaction ? 'PUT' : 'POST', {
+        property_id: Number(form.get('property_id')), kind: transactionKind, category: form.get('category'),
+        labels: form.getAll('labels'), amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
+      });
+      setShowTransactionForm(false);
+      setEditingTransaction(null);
+      await loadData();
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Eintrag konnte nicht gespeichert werden.'); }
+  };
+
+  const deleteTransaction = async (transaction: Transaction) => {
+    if (!window.confirm(`Soll der Eintrag „${transaction.category}“ wirklich gelöscht werden?`)) return;
+    try {
+      await api(`/transactions/${transaction.id}`, 'DELETE');
+      if (detailTransaction?.id === transaction.id) setDetailTransaction(null);
+      await loadData();
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Eintrag konnte nicht gelöscht werden.'); }
+  };
+
+  const editTransaction = (transaction: Transaction) => {
+    setDetailTransaction(null);
+    setEditingTransaction(transaction);
+    setTransactionKind(transaction.kind);
+    setShowTransactionForm(true);
+  };
+
+  const exportFinances = async () => {
+    try {
+      const filters = new URLSearchParams({ month: selectedMonth, year: selectedYear, export: '1' });
+      if (selectedProperty !== 'all') filters.set('property_id', selectedProperty);
+      if (selectedLabel) filters.set('label', selectedLabel);
+      const data = await api<{ transactions: Transaction[] }>(`/transactions?${filters}`);
+      await downloadWorkbook(`finanzen-${selectedYear}-${selectedMonth.padStart(2, '0')}.xlsx`, [
+        { name: 'Bewegungen', rows: [['Datum', 'Ferienwohnung', 'Art', 'Kategorie', 'Labels', 'Betrag (EUR)', 'Beschreibung'], ...data.transactions.map((transaction) => [transaction.transaction_date, transaction.property_name, transaction.kind === 'income' ? 'Einnahme' : 'Ausgabe', transaction.category, transaction.labels.join(', '), Number(transaction.amount), transaction.description])] },
+        { name: 'Monatsübersicht', rows: [['Monat', 'Art', 'Betrag (EUR)'], ...(dashboard?.monthly ?? []).map((row) => [row.month, row.kind === 'income' ? 'Einnahme' : 'Ausgabe', Number(row.total)])] },
+        { name: 'Jahresübersicht', rows: [['Kennzahl', 'Betrag (EUR)'], ['Einnahmen', Number(dashboard?.totals.income_year ?? 0)], ['Ausgaben', Number(dashboard?.totals.expense_year ?? 0)], ['Gewinn', Number(dashboard?.totals.income_year ?? 0) - Number(dashboard?.totals.expense_year ?? 0)], ['Kreditsumme', Number(dashboard?.totals.loan_balance ?? 0)]] },
+      ]);
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'XLSX-Export fehlgeschlagen.'); }
+  };
+
+  const toggleTheme = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    localStorage.setItem('fewo-theme', next ? 'dark' : 'light');
+  };
+
+  const toggleHeaderPin = () => {
+    const next = !headerPinned;
+    setHeaderPinned(next);
+    setHeaderHidden(false);
+    localStorage.setItem('fewo-header-pinned', String(next));
+  };
+
+  const totals = dashboard?.totals ?? {};
+  const selectedLabelTotals = selectedLabel ? labelTotals.filter((row) => row.label === selectedLabel) : [];
+  const selectedLabelYear = selectedLabelTotals.find((row) => row.year === Number(selectedYear));
+  const monthlySum = Number(totals.income_month ?? 0) - Number(totals.expense_month ?? 0);
+  const yearlySum = Number(totals.income_year ?? 0) - Number(totals.expense_year ?? 0);
+  const activeProperties = selectedProperty === 'all' ? properties : properties.filter((item) => String(item.id) === selectedProperty);
+  const currentYear = new Date().getFullYear();
+  const yearOptions = [...Array.from({ length: 7 }, (_, index) => currentYear - 1 + index), Number(selectedYear)];
+  const propertyCount = properties.length;
+  const greetingName = user.name.split(' ')[0];
+  const selectedPeriodLabel = new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(Number(selectedYear), Number(selectedMonth) - 1, 1));
+  const titles: Record<View, string> = { overview: 'Überblick', properties: 'Ferienwohnungen', finances: 'Finanzen', loans: 'Kredite', bookings: 'Buchung', documents: 'Dokumente', tax: 'Steuern & EÜR', trip: 'Verwaltungsreise', admin: 'Nutzerverwaltung', settings: 'Einstellungen', tenants: 'Mandanten & Mitglieder' };
+  const canCreateProperties = canAccessTenantData && currentTenant?.role === 'owner';
+  const managementView = ['settings', 'admin', 'tenants', 'trip'].includes(view);
+  const editableProperties = properties.filter((property) => property.can_edit);
+  const canWriteSelectedProperty = selectedProperty === 'all'
+    ? editableProperties.length > 0
+    : editableProperties.some((property) => String(property.id) === selectedProperty);
+  const triggerBookingAction = (type: 'booking' | 'trip') => {
+    setBookingAction({ type, id: ++bookingActionSequence.current });
+  };
+  const openTrip = (trip: { id: number; trip_date: string; property_id: number }) => {
+    setFocusedTrip({ id: trip.id, year: Number(trip.trip_date.slice(0, 4)), propertyId: trip.property_id });
+    setTripReturnView(view === 'tax' ? 'tax' : 'bookings');
+    setView('trip');
+  };
+  const closeTrip = () => {
+    setFocusedTrip(null);
+    if (tripReturnView === 'tax') setTaxTripReturnRevision((revision) => revision + 1);
+    setView(tripReturnView);
+  };
+  const navigateFromHelp = (destination: HelpDestination) => {
+    if (destination === 'tax' || destination === 'tax-travel') {
+      setTaxPageRequest((current) => ({ page: destination === 'tax-travel' ? 'travel' : 'overview', revision: current.revision + 1 }));
+      setView('tax');
+    } else {
+      setView(destination);
+    }
+    setHelpQuery('');
+    setHelpSearchOpen(false);
+  };
+  const acknowledgeBookingAction = useCallback(() => setBookingAction(null), []);
+
+  return (
+    <div className={`app-shell${darkMode ? ' dark' : ''}${headerPinned ? ' header-pinned' : ''}`}>
+      <aside className="sidebar">
+        <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setView('overview'); }}><img className="brand-logo" src={logo} alt="" /><span>SALZ &amp; KIEFER<small>FEWO MANAGEMENT</small></span></a>
+        <div className="workspace-label">DEIN ARBEITSBEREICH</div>
+        <nav className="main-nav" aria-label="Hauptnavigation">
+          {canAccessTenantData && <>
+          <button className={view === 'overview' ? 'active' : ''} onClick={() => setView('overview')}><Icon name="grid" /> Überblick</button>
+          <button className={view === 'finances' ? 'active' : ''} onClick={() => setView('finances')}><Icon name="receipt" /> Einnahmen &amp; Ausgaben</button>
+          <button className={view === 'bookings' ? 'active' : ''} onClick={() => setView('bookings')}><Icon name="booking" /> Buchungen</button>
+          <button className={view === 'documents' ? 'active' : ''} onClick={() => setView('documents')}><Icon name="document" /> Dokumente</button>
+          <button className={view === 'loans' ? 'active' : ''} onClick={() => setView('loans')}><Icon name="bank" /> Kredite</button>
+          <button className={view === 'tax' ? 'active' : ''} onClick={() => setView('tax')}><Icon name="tax" /> Steuerübersicht</button>
+          </>}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="help-card"><span className="help-icon">?</span><strong>Alles im grünen Bereich?</strong><p>Deine Zahlen helfen dir, den Überblick zu behalten.</p></div>
+        </div>
+      </aside>
+
+      <main className="main-content">
+        <header className={`topbar${headerHidden ? ' topbar-hidden' : ''}`}>
+          <label className="tenant-selector"><select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
+            const id = Number(event.target.value) || null;
+            selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
+          }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
+          {selectedTenant !== null && <div className="header-filters">
+            <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
+            <select aria-label="Monat filtern" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{new Intl.DateTimeFormat('de-DE', { month: 'long' }).format(new Date(2026, index, 1))}</option>)}</select>
+            <select aria-label="Jahr filtern" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}>{[...new Set(yearOptions)].sort((a, b) => a - b).map((year) => <option key={year}>{year}</option>)}</select>
+          </div>}
+          <div className="help-search" ref={helpSearchRef}>
+            <button ref={helpSearchTriggerRef} type="button" className="icon-button" aria-label="Hilfe und Suche öffnen" aria-expanded={helpSearchOpen} aria-controls="help-search-panel" onClick={() => setHelpSearchOpen((open) => !open)}><Icon name="search" /></button>
+            {helpSearchOpen && <div className="help-search-panel" id="help-search-panel">
+              <input autoFocus type="search" aria-label="Hilfe und Seiten suchen" placeholder="z. B. Buchung, Fahrt, Rechnung" value={helpQuery} onChange={(event) => setHelpQuery(event.target.value)} />
+              {helpQuery.trim() && <div className="help-search-results" role="group" aria-label="Passende Seiten">
+                {findHelpPages(helpQuery).length > 0 ? findHelpPages(helpQuery).map((page) => <button key={page.destination} type="button" onClick={() => navigateFromHelp(page.destination)}><strong>{page.label}</strong><small>{page.description}</small></button>) : <p>Keine passende Seite gefunden.</p>}
+              </div>}
+            </div>}
+          </div>
+          <div className="topbar-actions"><div className="notification-menu" ref={notificationsRef}><button type="button" className="icon-button notification-trigger" aria-label={`Benachrichtigungen${unreadNotifications ? `, ${unreadNotifications} ungelesen` : ''}`} aria-expanded={notificationsOpen} aria-controls="notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button>{notificationsOpen && <div className="notifications-panel" id="notifications-panel"><div className="notifications-heading"><strong>Benachrichtigungen</strong><div className="notifications-actions"><button type="button" className="icon-button" title="Alle als gelesen markieren" aria-label="Alle als gelesen markieren" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('read')}><Icon name="checkAll" /></button><button type="button" className="icon-button" title="Alle Benachrichtigungen löschen" aria-label="Alle Benachrichtigungen löschen" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('delete')}><Icon name="trash" /></button></div></div>{notifications.length === 0 ? <p>Keine neuen Änderungen.</p> : notifications.map((notification) => <div key={notification.id} className={`notification-row${notification.read_at === null ? ' unread' : ''}`}><button type="button" className="icon-button notification-read-toggle" title={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} aria-label={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} disabled={notificationsBusy} onClick={() => void updateNotificationRead(notification, notification.read_at === null)}><Icon name={notification.read_at === null ? 'eyeOff' : 'eye'} /></button><button type="button" className="notification-item" disabled={notificationsBusy} onClick={() => void openNotification(notification)}><span className="notification-copy"><strong>{notification.actor_name}</strong><small>{notification.action === 'created' ? 'hat einen Eintrag angelegt' : notification.action === 'updated' ? 'hat einen Eintrag geändert' : 'hat einen Eintrag gelöscht'} · {notification.property_name}</small><small>{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(`${notification.created_at.replace(' ', 'T')}Z`))}</small></span></button></div>)}</div>}</div><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
+        </header>
+
+        <div className="page-content" key={selectedTenant ?? 'none'}>
+          {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
+          <section className="page-heading">
+            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
+            {!managementView && <div className="heading-actions">
+              {view === 'finances' && canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setEditingTransaction(null); setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
+              {view === 'bookings' && editableProperties.length > 0 && <>
+                <button className="button button-dark booking-heading-action" onClick={() => triggerBookingAction('trip')}>＋ Fahrt erfassen</button>
+                <button className="button button-dark booking-heading-action" onClick={() => triggerBookingAction('booking')}>＋ Buchung erfassen</button>
+              </>}
+            </div>}
+          </section>
+
+          {!managementView && propertyCount === 0 && !loading && canCreateProperties && (
+            <section className="welcome-card">
+              <div className="welcome-copy"><span className="eyebrow">DEIN START</span><h2>Ein guter Überblick<br />beginnt mit einem Zuhause.</h2><p>Lege deine erste Ferienwohnung an und bringe deine Finanzen an einen Ort.</p><button className="button button-dark" onClick={() => setShowPropertyForm(true)}>Erste Ferienwohnung anlegen <Icon name="arrow" /></button></div><div className="welcome-illustration"><div className="sun-disc" /><div className="house-roof" /><div className="house" /><div className="plant plant-one" /><div className="plant plant-two" /></div>
+            </section>
+          )}
+          {!managementView && propertyCount === 0 && !loading && !canCreateProperties && <section className="panel no-access-panel"><h2>Noch keine Ferienwohnung vorhanden</h2><p>Unter Mandanten &amp; Mitglieder kannst du einen Mandanten erstellen oder eine Einladung annehmen. Bestehende Wohnungen werden durch einen Owner angelegt.</p><button className="button button-dark" onClick={() => setView('tenants')}>Mandanten &amp; Mitglieder</button></section>}
+
+          {view === 'overview' && propertyCount > 0 && <>
+            <section className="metric-grid" aria-label="Kennzahlen">
+              <article className="metric-card"><div className="metric-top"><span>Einnahmen im Monat</span><span className="metric-icon green">↗</span></div><strong>{euro(totals.income_month)}</strong><small>{selectedPeriodLabel}</small></article>
+              <article className="metric-card"><div className="metric-top"><span>Ausgaben im Monat</span><span className="metric-icon rose">↘</span></div><strong>{euro(totals.expense_month)}</strong><small>{selectedPeriodLabel} · inkl. Kreditraten {euro(totals.expense_loans_month)} und regelmäßige Ausgaben {euro(totals.expense_recurring_month)}</small></article>
+              <article className="metric-card"><div className="metric-top"><span>Summe Monat</span><span className="metric-icon pale">✳</span></div><strong>{euro(monthlySum)}</strong><small>{selectedPeriodLabel} · Einnahmen abzüglich Ausgaben</small></article>
+              <article className="metric-card metric-highlight"><div className="metric-top"><span>Summe Jahr</span><span className="metric-icon pale">✳</span></div><strong>{euro(yearlySum)}</strong><small>{selectedYear} · Einnahmen abzüglich Ausgaben</small></article>
+            </section>
+            <section className="overview-grid">
+              <AnalyticsChart propertyId={selectedProperty} dataRevision={dataRevision} />
+              <article className="panel property-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE OBJEKTE</span><h2>Ferienwohnungen</h2></div><button className="text-button" onClick={() => setView('properties')}>Alle ansehen <Icon name="arrow" /></button></div>{activeProperties.slice(0, 3).map((property, index) => <div className="property-row" key={property.id}><div className={`property-thumb thumb-${index % 3}`}><span>{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-row-copy"><strong>{property.name}</strong><small>{property.address || 'Adresse hinzufügen'}</small></div><span className={`status-dot${property.active ? '' : ' inactive'}`} title={property.active ? 'Aktiv' : 'Inaktiv'} /></div>)}{activeProperties.length === 0 && <div className="chart-empty">Für diesen Filter sind keine Ferienwohnungen vorhanden.</div>}{canCreateProperties && <button className="add-property-link" onClick={() => setShowPropertyForm(true)}><Icon name="plus" /> Ferienwohnung hinzufügen</button>}</article>
+            </section>
+            <section className="panel transactions-panel"><div className="panel-heading"><div><span className="eyebrow">DIE LETZTEN BEWEGUNGEN</span><h2>Deine Finanzen</h2></div><button className="text-button" onClick={() => setView('finances')}>Alle Einträge <Icon name="arrow" /></button></div><TransactionTable transactions={transactions.slice(0, 5)} onOpen={setDetailTransaction} /></section>
+          </>}
+
+          {view === 'properties' && <section className="property-grid">{properties.map((property, index) => <article className="property-card" key={property.id}><div className={`property-cover thumb-${index % 3}`}><div className="cover-label">DEIN ZUHAUSE</div><span className="cover-initial">{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-card-body"><div className="property-card-title"><h2>{property.name}</h2><span className={`status-pill${property.active ? '' : ' inactive'}`}>{property.active ? 'Aktiv' : 'Inaktiv'}</span></div><p>{property.address || 'Noch keine Adresse hinterlegt'}</p><div className="property-facts"><span><small>Kaufpreis</small><strong>{euro(property.purchase_price)}</strong></span><span><small>Wohnfläche</small><strong>{property.living_area ? `${property.living_area} m²` : '–'}</strong></span></div><div className="property-card-actions"><button className="text-button" onClick={() => { setSelectedProperty(String(property.id)); setView('overview'); }}>Finanzübersicht ansehen <Icon name="arrow" /></button>{property.can_edit && <button className="text-button" onClick={() => { setEditingProperty(property); setShowPropertyForm(true); }}>Bearbeiten</button>}</div></div></article>)}{canCreateProperties && <button className="property-add-card" onClick={() => setShowPropertyForm(true)}><span className="add-circle"><Icon name="plus" /></span><strong>Ferienwohnung hinzufügen</strong><small>Ergänze dein Portfolio</small></button>}</section>}
+
+          {view === 'finances' && <>
+            <FinanceDocumentDrop properties={properties} selectedProperty={selectedProperty} onError={reportError} onRefresh={() => { void loadData(); }} />
+            <section className="panel transactions-panel finance-view">
+              <div className="panel-heading">
+                <div><span className="eyebrow">ALLE BEWEGUNGEN</span><h2>Finanzübersicht</h2></div>
+                <div className="feature-actions finance-actions"><select className="finance-label-filter" aria-label="Label filtern" value={selectedLabel} onChange={(event) => setSelectedLabel(event.target.value)}><option value="">Alle Labels</option>{[...new Set(labelTotals.map((row) => row.label))].sort().map((label) => <option key={label}>{label}</option>)}</select><a className="button button-light" href={apiUrl('/export.csv')}><span>↓</span> CSV</a><button className="button button-dark" onClick={() => void exportFinances()}>XLSX ↓</button></div>
+              </div>
+              <div className="finance-totals">
+                <span><small>Einnahmen {selectedYear}</small><strong>{euro(selectedLabel ? selectedLabelYear?.income ?? 0 : totals.income_year)}</strong></span>
+                <span><small>Ausgaben {selectedYear}</small><strong>{euro(selectedLabel ? selectedLabelYear?.expense ?? 0 : totals.expense_year)}</strong></span>
+                {selectedLabel && <span><small>Summe gesamt (alle Jahre)</small><strong>{euro(selectedLabelTotals.reduce((sum, row) => sum + Number(row.total), 0))}</strong></span>}
+                <span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span>
+              </div>
+              <TransactionTable transactions={transactions} onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} />
+            </section>
+            <RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} />
+          </>}
+
+          {view === 'tenants' && <TenantPanel tenants={tenants} user={user} onChange={refreshTenants} onError={reportError} onLabelChanged={(tenantId, label, newLabel) => {
+            if (tenantScope.current !== tenantId) return;
+            setSelectedLabel((current) => current === label ? (newLabel ?? '') : current);
+            setLabelRefresh((current) => current + 1);
+          }} />}
+          {view === 'admin' && user.role === 'admin' && <AdminPanel userId={user.id} onError={reportError} />}
+          {view === 'settings' && <AccountSettings onError={reportError} avatarKey={avatarKey} userName={user.name} onAvatarChange={setAvatarKey} />}
+          {view === 'settings' && user.role === 'admin' && <SettingsPanel onError={reportError} />}
+          {view === 'trip' && focusedTrip && <TravelPanel focusedOnly focusedTripId={focusedTrip.id} properties={properties} selectedProperty={String(focusedTrip.propertyId)} year={focusedTrip.year} onBack={closeTrip} onError={reportError} onRefresh={() => { void loadData(); }} />}
+          {(['loans', 'bookings', 'documents'] as const).includes(view as 'loans' | 'bookings' | 'documents') && <FeatureViews tenantId={selectedTenant} view={view as 'loans' | 'bookings' | 'documents'} properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={view === 'bookings' ? bookingAction : null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} notificationDocumentId={notificationDocumentId} onNotificationDocumentOpened={acknowledgeNotificationDocument} />}
+          {(view === 'tax' || (view === 'trip' && tripReturnView === 'tax')) && <div hidden={view !== 'tax'}><FeatureViews tenantId={selectedTenant} view="tax" properties={properties} selectedProperty={selectedProperty} selectedMonth={selectedMonth} selectedYear={selectedYear} bookingAction={null} onBookingActionHandled={acknowledgeBookingAction} onPeriodChange={(month, year) => { setSelectedMonth(month); setSelectedYear(year); }} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} taxPageRequest={taxPageRequest} onError={reportError} onRefresh={() => { void loadData(); }} onOpenTrip={openTrip} notificationDocumentId={null} onNotificationDocumentOpened={acknowledgeNotificationDocument} /></div>}
+
+          <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
+          <footer><LegalLinks /><DeploymentTimestamp /></footer>
+        </div>
+      </main>
+
+      {showPropertyForm && <Modal title={editingProperty ? 'Ferienwohnung bearbeiten' : 'Ferienwohnung anlegen'} subtitle={editingProperty ? 'Aktualisiere die Objektdaten.' : 'Ein neues Zuhause für deine Zahlen.'} onClose={() => { setShowPropertyForm(false); setEditingProperty(null); }}><form className="modal-form" onSubmit={saveProperty}><label>Name der Ferienwohnung<input name="name" placeholder="z. B. Küstenkiefer" required maxLength={160} defaultValue={editingProperty?.name ?? ''} /></label><label>Adresse<input name="address" placeholder="Straße, PLZ, Ort" maxLength={255} defaultValue={editingProperty?.address ?? ''} /></label><PropertyAllocationFields property={editingProperty} /><label>AfA-Satz pro Jahr (%)<input name="depreciation_rate" type="number" min="0.01" max="100" step="0.01" defaultValue={editingProperty?.depreciation_rate ?? '2'} /></label><button className="button button-dark full-width" type="submit">Ferienwohnung speichern <Icon name="arrow" /></button></form></Modal>}
+      {showTransactionForm && <Modal title={editingTransaction ? 'Eintrag bearbeiten' : transactionKind === 'income' ? 'Einnahme erfassen' : 'Ausgabe erfassen'} subtitle={editingTransaction ? 'Passe die Angaben zur Finanzbewegung an.' : 'Trage eine neue Finanzbewegung ein.'} onClose={() => { setShowTransactionForm(false); setEditingTransaction(null); }}><form className="modal-form" onSubmit={saveTransaction}><div className="segmented-control"><button type="button" className={transactionKind === 'income' ? 'selected' : ''} onClick={() => setTransactionKind('income')}>Einnahme</button><button type="button" className={transactionKind === 'expense' ? 'selected' : ''} onClick={() => setTransactionKind('expense')}>Ausgabe</button></div><label>Ferienwohnung<select name="property_id" required defaultValue={editingTransaction?.property_id ?? (selectedProperty === 'all' ? '' : selectedProperty)}><option value="" disabled>Ferienwohnung wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><div className="form-row"><label>Kategorie<select name="category" required defaultValue={editingTransaction?.category}>{editingTransaction && !(transactionKind === 'income' ? incomeCategories : expenseCategories).includes(editingTransaction.category) && <option>{editingTransaction.category}</option>}{(transactionKind === 'income' ? incomeCategories : expenseCategories).map((category) => <option key={category}>{category}</option>)}</select></label><label>Betrag in €<CurrencyInput name="amount" min="0.01" placeholder="0,00" required defaultValue={editingTransaction?.amount} /></label></div><div className="form-row"><label>Datum<input name="transaction_date" type="date" defaultValue={editingTransaction?.transaction_date ?? new Date().toISOString().slice(0, 10)} required /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" defaultValue={editingTransaction?.description ?? ''} /></label></div><LabelInput initialLabels={editingTransaction?.labels ?? []} suggestions={availableLabels} /><button className="button button-dark full-width" type="submit">{editingTransaction ? 'Änderungen speichern' : 'Eintrag speichern'} <Icon name="arrow" /></button></form></Modal>}
+      {detailTransaction && <Modal title="Finanzbewegung" subtitle={detailTransaction.kind === 'income' ? 'Einnahme' : 'Ausgabe'} onClose={() => setDetailTransaction(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{detailTransaction.property_name}</dd><dt>Kategorie</dt><dd>{detailTransaction.category}</dd>{detailTransaction.labels.length > 0 && <><dt>Labels</dt><dd>{detailTransaction.labels.map((label) => <span className="label-chip" key={label}>{label}</span>)}</dd></>}<dt>Datum</dt><dd>{new Intl.DateTimeFormat('de-DE').format(new Date(`${detailTransaction.transaction_date}T12:00:00`))}</dd><dt>Betrag</dt><dd>{new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailTransaction.amount))}</dd><dt>Beschreibung</dt><dd>{detailTransaction.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailTransaction.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailTransaction.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailTransaction.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailTransaction.created_by_name}</span></dd><dt>Dokument</dt><dd>{detailTransaction.document_id ? <a className="button button-dark" href={apiUrl(`/documents/${detailTransaction.document_id}/download`)}>Download</a> : 'Kein Dokument hinterlegt'}</dd></dl>{editableProperties.some((property) => property.id === detailTransaction.property_id) && <div className="feature-actions transaction-detail-actions"><button type="button" className="button button-light" onClick={() => editTransaction(detailTransaction)}><Icon name="edit" /> Bearbeiten</button><button type="button" className="button transaction-detail-delete" onClick={() => void deleteTransaction(detailTransaction)}><Icon name="trash" /> Löschen</button></div>}</Modal>}
+    </div>
+  );
+}

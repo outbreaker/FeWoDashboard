@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { findHelpPages } from '../src/helpSearch.js';
 
-const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
-const featureViews = await readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8');
+const app = await readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8');
+const featureViews = await readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8');
 
 assert.equal(findHelpPages('Buchung')[0]?.destination, 'bookings');
 assert.equal(findHelpPages('Fahrt zur Wohnung')[0]?.destination, 'tax-travel');
