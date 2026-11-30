@@ -493,6 +493,35 @@ try {
         respond(['error' => 'Dein Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
     }
 
+    if ($path === '/push/config' && $method === 'GET') {
+        $pushConfig = push_configuration();
+        respond(['enabled' => $pushConfig !== null, 'public_key' => $pushConfig['public_key'] ?? null]);
+    }
+
+    if ($path === '/push/subscription' && $method === 'POST') {
+        if (push_configuration() === null) {
+            respond(['error' => 'Push-Benachrichtigungen sind nicht konfiguriert.'], 503);
+        }
+        $subscription = push_subscription_data(request_data());
+        if ($subscription === null) {
+            respond(['error' => 'Ungültiges Push-Abonnement.'], 422);
+        }
+        if (!save_push_subscription($db, $userId, $subscription)) {
+            respond(['error' => 'Dieses Push-Abonnement ist bereits einem anderen Konto zugeordnet.'], 409);
+        }
+        respond(['ok' => true]);
+    }
+
+    if ($path === '/push/subscription' && $method === 'DELETE') {
+        $input = request_data();
+        $endpoint = $input['endpoint'] ?? null;
+        if (!is_string($endpoint) || !push_endpoint_is_allowed($endpoint)) {
+            respond(['error' => 'Ungültiges Push-Abonnement.'], 422);
+        }
+        $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?')->execute([$userId, $endpoint]);
+        respond(['ok' => true]);
+    }
+
     if ($path === '/account/avatar' && $method === 'GET') {
         $avatarKey = (string)($user['avatar_key'] ?? '');
         $requestedAvatarKey = (string)($_GET['v'] ?? '');

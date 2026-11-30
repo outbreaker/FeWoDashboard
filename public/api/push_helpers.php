@@ -1,0 +1,150 @@
+<?php
+declare(strict_types=1);
+
+function push_decode_base64url(string $value): string|false
+{
+    if ($value === '' || preg_match('/\A[A-Za-z0-9_-]+\z/', $value) !== 1) {
+        return false;
+    }
+    return base64_decode(strtr($value, '-_', '+/') . str_repeat('=', (4 - strlen($value) % 4) % 4), true);
+}
+
+function push_configuration(): ?array
+{
+    $publicKey = getenv('VAPID_PUBLIC_KEY') ?: '';
+    $privateKey = getenv('VAPID_PRIVATE_KEY') ?: '';
+    $subject = getenv('VAPID_SUBJECT') ?: '';
+    if ($publicKey === '' || $privateKey === '' || $subject === '' || !is_file(__DIR__ . '/vendor/autoload.php')) {
+        return null;
+    }
+    $decodedPublic = push_decode_base64url($publicKey);
+    $decodedPrivate = push_decode_base64url($privateKey);
+    $subjectScheme = strtolower((string)(parse_url($subject, PHP_URL_SCHEME) ?: ''));
+    if (!is_string($decodedPublic) || strlen($decodedPublic) !== 65
+        || !is_string($decodedPrivate) || strlen($decodedPrivate) !== 32
+        || !(($subjectScheme === 'https' && filter_var($subject, FILTER_VALIDATE_URL) !== false)
+            || ($subjectScheme === 'mailto' && preg_match('/\Amailto:[^@\s]+@[^@\s]+\z/', $subject) === 1))) {
+        return null;
+    }
+    return ['public_key' => $publicKey, 'private_key' => $privateKey, 'subject' => $subject];
+}
+
+function push_endpoint_is_allowed(string $endpoint): bool
+{
+    if (strlen($endpoint) > 2048 || filter_var($endpoint, FILTER_VALIDATE_URL) === false) {
+        return false;
+    }
+    $parts = parse_url($endpoint);
+    if (!is_array($parts) || strtolower((string)($parts['scheme'] ?? '')) !== 'https'
+        || isset($parts['user']) || isset($parts['pass']) || (isset($parts['port']) && $parts['port'] !== 443)
+        || !isset($parts['host']) || filter_var($parts['host'], FILTER_VALIDATE_IP) !== false) {
+        return false;
+    }
+    $host = strtolower(rtrim((string)$parts['host'], '.'));
+    foreach (['fcm.googleapis.com', 'push.services.mozilla.com', 'web.push.apple.com'] as $allowedHost) {
+        if ($host === $allowedHost || str_ends_with($host, '.' . $allowedHost)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function push_subscription_data(mixed $input): ?array
+{
+    if (!is_array($input) || !is_string($input['endpoint'] ?? null) || !push_endpoint_is_allowed($input['endpoint'])
+        || !is_array($input['keys'] ?? null) || !is_string($input['keys']['p256dh'] ?? null)
+        || !is_string($input['keys']['auth'] ?? null)) {
+        return null;
+    }
+    $p256dh = push_decode_base64url($input['keys']['p256dh']);
+    $auth = push_decode_base64url($input['keys']['auth']);
+    if (!is_string($p256dh) || strlen($p256dh) !== 65 || !is_string($auth) || strlen($auth) !== 16) {
+        return null;
+    }
+    return [
+        'endpoint' => $input['endpoint'],
+        'p256dh' => $input['keys']['p256dh'],
+        'auth' => $input['keys']['auth'],
+    ];
+}
+
+function save_push_subscription(PDO $db, int $userId, array $subscription): bool
+{
+    $existing = $db->prepare('SELECT user_id FROM push_subscriptions WHERE endpoint = ?');
+    $existing->execute([$subscription['endpoint']]);
+    $ownerId = $existing->fetchColumn();
+    if ($ownerId !== false && (int)$ownerId !== $userId) {
+        return false;
+    }
+    if ($ownerId !== false) {
+        $save = $db->prepare('UPDATE push_subscriptions SET p256dh = ?, auth = ? WHERE endpoint = ? AND user_id = ?');
+        $save->execute([$subscription['p256dh'], $subscription['auth'], $subscription['endpoint'], $userId]);
+        return true;
+    }
+    $save = $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)');
+    $save->execute([$userId, $subscription['endpoint'], $subscription['p256dh'], $subscription['auth']]);
+    return true;
+}
+
+function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId): void
+{
+    $config = push_configuration();
+    if ($config === null) {
+        return;
+    }
+    require_once __DIR__ . '/vendor/autoload.php';
+
+    try {
+        $members = $db->prepare("SELECT DISTINCT m.user_id FROM tenant_memberships m JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ? AND m.user_id <> ? AND u.account_status = 'active'");
+        $members->execute([$tenantId, $actorUserId]);
+        $userIds = array_map('intval', $members->fetchAll(PDO::FETCH_COLUMN));
+        if (!$userIds) {
+            return;
+        }
+        $placeholders = implode(',', array_fill(0, count($userIds), '?'));
+        $query = $db->prepare("SELECT s.id, s.user_id, s.endpoint, s.p256dh, s.auth
+            FROM push_subscriptions s WHERE s.user_id IN ($placeholders)");
+        $query->execute($userIds);
+        $subscriptions = $query->fetchAll();
+        if (!$subscriptions) {
+            return;
+        }
+
+        $webPush = new \Minishlink\WebPush\WebPush([
+            'VAPID' => [
+                'subject' => $config['subject'],
+                'publicKey' => $config['public_key'],
+                'privateKey' => $config['private_key'],
+            ],
+        ], ['TTL' => 60, 'urgency' => 'low']);
+        foreach ($subscriptions as $subscription) {
+            $unread = $db->prepare('SELECT COUNT(*) FROM (
+                SELECT e.id FROM audit_events e
+                WHERE e.tenant_id = ? AND e.actor_user_id <> ?
+                ORDER BY e.created_at DESC, e.id DESC LIMIT 40
+            ) recent
+            LEFT JOIN audit_event_reads r ON r.event_id = recent.id AND r.user_id = ?
+            WHERE r.read_at IS NULL AND r.deleted_at IS NULL');
+            $unread->execute([$tenantId, $subscription['user_id'], $subscription['user_id']]);
+            $payload = json_encode([
+                'title' => 'FeWoDashboard',
+                'body' => 'Es gibt neue Aktivitäten.',
+                'count' => (int)$unread->fetchColumn(),
+            ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $webPush->queueNotification(
+                \Minishlink\WebPush\Subscription::create([
+                    'endpoint' => $subscription['endpoint'],
+                    'keys' => ['p256dh' => $subscription['p256dh'], 'auth' => $subscription['auth']],
+                ]),
+                $payload
+            );
+        }
+        foreach ($webPush->flush() as $report) {
+            if ($report->isSubscriptionExpired()) {
+                $db->prepare('DELETE FROM push_subscriptions WHERE endpoint = ?')->execute([$report->getEndpoint()]);
+            }
+        }
+    } catch (Throwable) {
+        error_log('Web Push delivery failed.');
+    }
+}
