@@ -8,6 +8,11 @@ import { build } from 'vite';
 
 const directory = await mkdtemp(resolve('.deployment-test-'));
 try {
+  const cleanupWorkflow = await readFile(new URL('../.github/workflows/cleanup-pr.yml', import.meta.url), 'utf8');
+  assert.match(cleanupWorkflow, /  pull_request:\n    types: \[closed\]/, 'Closed PR cleanup uses the pull_request event');
+  assert.doesNotMatch(cleanupWorkflow, /pull_request_target/, 'Cleanup workflow avoids the deprecated pull_request_target event');
+  assert.match(cleanupWorkflow, /^    if: github\.event\.pull_request\.head\.repo\.full_name == github\.repository\s*$/m, 'Cleanup runs for closed PRs from this repository regardless of merge status');
+
   const workflow = await readFile(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const prodDeploy = workflow.split('\n  deploy:\n')[1]?.split('\n  build-pr:\n')[0];
   assert.ok(prodDeploy, 'Production deploy job exists');

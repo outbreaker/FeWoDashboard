@@ -42,7 +42,7 @@ Der bestehende DEV-Speicherpfad `/www/salzkieferdashboardtest/storage` bleibt un
 
 MySQL-DDL wird nicht transaktional ausgeführt. Die Google-Anmeldemigration prüft daher vorhandene Indizes vor dem Anlegen/Löschen, damit ein bereits geändertes DEV-Schema oder eine teilweise ausgeführte Migration erneut verarbeitet werden kann. CI prüft diese Zustände und Wiederholungen gegen einen isolierten MySQL-8-Service.
 
-Nach dem Merge eines Repository-PRs entfernt `cleanup-pr.yml` ausschließlich dessen `pr-<PR-Nummer>`-Ordner einschließlich der PR-Konfiguration per FTPS aus dem DEV-Webspace. Der Cleanup verwendet die FTPS-Secrets und Freigaben des Environments `DEV`, führt keinen PR-Code aus und ist mit DEV-Deployments serialisiert. Bereits geschlossene PRs werden nicht erneut hochgeladen; ohne Merge geschlossene PRs behalten ihre Vorschau. Die gemeinsame DEV-Datenbank und andere Vorschauordner bleiben unverändert.
+Beim Schließen eines Repository-PRs – unabhängig davon, ob er gemergt wurde – entfernt `cleanup-pr.yml` ausschließlich dessen `pr-<PR-Nummer>`-Ordner einschließlich der PR-Konfiguration per FTPS aus dem DEV-Webspace. Der Cleanup verwendet die FTPS-Secrets und Freigaben des Environments `DEV`, führt keinen PR-Code aus und ist mit DEV-Deployments serialisiert. Bereits geschlossene PRs werden nicht erneut hochgeladen. Die gemeinsame DEV-Datenbank und andere Vorschauordner bleiben unverändert.
 
 ## Enthaltene Funktionen
 
