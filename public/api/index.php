@@ -396,7 +396,10 @@ try {
     }
 
     if ($path === '/logout' && $method === 'POST') {
-        $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([$userId]);
+        $sessionUserId = filter_var($_SESSION['user']['id'] ?? null, FILTER_VALIDATE_INT);
+        if ($sessionUserId !== false && $sessionUserId > 0) {
+            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([$sessionUserId]);
+        }
         $_SESSION = [];
         session_destroy();
         respond(['ok' => true]);

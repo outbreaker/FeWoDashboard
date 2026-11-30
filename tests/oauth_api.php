@@ -166,7 +166,10 @@ try {
     $equal('Alias saved and normalized', $request('/account/google-email', 'PUT', $alias)['data']['google_login_email'], 'extra@googlemail.com');
     $equal('Own alias returned', $request('/account/google-email')['data']['google_login_email'], 'extra@googlemail.com');
     $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true])['status'], 409);
+    $subscription = $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth) VALUES (?, ?, ?, ?, ?)');
+    $subscription->execute([$adminId, 'https://fcm.googleapis.com/fcm/send/test', hash('sha256', 'https://fcm.googleapis.com/fcm/send/test'), 'test-key', 'test-auth']);
     $request('/logout', 'POST', []);
+    $equal('Logout deletes the session user push subscriptions', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ' . (int)$adminId)->fetchColumn(), 0);
     $cookies = [];
     $request('/session');
     $equal('Additional address login succeeds', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
@@ -230,6 +233,8 @@ try {
     $equal('Primary email unchanged', $request('/account/google-email')['data']['email'], 'admin@example.test');
     $request('/logout', 'POST', []);
     $cookies = [];
+    $request('/session');
+    $equal('Anonymous logout remains successful', $request('/logout', 'POST', [])['status'], 200);
     $request('/session');
     $equal('Anonymous alias lookup rejected', $request('/account/google-email')['status'], 401);
     $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
