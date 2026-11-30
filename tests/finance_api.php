@@ -309,7 +309,7 @@ try {
     $request('/transactions', 201, 'POST', ['property_id' => 1, 'kind' => 'expense', 'category' => 'Painting', 'amount' => 20, 'transaction_date' => sprintf('%04d-06-01', $futureLabelYear), 'label' => 'Modernisierung']);
     $labelRows = $request('/transactions?property_id=1')['label_totals'];
     $labelRows = array_values(array_filter($labelRows, static fn(array $row): bool => $row['label'] === 'Modernisierung'));
-    $equal('Label totals include values by year and all years', array_map(static fn(array $row): array => [(int)$row['year'], (float)$row['total']], $labelRows), [[(int)date('Y'), 56.78], [$futureLabelYear, 20]]);
+    $equal('Label totals subtract expenses and include values by year', array_map(static fn(array $row): array => [(int)$row['year'], (float)$row['total']], $labelRows), [[(int)date('Y'), 56.78], [$futureLabelYear, -20]]);
     $equal('Transaction list can be filtered by label', count($request('/transactions?property_id=1&label=Modernisierung')['transactions']), 2);
     $legacyUpdate = $updatedTransaction;
     unset($legacyUpdate['label']);
@@ -383,10 +383,10 @@ try {
     $equal('Labels from other properties remain available despite date and label filters', $request('/transactions?tenant_id=1&property_id=1&year=2000&month=1&label=Absent')['available_labels'], ['Förderung', 'Modernisierung', 'Renovierung']);
     $equal('Label totals stay scoped to the selected property', in_array('Förderung', array_column($request('/transactions?property_id=1')['label_totals'], 'label'), true), false);
     $multiTotals = array_values(array_filter($request('/transactions?property_id=2')['label_totals'], static fn(array $row): bool => in_array($row['label'], ['Förderung', 'Renovierung'], true)));
-    $equal('Each label gets the full transaction amount separately', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $multiTotals), [['Förderung', 10.0], ['Renovierung', 10.0]]);
+    $equal('Each label subtracts the full expense amount separately', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $multiTotals), [['Förderung', -10.0], ['Renovierung', -10.0]]);
     $secondMultiId = $request('/transactions', 201, 'POST', [...$multiInput, 'kind' => 'income', 'amount' => 6, 'labels' => ['Förderung', 'Renovierung']], 'finance-editor')['id'];
     $sharedTotals = array_values(array_filter($request('/transactions?property_id=2')['label_totals'], static fn(array $row): bool => in_array($row['label'], ['Förderung', 'Renovierung'], true)));
-    $equal('Shared labels aggregate independently of label order', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $sharedTotals), [['Förderung', 16.0], ['Renovierung', 16.0]]);
+    $equal('Shared labels subtract expenses independently of label order', array_map(static fn(array $row): array => [$row['label'], (float)$row['total']], $sharedTotals), [['Förderung', -4.0], ['Renovierung', -4.0]]);
     $equal('Both transaction kinds are subtotaled separately for the label', array_map(static fn(array $row): array => [(float)$row['income'], (float)$row['expense']], $sharedTotals), [[6.0, 10.0], [6.0, 10.0]]);
     $request("/transactions/$secondMultiId", 200, 'DELETE', session: 'finance-editor');
     $csvRow = array_values(array_filter($request('/export.csv?tenant_id=1', csv: true), static fn(array $row): bool => ($row[3] ?? '') === 'Multiple labels'))[0];
