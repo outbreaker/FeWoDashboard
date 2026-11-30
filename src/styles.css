@@ -480,6 +480,7 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 
 .modal-backdrop { position: fixed; z-index: 5; inset: 0; display: grid; place-items: center; padding: 18px; overflow-y: auto; align-items: start; background: #1d2b2580; }
 .modal { position: relative; width: min(460px, 100%); padding: 30px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: auto; box-shadow: 0 20px 70px #12231d30; }
+.tenant-label-modal { width: min(620px, 100%); max-height: calc(100vh - 36px); overflow-y: auto; }
 .modal-close { position: absolute; top: 14px; right: 15px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: #f3f5f2; color: #69766e; font-size: 20px; }
 .modal h2 { margin: 8px 0 5px; font: 500 23px var(--serif); }
 .muted { color: #8b9690; font-size: 11px; }

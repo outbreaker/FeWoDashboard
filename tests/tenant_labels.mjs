@@ -9,6 +9,8 @@ const [panel, app] = await Promise.all([
 assert.match(panel, /tenant\.status === 'active' && \(tenant\.role === 'owner' \|\| tenant\.role === 'user'\) && <button[\s\S]*?>Labels verwalten/);
 assert.match(panel, /const labelTenant = tenants\.find\(\(tenant\) => tenant\.id === labelTenantId && tenant\.status === 'active' && \(tenant\.role === 'owner' \|\| tenant\.role === 'user'\)\)/);
 assert.match(panel, /<TenantLabels key=\{labelTenant\.id\}/);
+assert.match(panel, /className="modal-backdrop" onMouseDown=\{\(event\) => \{ if \(event\.target === event\.currentTarget\) onClose\(\); \}\}[\s\S]*?className="modal tenant-label-modal" role="dialog" aria-modal="true" aria-labelledby="tenant-label-title"/);
+assert.match(panel, /<h2 id="tenant-label-title">Labels – \{tenant\.name\}<\/h2>/);
 assert.match(panel, /api<\{ labels: string\[\] \}>\(`\/tenants\/\$\{tenant\.id\}\/labels`\)/);
 assert.match(panel, /api\(`\/tenants\/\$\{tenant\.id\}\/labels`, 'DELETE', \{ label \}\)/);
 assert.match(panel, /window\.confirm\(`Label „\$\{label\}“ aus allen Buchungen dieses Mandanten entfernen\? Die Buchungen selbst werden nicht gelöscht\.`\)/);

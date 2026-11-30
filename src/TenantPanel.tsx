@@ -269,13 +269,17 @@ function TenantLabels({ tenant, onClose, onDeleted }: {
     }
   };
 
-  return <section className="panel admin-section">
-    <div className="panel-heading"><h2>Labels – {tenant.name}</h2><button className="text-button" onClick={onClose}>Schließen</button></div>
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="modal tenant-label-modal" role="dialog" aria-modal="true" aria-labelledby="tenant-label-title">
+      <button type="button" className="modal-close" onClick={onClose} aria-label="Schließen">×</button>
+      <span className="eyebrow">MANDANTENVERWALTUNG</span>
+      <h2 id="tenant-label-title">Labels – {tenant.name}</h2>
     <p className="muted">Beim Löschen wird das Label aus allen Buchungen dieses Mandanten entfernt. Die Buchungen bleiben erhalten.</p>
     {loading && <p role="status">Labels werden geladen …</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {error && !deleting && <button className="button button-light" onClick={() => setReload((value) => value + 1)}>Labels erneut laden</button>}
     {!loading && !error && labels.length === 0 && <p>Keine Labels vorhanden.</p>}
     {!loading && labels.length > 0 && <div className="table-scroll"><table><thead><tr><th>Label</th><th /></tr></thead><tbody>{labels.map((label) => <tr key={label}><td>{label}</td><td><button className="text-button" disabled={deleting} aria-label={`Label ${label} löschen`} onClick={() => void remove(label)}>Löschen</button></td></tr>)}</tbody></table></div>}
-  </section>;
+    </section>
+  </div>;
 }
