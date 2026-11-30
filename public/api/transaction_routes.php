@@ -98,7 +98,8 @@ function handle_transaction_list_routes(string $path, string $method, PDO $db, a
         $yearExpression = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
             ? "CAST(strftime('%Y', t.transaction_date) AS INTEGER)"
             : 'YEAR(t.transaction_date)';
-        $labelQuery = "SELECT tl.label, {$yearExpression} AS year, SUM(t.amount) AS total,
+        $labelQuery = "SELECT tl.label, {$yearExpression} AS year,
+            SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE -t.amount END) AS total,
             SUM(CASE WHEN t.kind = 'income' THEN t.amount ELSE 0 END) AS income,
             SUM(CASE WHEN t.kind = 'expense' THEN t.amount ELSE 0 END) AS expense
             FROM transactions t JOIN transaction_labels tl ON tl.transaction_id = t.id WHERE t.property_id IN ({$visiblePropertySql})";
