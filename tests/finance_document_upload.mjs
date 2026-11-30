@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const [views, styles, app, api] = await Promise.all([
-  readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
-  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/api.ts', import.meta.url), 'utf8'),
 ]);
 
@@ -46,14 +46,15 @@ assert.match(app, /updateNotifications\('delete'\)/);
 assert.match(app, /\/notifications\/read-all/);
 assert.match(app, /setAppBadge\?\.\(unreadNotifications\)/);
 assert.match(app, /setView\(notification\.entity_type === 'document' \? 'documents' : 'finances'\)/);
-assert.match(app, /aria-label="Dokument hinterlegt"/);
+const transactionTable = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
+assert.match(transactionTable, /aria-label="Dokument hinterlegt"/);
 assert.match(app, /detailTransaction\.document_id \? <a className="button button-dark" href=\{apiUrl\(`\/documents\/\$\{detailTransaction\.document_id\}\/download`\)\}>Download<\/a>/);
 assert.match(styles, /\.button-dark \{[^}]*background: #50694c; color: #fffdf8;/);
 assert.match(app, /Kein Dokument hinterlegt/);
 assert.match(app, /onClick=\{\(\) => editTransaction\(detailTransaction\)\}/);
 assert.match(app, /onClick=\{\(\) => void deleteTransaction\(detailTransaction\)\}/);
 assert.match(app, /detailTransaction\?\.id === transaction\.id\) setDetailTransaction\(null\)/);
-assert.match(app, /event\.stopPropagation\(\)/);
+assert.match(transactionTable, /event\.stopPropagation\(\)/);
 assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}/);
 assert.match(views, /className="document-open" onClick=\{\(\) => setDetailDocument\(document\)\}>[\s\S]*?<span className="document-icon">[\s\S]*?<span className="document-copy"><strong>\{document\.original_name\}<\/strong><small>[\s\S]*?<\/small>[\s\S]*?<\/button>\s*\{canRead\(document\)/);
 assert.match(styles, /\.document-open \{[^}]*display: flex; flex: 1;/);

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const [app, styles] = await Promise.all([
-  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
 ]);
 
-const transactionTable = app.match(/function TransactionTable\([\s\S]*?(?=\nfunction Modal)/)?.[0];
+const transactionTable = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
 assert.ok(transactionTable);
 assert.match(transactionTable, /className="transaction-table"/);
 assert.match(transactionTable, /className="transaction-category-label">\{transaction\.category\}/);

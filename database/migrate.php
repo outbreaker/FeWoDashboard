@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-$driver = getenv('DB_DRIVER') ?: 'mysql';
 $bootstrap = getenv('FEWODASHBOARD_API_BOOTSTRAP') ?: __DIR__ . '/../public/api/bootstrap.php';
 require_once $bootstrap;
+$driver = getenv('DB_DRIVER') ?: 'mysql';
 $pdo = database();
 $pdo->exec('CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(255) PRIMARY KEY, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)');
 

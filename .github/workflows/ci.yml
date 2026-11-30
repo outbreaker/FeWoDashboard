@@ -30,6 +30,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Install frontend dependencies
+        run: npm ci
       - name: Validate PHP
         run: |
           php -v
@@ -43,8 +45,6 @@ jobs:
           MYSQL_TEST_USER: root
           MYSQL_TEST_PASSWORD: local-migration-test
         run: php tests/mysql_migrations.php
-      - name: Install frontend dependencies
-        run: npm ci
       - name: Check dependency advisories
         run: npm audit --audit-level=moderate
       - name: Build frontend

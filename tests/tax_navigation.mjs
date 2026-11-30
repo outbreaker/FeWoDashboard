@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const [features, app, travel, styles] = await Promise.all([
-  readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8'),
-  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/TravelPanel.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
 ]);
+const featureRouter = await readFile(new URL('../src/FeatureViews.tsx', import.meta.url), 'utf8');
 const taxView = features.slice(features.indexOf('function TaxView('), features.indexOf('function TaxReportTable('));
 const header = taxView.match(/<FeatureHeading[\s\S]*? \/>/)?.[0] ?? '';
 const selector = taxView.match(/<label className="tax-detail-selector">[\s\S]*?<\/label>/)?.[0] ?? '';
@@ -49,7 +50,7 @@ for (const metric of ['data.income', 'data.deductible_expenses', 'data.afa_total
 for (const page of ['summary', 'groups', 'occupancy', 'travel', 'afa', 'loans', 'property-tax', 'profile']) assert.ok(features.includes(`page === '${page}'`), `${page} has content`);
 assert.match(features, /<div hidden=\{page !== 'forecast'\}>[\s\S]*?<TaxForecast key=\{`\$\{tenantId\}:\$\{yearInput\}:\$\{selectedProperty\}`\}/);
 assert.match(features, /<div hidden=\{page !== 'travel'\}>\{travelVisited && validYear && <TravelPanel dataRevision=\{dataRevision\}/);
-assert.match(features, /return <TaxView key=\{tenantId\}/);
+assert.match(featureRouter, /return <TaxView key=\{tenantId\}/);
 assert.match(app, /view === 'trip' && tripReturnView === 'tax'\)\) && <div hidden=\{view !== 'tax'\}>/);
 assert.match(app, /setView\(tripReturnView\)/);
 assert.match(app, /className="page-content" key=\{selectedTenant \?\? 'none'\}/);

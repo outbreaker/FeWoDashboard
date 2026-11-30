@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 const [legal, entry, app] = await Promise.all([
   readFile(new URL('../src/LegalPages.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/main.tsx', import.meta.url), 'utf8'),
-  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/AuthScreen.tsx', import.meta.url), 'utf8'),
 ]);
 const registrationAckStart = app.lastIndexOf('{isRegister && <>', app.indexOf('name="privacy_policy_accepted"'));
 const registrationAckFields = app.slice(registrationAckStart, app.indexOf('{error &&', registrationAckStart));

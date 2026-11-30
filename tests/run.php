@@ -54,6 +54,39 @@ proc_close($process);
 unlink($configPath);
 $cases[] = ['empty Maps key environment falls back to protected config', $configuredMapsKey, 'configured-test-key'];
 
+$migrationDatabasePath = tempnam(sys_get_temp_dir(), 'fewodashboard-migrations-');
+$migrationConfigPath = tempnam(sys_get_temp_dir(), 'fewodashboard-config-');
+file_put_contents($migrationConfigPath, "<?php return ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => " . var_export($migrationDatabasePath, true) . "];");
+$migrationEnvironment = array_merge(getenv(), [
+    'FEWODASHBOARD_CONFIG' => $migrationConfigPath,
+    'DB_DRIVER' => '',
+    'DB_DATABASE' => '',
+]);
+$process = proc_open(
+    [PHP_BINARY, __DIR__ . '/../database/migrate.php'],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $pipes,
+    null,
+    $migrationEnvironment
+);
+fclose($pipes[0]);
+stream_get_contents($pipes[1]);
+fclose($pipes[1]);
+$migrationError = stream_get_contents($pipes[2]);
+fclose($pipes[2]);
+$migrationExitCode = proc_close($process);
+$cases[] = ['migrator honors SQLite driver from protected config', $migrationExitCode, 0];
+if ($migrationExitCode === 0) {
+    $migrationDb = new PDO('sqlite:' . $migrationDatabasePath);
+    $appliedMigrations = (int)$migrationDb->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn();
+    $sqliteMigrationCount = count(glob(__DIR__ . '/../database/migrations/*.sqlite.sql') ?: []);
+    $cases[] = ['migrator applies the SQLite migration set from protected config', $appliedMigrations, $sqliteMigrationCount];
+} else {
+    $cases[] = ['migration config error output is empty after successful run', $migrationError, ''];
+}
+unlink($migrationConfigPath);
+unlink($migrationDatabasePath);
+
 $configPath = tempnam(sys_get_temp_dir(), 'fewodashboard-config-');
 file_put_contents($configPath, "<?php return ['APP_STORAGE_PATH' => application_root() . '/storage'];");
 foreach (['' => dirname(__DIR__) . '/public/storage', '/configured/override' => '/configured/override'] as $environmentPath => $expectedPath) {
