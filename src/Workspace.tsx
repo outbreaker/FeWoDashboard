@@ -519,6 +519,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
 
         <div className="page-content" key={selectedTenant ?? 'none'}>
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
+          {(tenantReady && canAccessTenantData) || ['settings', 'admin', 'tenants'].includes(view) ? <>
           <section className="page-heading">
             <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
             {!managementView && <div className="heading-actions">
@@ -585,6 +586,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
 
           <div className="page-footnote"><span>✳</span> Deine Daten sehen nur du und von dir freigegebene Nutzer.</div>
           <footer><LegalLinks /><DeploymentTimestamp /></footer>
+          </> : !error && <p role="status">Mandanten werden geladen …</p>}
         </div>
       </main>
 

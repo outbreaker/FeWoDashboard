@@ -52,6 +52,9 @@ assert.match(app, /candidate === 'admin' && user\.role !== 'admin'/);
 assert.match(app, /tenantReady && !canAccessTenantData && !\['settings', 'admin', 'tenants'\]\.includes\(candidate\)/);
 assert.match(app, /setRequestedView\(normalizeView\(getUrlView\(\)\)\)/);
 assert.match(app, /if \(view !== requestedView\) setRequestedView\(view\)/);
+const pageContent = app.slice(app.indexOf('<div className="page-content"'), app.indexOf('</main>'));
+assert.match(pageContent, /\{\(tenantReady && canAccessTenantData\) \|\| \['settings', 'admin', 'tenants'\]\.includes\(view\) \? <>[\s\S]*<FeatureViews tenantId=\{selectedTenant\}[\s\S]*<FeatureViews tenantId=\{selectedTenant\} view="tax"[\s\S]*<\/> : !error && <p role="status">Mandanten werden geladen …<\/p>\}/);
+assert.match(app, /<div className="page-content" key=\{selectedTenant \?\? 'none'\}>/);
 
 const authScreen = await readFile(new URL('../src/AuthScreen.tsx', import.meta.url), 'utf8');
 assert.match(authScreen, /oauthReturnViews\.includes\(view\)/);
