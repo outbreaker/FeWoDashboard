@@ -1,4 +1,4 @@
-name: Clean up merged PR preview
+name: Clean up closed PR preview
 
 on:
   pull_request:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   cleanup-pr:
-    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     concurrency:
       group: dev-deploy
@@ -23,7 +23,7 @@ jobs:
       FTP_TARGET_DIR: ${{ secrets.FTP_TARGET_DIR || secrets.FTP_DIR }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
-      - name: Delete merged PR directory over FTPS
+      - name: Delete closed PR directory over FTPS
         run: |
           : "${FTP_HOST:?Missing FTP_HOST secret}"
           : "${FTP_USER:?Missing FTP_USER secret}"
