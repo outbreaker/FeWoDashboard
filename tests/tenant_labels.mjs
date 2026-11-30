@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [panel, app] = await Promise.all([
+const [panel, app, styles] = await Promise.all([
   readFile(new URL('../src/TenantPanel.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
 ]);
 
-assert.match(panel, /tenant\.status === 'active' && \(tenant\.role === 'owner' \|\| tenant\.role === 'user'\) && <button[\s\S]*?>Labels verwalten/);
+assert.match(panel, /\(tenant\.role === 'owner' \|\| isAdmin\) && <button type="button" className="icon-button" title="Mandant verwalten" aria-label=\{`Mandant \$\{tenant\.name\} verwalten`\} onClick=\{\(\) => openTenantManagement\(tenant\.id\)\}><svg[^>]*aria-hidden="true"/);
+assert.match(panel, /tenant\.status === 'active' && \(tenant\.role === 'owner' \|\| tenant\.role === 'user'\) && <button type="button" className="icon-button" title="Labels verwalten" aria-label=\{`Labels für \$\{tenant\.name\} verwalten`\} onClick=\{\(\) => setLabelTenantId\(tenant\.id\)\}><svg[^>]*aria-hidden="true"/);
+assert.match(styles, /\.tenant-table-actions \{ display: flex; gap: 6px; \}/);
+assert.match(styles, /\.tenant-table-actions \.icon-button \{ flex: 0 0 36px; width: 36px; height: 36px; \}/);
 assert.match(panel, /const labelTenant = tenants\.find\(\(tenant\) => tenant\.id === labelTenantId && tenant\.status === 'active' && \(tenant\.role === 'owner' \|\| tenant\.role === 'user'\)\)/);
 assert.match(panel, /<TenantLabels key=\{labelTenant\.id\}/);
 assert.match(panel, /className="modal-backdrop" onMouseDown=\{\(event\) => \{ if \(event\.target === event\.currentTarget\) onClose\(\); \}\}[\s\S]*?className="modal tenant-label-modal" role="dialog" aria-modal="true" aria-labelledby="tenant-label-title"/);
