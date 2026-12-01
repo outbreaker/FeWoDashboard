@@ -55,6 +55,8 @@ $db->exec('INSERT INTO users (id) VALUES (1), (2)');
 $db->exec('INSERT INTO tenants (id) VALUES (11), (12)');
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/032_push_subscriptions.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_subscription_tenants.sqlite.sql'));
+$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, property_id INTEGER, actor_user_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, created_at TEXT)');
+$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sqlite.sql'));
 $assert('Authenticated user can save a push subscription', save_push_subscription($db, 1, 11, $parsedSubscription), true);
 $updated = $parsedSubscription;
 $updated['auth'] = $base64url(str_repeat("\x03", 16));
@@ -62,7 +64,6 @@ $assert('Same user can refresh subscription keys', save_push_subscription($db, 1
 $assert('Tenant switching updates the subscription scope', (int)$db->query('SELECT tenant_id FROM push_subscriptions')->fetchColumn(), 12);
 $assert('Another user cannot claim the same endpoint', save_push_subscription($db, 2, 11, $parsedSubscription), false);
 $assert('Subscription remains owned by its original user', (int)$db->query('SELECT user_id FROM push_subscriptions')->fetchColumn(), 1);
-$db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, actor_user_id INTEGER, created_at TEXT)');
 $db->exec('CREATE TABLE audit_event_reads (event_id INTEGER, user_id INTEGER, read_at TEXT, deleted_at TEXT, PRIMARY KEY (event_id, user_id))');
 $db->exec("INSERT INTO audit_events (id, tenant_id, actor_user_id, created_at) VALUES (1, 11, 1, '2026-01-01')");
 for ($eventId = 2; $eventId <= 41; $eventId++) {
@@ -72,6 +73,29 @@ for ($eventId = 2; $eventId <= 41; $eventId++) {
 $db->exec("INSERT INTO audit_events (id, tenant_id, actor_user_id, created_at) VALUES (42, 11, 1, '2026-01-04'), (43, 12, 1, '2026-01-04'), (44, 11, 2, '2026-01-04')");
 $db->exec("INSERT INTO audit_event_reads (event_id, user_id, read_at) VALUES (42, 2, '2026-01-05')");
 $assert('Unread count filters deleted events before the latest-40 limit', push_unread_count($db, 11, 2), 1);
+$db->beginTransaction();
+$db->exec("INSERT INTO audit_events (id, tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (100, 11, 1, 1, 'transaction', 100, 'created')");
+enqueue_push_notification($db, 100);
+$assert('Push job is inserted with the audit event transaction', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 100')->fetchColumn(), 1);
+$db->rollBack();
+$assert('Rolled-back audit transaction removes both event and push job', [
+    (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE id = 100')->fetchColumn(),
+    (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 100')->fetchColumn(),
+], [0, 0]);
+enqueue_push_notification($db, 1);
+$claimed = claim_push_notifications($db, 1);
+$assert('Worker claims only a ready event with its tenant scope', [(int)$claimed[0]['event_id'], (int)$claimed[0]['tenant_id'], (int)$claimed[0]['actor_user_id']], [1, 11, 1]);
+$assert('A live claim is not returned to a concurrent worker', claim_push_notifications($db, 1), []);
+finish_push_notification($db, 1, $claimed[0]['lock_token'], false, (int)$claimed[0]['attempts']);
+$assert('Failed push jobs return to pending with an incremented attempt', [$db->query('SELECT status FROM push_notification_queue WHERE event_id = 1')->fetchColumn(), (int)$db->query('SELECT attempts FROM push_notification_queue WHERE event_id = 1')->fetchColumn()], ['pending', 1]);
+$db->exec("UPDATE push_notification_queue SET available_at = CURRENT_TIMESTAMP WHERE event_id = 1");
+$claimed = claim_push_notifications($db, 1);
+finish_push_notification($db, 1, $claimed[0]['lock_token'], true, (int)$claimed[0]['attempts']);
+$assert('Successfully delivered push job is removed from the queue', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 1')->fetchColumn(), 0);
+$db->exec("INSERT INTO push_notification_queue (event_id, attempts) VALUES (2, 7)");
+$claimed = claim_push_notifications($db, 1);
+finish_push_notification($db, 2, $claimed[0]['lock_token'], false, (int)$claimed[0]['attempts']);
+$assert('Exhausted push jobs are retained as failed', $db->query('SELECT status FROM push_notification_queue WHERE event_id = 2')->fetchColumn(), 'failed');
 $db->exec('DELETE FROM users WHERE id = 1');
 $assert('Deleting a user cascades to its push subscriptions', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions')->fetchColumn(), 0);
 

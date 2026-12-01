@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [worker, client, control, api, vite, workflow, workspace, app, helpers, dockerfile, migration, readme] = await Promise.all([
+const [worker, client, control, api, vite, workflow, workspace, app, helpers, dockerfile, migration, readme, audit, workerScript, transactionRoutes, documentRoutes, queueMigration] = await Promise.all([
   readFile(new URL('../static/push-sw.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/pushNotifications.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/PushNotificationControl.tsx', import.meta.url), 'utf8'),
@@ -14,13 +14,21 @@ const [worker, client, control, api, vite, workflow, workspace, app, helpers, do
   readFile(new URL('../Dockerfile', import.meta.url), 'utf8'),
   readFile(new URL('../database/migrations/033_push_subscription_tenants.sql', import.meta.url), 'utf8'),
   readFile(new URL('../README.md', import.meta.url), 'utf8'),
+  readFile(new URL('../public/api/audit_helpers.php', import.meta.url), 'utf8'),
+  readFile(new URL('../public/api/process_push_queue.php', import.meta.url), 'utf8'),
+  readFile(new URL('../public/api/transaction_routes.php', import.meta.url), 'utf8'),
+  readFile(new URL('../public/api/document_routes.php', import.meta.url), 'utf8'),
+  readFile(new URL('../database/migrations/034_push_notification_queue.sql', import.meta.url), 'utf8'),
 ]);
 
 assert.match(worker, /addEventListener\('push'/);
 assert.match(worker, /setAppBadge\(count\)/);
 assert.match(worker, /showNotification\(title/);
 assert.match(worker, /addEventListener\('notificationclick'/);
-assert.match(worker, /openWindow\(self\.registration\.scope\)/);
+assert.match(worker, /openWindow\(targetUrl\.href\)/);
+assert.match(worker, /payload\.tenantId/);
+assert.match(worker, /data: \{ count, tenantId, eventId: payload\.eventId/);
+assert.match(worker, /targetUrl\.searchParams\.set\('tenant_id'/);
 assert.match(client, /register\(`\$\{import\.meta\.env\.BASE_URL\}push-sw\.js`/);
 assert.match(client, /scope: import\.meta\.env\.BASE_URL/);
 assert.match(client, /Notification\.requestPermission\(\)/);
@@ -46,6 +54,8 @@ assert.match(api, /DELETE FROM push_subscriptions WHERE user_id = \? AND endpoin
 assert.match(vite, /publicDir: 'static'/);
 assert.match(workflow, /VAPID_PRIVATE_KEY/);
 assert.match(workspace, /syncPushSubscriptionTenant\(selectedTenant\)/);
+assert.match(workspace, /notificationsTenant !== selectedTenant/);
+assert.match(workspace, /clearTenantPushNotifications\(selectedTenant/);
 assert.doesNotMatch(workspace, /if \(document\.visibilityState !== 'visible'\) return/);
 assert.match(app, /disablePushNotifications\(\)/);
 assert.match(app, /currentPushSubscriptionEndpoint\(\)/);
@@ -59,6 +69,18 @@ assert.match(helpers, /s\.tenant_id = \?/);
 assert.match(helpers, /new \\GuzzleHttp\\Client/);
 assert.match(helpers, /\\Http\\Adapter\\Guzzle7\\Client::createWithConfig/);
 assert.match(helpers, /\$httpClient, null, null, \$asyncClient/);
+assert.match(helpers, /function claim_push_notifications/);
+assert.match(helpers, /function finish_push_notification/);
+assert.match(helpers, /q\.lock_token = \?/);
+assert.match(audit, /enqueue_push_notification\(\$db, \$eventId\)/);
+assert.match(workerScript, /PHP_SAPI !== 'cli'/);
+assert.match(workerScript, /claim_push_notifications\(\$db\)/);
+assert.doesNotMatch(transactionRoutes, /send_tenant_push_notifications/);
+assert.doesNotMatch(documentRoutes, /send_tenant_push_notifications/);
+assert.match(queueMigration, /REFERENCES audit_events\(id\) ON DELETE CASCADE/);
+assert.match(queueMigration, /push_notification_queue_ready_idx/);
+assert.match(api, /DELETE FROM push_subscriptions WHERE user_id = \?/);
+assert.match(readme, /public\/api\/process_push_queue\.php/);
 assert.match(dockerfile, /composer install/);
 assert.match(dockerfile, /libonig5/);
 assert.match(migration, /tenant_id/);

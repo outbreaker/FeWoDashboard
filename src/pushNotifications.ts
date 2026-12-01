@@ -86,6 +86,19 @@ export async function currentPushSubscriptionEndpoint(): Promise<string | null> 
   return subscription?.endpoint ?? null;
 }
 
+export async function clearTenantPushNotifications(tenantId: number, isCurrent: () => boolean): Promise<void> {
+  if (!('serviceWorker' in navigator)) return;
+  const scopeUrl = new URL(import.meta.env.BASE_URL, window.location.origin).href;
+  const registration = await navigator.serviceWorker.getRegistration(scopeUrl);
+  if (!isCurrent() || !registration || typeof registration.getNotifications !== 'function') return;
+  const notifications = await registration.getNotifications();
+  if (!isCurrent()) return;
+  for (const notification of notifications) {
+    const data = notification.data as { tenantId?: unknown } | null;
+    if (data?.tenantId === tenantId) notification.close();
+  }
+}
+
 export async function syncPushSubscriptionTenant(tenantId: number | null): Promise<void> {
   if (!pushSupported() || Notification.permission !== 'granted') return;
   const registration = await registerPushServiceWorker();

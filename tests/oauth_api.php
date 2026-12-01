@@ -152,11 +152,15 @@ try {
     ];
     $equal('Password change requires matching new passwords', $request('/account/password', 'PUT', array_replace($changePassword, ['password_confirmation' => 'DifferentPassword123!']))['status'], 422);
     $equal('Password change verifies current password', $request('/account/password', 'PUT', array_replace($changePassword, ['current_password' => 'wrong']))['status'], 403);
+    $passwordChangeEndpoint = 'https://fcm.googleapis.com/fcm/send/password-change';
+    $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$adminId, $passwordChangeEndpoint, hash('sha256', $passwordChangeEndpoint), 'test-key', 'test-auth']);
     $equal('Password change succeeds', $request('/account/password', 'PUT', $changePassword)['status'], 200);
     $changedHash = $db->query('SELECT password_hash FROM users WHERE id = ' . (int)$adminId)->fetchColumn();
     $equal('New password stored', password_verify($changePassword['password'], $changedHash), true);
     $equal('Old password removed', password_verify($password, $changedHash), false);
     $equal('Password change increments session version', (int)$db->query('SELECT session_version FROM users WHERE id = ' . (int)$adminId)->fetchColumn(), 1);
+    $equal('Password change revokes all push subscriptions', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ' . (int)$adminId)->fetchColumn(), 0);
     $equal('Password change keeps current session active', $request('/session')['data']['user']['id'], $adminId);
     $password = $changePassword['password'];
     $alias = ['google_login_email' => 'Extra@Googlemail.com', 'password' => $password];
@@ -218,10 +222,14 @@ try {
     $equal('Google password is not empty', password_verify('', $hash), false);
     $equal('Google password is not the other account password', password_verify($password, $hash), false);
     $token = str_repeat('a', 43);
+    $resetEndpoint = 'https://fcm.googleapis.com/fcm/send/password-reset';
+    $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth) VALUES (?, ?, ?, ?, ?)')
+        ->execute([(int)$pending['id'], $resetEndpoint, hash('sha256', $resetEndpoint), 'test-key', 'test-auth']);
     $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')->execute([$pending['id'], hash('sha256', $token), date('Y-m-d H:i:s', time() + 3600)]);
     $equal('Password reset requires matching passwords', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password, 'password_confirmation' => 'DifferentPassword123!'])['status'], 422);
     $equal('Google account can set a password via reset', $request('/password-reset/confirm', 'POST', ['token' => $token, 'password' => $password, 'password_confirmation' => $password])['status'], 200);
     $equal('Password reset increments session version', (int)$db->query('SELECT session_version FROM users WHERE id = ' . (int)$pending['id'])->fetchColumn(), 1);
+    $equal('Password reset revokes all push subscriptions', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ' . (int)$pending['id'])->fetchColumn(), 0);
     $equal('Password reset invalidates existing session', $request('/session')['data']['user'], null);
     $equal('Google account password login remains active', $request('/login', 'POST', ['email' => 'extra@googlemail.com', 'password' => $password])['data']['user']['account_status'], 'active');
     $request('/session');

@@ -19,7 +19,7 @@ import { LegalLinks } from './LegalPages';
 import { findHelpPages, HelpDestination } from './helpSearch';
 import LabelInput from './LabelInput';
 import PushNotificationControl from './PushNotificationControl';
-import { syncPushSubscriptionTenant } from './pushNotifications';
+import { clearTenantPushNotifications, syncPushSubscriptionTenant } from './pushNotifications';
 import TransactionTable from './TransactionTable';
 import Modal from './WorkspaceModal';
 
@@ -64,6 +64,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const [labelTotals, setLabelTotals] = useState<LabelTotal[]>([]);
   const [availableLabels, setAvailableLabels] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<AuditNotification[]>([]);
+  const [notificationsTenant, setNotificationsTenant] = useState<number | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsBusy, setNotificationsBusy] = useState(false);
   const [notificationDocumentId, setNotificationDocumentId] = useState<number | null>(null);
@@ -203,16 +204,26 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     setEditingTransaction(null);
     setDetailTransaction(null);
     setNotifications([]);
+    setNotificationsTenant(null);
     setNotificationsOpen(false);
     setNotificationsBusy(false);
     setNotificationDocumentId(null);
   };
   const refreshTenants = async () => {
     const data = await api<{ tenants: Tenant[] }>('/tenants');
-    const next = data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active' && tenant.role)
+    const requestedTenantId = Number(new URLSearchParams(window.location.search).get('tenant_id'));
+    const requestedTenant = Number.isSafeInteger(requestedTenantId) && requestedTenantId > 0
+      ? requestedTenantId
+      : null;
+    const next = data.tenants.find((tenant) => tenant.id === requestedTenant && tenant.status === 'active' && tenant.role)
+      ?? data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active' && tenant.role)
       ?? data.tenants.find((tenant) => tenant.status === 'active' && tenant.role);
     const id = next?.id ?? null;
     selectTenant(id);
+    const url = new URL(window.location.href);
+    if (id === null) url.searchParams.delete('tenant_id');
+    else url.searchParams.set('tenant_id', String(id));
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     tenantScope.current = id;
     resetWorkspace();
     setSelectedTenant(id);
@@ -278,13 +289,19 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   useEffect(() => {
     if (!tenantReady || !canAccessTenantData || selectedTenant === null) {
       setNotifications([]);
+      setNotificationsTenant(null);
       return;
     }
     let active = true;
     const refresh = () => {
       const revision = notificationRevision.current;
       api<{ notifications: AuditNotification[] }>('/notifications')
-        .then((result) => { if (active && revision === notificationRevision.current) setNotifications(result.notifications); })
+        .then((result) => {
+          if (active && revision === notificationRevision.current) {
+            setNotifications(result.notifications);
+            setNotificationsTenant(selectedTenant);
+          }
+        })
         .catch(() => undefined);
     };
     refresh();
@@ -300,15 +317,23 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
 
   const unreadNotifications = notifications.filter((notification) => notification.read_at === null).length;
   useEffect(() => {
+    if (!tenantReady || !canAccessTenantData || selectedTenant === null || notificationsTenant !== selectedTenant) return;
     const badgeNavigator = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    let active = true;
     const updateAppBadge = () => {
       if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
-      else void badgeNavigator.clearAppBadge?.().catch(() => undefined);
+      else {
+        void badgeNavigator.clearAppBadge?.().catch(() => undefined);
+        void clearTenantPushNotifications(selectedTenant, () => active).catch(() => undefined);
+      }
     };
     updateAppBadge();
     document.addEventListener('visibilitychange', updateAppBadge);
-    return () => document.removeEventListener('visibilitychange', updateAppBadge);
-  }, [unreadNotifications]);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', updateAppBadge);
+    };
+  }, [canAccessTenantData, notificationsTenant, selectedTenant, tenantReady, unreadNotifications]);
 
   useEffect(() => {
     if (!tenantReady) return;
@@ -516,7 +541,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
         <header className={`topbar${headerHidden ? ' topbar-hidden' : ''}`}>
           <label className="tenant-selector"><select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
-            selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
+            selectTenant(id); tenantScope.current = id; const url = new URL(window.location.href); url.searchParams.set('tenant_id', String(id)); window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`); resetWorkspace(); setSelectedTenant(id); setError('');
           }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
           {selectedTenant !== null && <div className="header-filters">
             <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>

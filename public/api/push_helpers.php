@@ -143,7 +143,7 @@ function claim_push_notifications(PDO $db, int $limit = 10): array
             return [];
         }
 
-        $token = bin2hex(random_bytes(16));
+        $token = bin2hex(random_bytes(32));
         $lockUntil = $driver === 'sqlite'
             ? "datetime('now', '+10 minutes')"
             : 'DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 10 MINUTE)';
@@ -153,6 +153,13 @@ function claim_push_notifications(PDO $db, int $limit = 10): array
                 AND (locked_until IS NULL OR locked_until <= CURRENT_TIMESTAMP)");
         foreach ($events as $event) {
             $claim->execute([$token, (int)$event['event_id']]);
+            $affectedRows = $claim->rowCount();
+            if ($affectedRows > 1) {
+                throw new RuntimeException('Push queue claim affected an unexpected number of rows.');
+            }
+            if ($affectedRows !== 1) {
+                continue;
+            }
         }
         $claimed = $db->prepare('SELECT q.event_id, q.attempts, e.tenant_id, e.actor_user_id
             FROM push_notification_queue q JOIN audit_events e ON e.id = q.event_id
@@ -176,8 +183,11 @@ function claim_push_notifications(PDO $db, int $limit = 10): array
 function finish_push_notification(PDO $db, int $eventId, string $lockToken, bool $delivered, int $attempts): void
 {
     if ($delivered) {
-        $db->prepare('DELETE FROM push_notification_queue WHERE event_id = ? AND lock_token = ?')
-            ->execute([$eventId, $lockToken]);
+        $delete = $db->prepare('DELETE FROM push_notification_queue WHERE event_id = ? AND lock_token = ?');
+        $delete->execute([$eventId, $lockToken]);
+        if ($delete->rowCount() !== 1) {
+            error_log('Push queue completion lost its claim.');
+        }
         return;
     }
 
@@ -193,6 +203,9 @@ function finish_push_notification(PDO $db, int $eventId, string $lockToken, bool
             lock_token = NULL, last_error = 'Push delivery failed'
         WHERE event_id = ? AND lock_token = ?");
     $retry->execute([$status, $nextAttempt, $eventId, $lockToken]);
+    if ($retry->rowCount() !== 1) {
+        error_log('Push queue retry lost its claim.');
+    }
 }
 
 function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId, int $eventId): bool

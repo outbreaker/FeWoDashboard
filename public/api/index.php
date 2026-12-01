@@ -464,6 +464,7 @@ try {
             }
             $update = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $update->execute([password_hash($password, PASSWORD_DEFAULT), (int)$reset['user_id']]);
+            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([(int)$reset['user_id']]);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([(new DateTimeImmutable())->format('Y-m-d H:i:s'), (int)$reset['user_id']]);
             $db->commit();
@@ -666,6 +667,7 @@ try {
         try {
             $updatePassword = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $updatePassword->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
+            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([$userId]);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([$now, $userId]);
             $versionQuery = $db->prepare('SELECT session_version FROM users WHERE id = ?');
