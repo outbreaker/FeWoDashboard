@@ -7,12 +7,14 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import socketserver
 import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -106,6 +108,12 @@ class DeploymentFixture:
 
 
 class DeploymentTests(DeploymentFixture, unittest.TestCase):
+    def test_manifest_and_staging_names_match_existing_http_deny_rule(self):
+        access_rules = (Path(__file__).resolve().parents[1] / "public/.htaccess").read_text()
+        pattern = re.search(r'<FilesMatch "([^"]+)">\s*Require all denied', access_rules)[1]
+        self.assertRegex(deploy_pr.MANIFEST, pattern)
+        self.assertRegex(deploy_pr.MANIFEST + ".0123456789abcdef.tmp", pattern)
+
     def test_initial_followup_same_size_and_publish_order(self):
         self.remote.barrier = threading.Barrier(3)
         initial = self.deploy()
@@ -188,6 +196,21 @@ class DeploymentTests(DeploymentFixture, unittest.TestCase):
         with self.assertRaises(ValueError):
             self.deploy()
         self.assertEqual(self.remote.events, [])
+
+    def test_worker_bounds_and_serial_fallback(self):
+        for workers in (0, 4, -1, "1", True):
+            with self.subTest(workers=workers), self.assertRaises(ValueError):
+                self.deploy(workers=workers)
+        self.assertEqual(self.remote.events, [])
+        self.assertEqual(len(self.deploy(workers=1)), 4)
+        self.assertEqual(self.remote.peak, 1)
+        for workers in ("0", "4", "-1", "invalid"):
+            result = subprocess.run([
+                "python3", "-B", str(Path(deploy_pr.__file__)), "--root", str(self.root),
+                "--config", str(self.config), "--target", self.target, "--workers", workers,
+            ], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--workers", result.stderr)
 
     def test_capped_manifest_and_invalidation_failure_prevent_application_writes(self):
         self.remote.files[self.manifest] = b"x" * (deploy_pr.MAX_MANIFEST_BYTES + 1)
@@ -298,12 +321,22 @@ class FTPSIntegrationTests(DeploymentFixture, unittest.TestCase):
                     "FTP_USER": "loopback", "FTP_PASSWORD": "loopback",
                 }), patch.object(deploy_pr.ssl, "create_default_context",
                                  side_effect=lambda: original_context(cafile=str(certificate))):
-                    for expected in (4, 0):
+                    for phase, expected in (("initial", 4), ("unchanged followup", 0)):
+                        before = len([event for event in self.remote.events if event[0] == "store"])
+                        started = time.monotonic()
                         with patch("sys.stdout", new=io.StringIO()):
                             changed = deploy_pr.deploy(
                                 self.root, self.config, self.target, deploy_pr.connection
                             )
                         self.assertEqual(len(changed), expected)
+                        elapsed = time.monotonic() - started
+                        uploads = len([event for event in self.remote.events if event[0] == "store"]) - before
+                        print(
+                            f"Loopback FTPS {phase}: {elapsed:.3f}s; "
+                            f"{len(changed)} changed, {4 - len(changed)} unchanged package files; "
+                            f"{uploads} STOR transfers (includes config, index, manifest state).",
+                            flush=True,
+                        )
             finally:
                 server.shutdown()
                 thread.join()

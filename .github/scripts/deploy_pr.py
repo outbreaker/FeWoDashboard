@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 
-MANIFEST = "fewodashboard-config.deploy-manifest.json"
+MANIFEST = "fewodashboard-config.php.deploy-manifest.json"
 CONFIG = "fewodashboard-config.php"
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 WORKERS = 3
@@ -130,8 +130,10 @@ def publish_json(ftp, target, document):
     atomic_upload(ftp, f"{target}/{MANIFEST}", io.BytesIO(payload))
 
 
-def deploy(root, config, target, connect, full=False):
+def deploy(root, config, target, connect, full=False, workers=WORKERS):
     started = time.monotonic()
+    if type(workers) is not int or not 1 <= workers <= WORKERS:
+        raise ValueError("Workers must be an integer from 1 to 3")
     if (
         not target.startswith("/")
         or (target != "/" and not safe_path(target[1:]))
@@ -175,9 +177,9 @@ def deploy(root, config, target, connect, full=False):
                 with (root / name).open("rb") as source:
                     atomic_upload(ftp, f"{target}/{name}", source)
 
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         # One persistent connection per worker, never one TLS handshake per file.
-        list(pool.map(upload_batch, [pending[index::WORKERS] for index in range(WORKERS)]))
+        list(pool.map(upload_batch, [pending[index::workers] for index in range(workers)]))
 
     with connect() as ftp:
         with config.open("rb") as source:
@@ -213,9 +215,11 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--full", action="store_true", help="Ignore baseline for manual repair")
+    parser.add_argument("--workers", type=int, choices=range(1, WORKERS + 1), default=WORKERS,
+                        help="Parallel FTPS connections (default: 3; use 1 for limited hosts)")
     args = parser.parse_args()
     try:
-        deploy(args.root, args.config, args.target, connection, args.full)
+        deploy(args.root, args.config, args.target, connection, args.full, args.workers)
     except Exception as error:
         # FTP responses and local filenames can contain secrets; never echo them.
         print(f"PR FTPS failed ({type(error).__name__}); baseline remains invalid if uploads started.", file=sys.stderr)

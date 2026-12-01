@@ -329,6 +329,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
+          PR_FTPS_WORKERS: ${{ vars.PR_FTPS_WORKERS || '3' }}
         run: |
           PR_STATE="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)"
           if [[ "$PR_STATE" != "open" ]]; then
@@ -338,7 +339,19 @@ jobs:
           PR_TARGET_DIR="${FTP_TARGET_DIR%/}/pr-${PR_NUMBER}"
           DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           sed -i "s/name=\"deployment-time\" content=\"\"/name=\"deployment-time\" content=\"$DEPLOYED_AT\"/" "$RUNNER_TEMP/pr-package/public/index.html"
-          python3 .github/scripts/deploy_pr.py \
-            --root "$RUNNER_TEMP/pr-package/public" \
-            --config "$RUNNER_TEMP/fewodashboard-config.php" \
-            --target "$PR_TARGET_DIR"
+          if [[ -f .github/scripts/deploy_pr.py ]]; then
+            python3 .github/scripts/deploy_pr.py \
+              --root "$RUNNER_TEMP/pr-package/public" \
+              --config "$RUNNER_TEMP/fewodashboard-config.php" \
+              --target "$PR_TARGET_DIR" \
+              --workers "$PR_FTPS_WORKERS"
+          else
+            echo "Trusted main has no incremental uploader yet; using the inline legacy FTPS deployment."
+            if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ || ! "$FTP_TARGET_DIR" =~ ^/[a-zA-Z0-9_./-]*$ || "/${FTP_TARGET_DIR#/}/" == *"/../"* || "/${FTP_TARGET_DIR#/}/" == *"/./"* ]]; then
+              echo "Legacy FTPS fallback requires a safe absolute FTP target and PR number." >&2
+              exit 1
+            fi
+            sudo apt-get install --yes lftp
+            lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+              "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mkdir -p \"$PR_TARGET_DIR\"; put /dev/null -o \"$PR_TARGET_DIR/fewodashboard-config.php.deploy-manifest.json\"; mirror --reverse --verbose --exclude '^index[.]html$' \"$RUNNER_TEMP/pr-package/public\" \"$PR_TARGET_DIR\"; put \"$RUNNER_TEMP/pr-package/public/.htaccess\" -o \"$PR_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\"; mv \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\" \"$PR_TARGET_DIR/fewodashboard-config.php\"; put \"$RUNNER_TEMP/pr-package/public/index.html\" -o \"$PR_TARGET_DIR/index.html.tmp\"; mv \"$PR_TARGET_DIR/index.html.tmp\" \"$PR_TARGET_DIR/index.html\"; bye"
+          fi

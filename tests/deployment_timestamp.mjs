@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { build } from 'vite';
@@ -27,7 +28,7 @@ try {
   assert.ok(prodDeploy.indexOf('mirror --reverse') < prodDeploy.indexOf('put \\"$RUNNER_TEMP/fewodashboard-config.php\\"'), 'Deploy bootstrap before configuration that calls application_root');
   const prDeploy = workflow.split('\n  deploy-pr:\n')[1];
   assert.ok(prDeploy, 'PR deploy job exists');
-  for (const [name, job, target] of [['Production', prodDeploy, 'FTP_TARGET_DIR']]) {
+  for (const [name, job, target] of [['Production', prodDeploy, 'FTP_TARGET_DIR'], ['PR fallback', prDeploy, 'PR_TARGET_DIR']]) {
     const mirror = job.match(/mirror --reverse[^;]*/)?.[0];
     assert.match(mirror, /--exclude '\^index\[\.\]html\$'/, `${name} mirror does not publish the entry HTML`);
     const upload = job.indexOf(`-o \\"$${target}/index.html.tmp\\"`);
@@ -36,8 +37,38 @@ try {
     assert.match(job, /set cmd:fail-exit true/, `${name} stops before publishing on transfer errors`);
   }
   assert.match(prDeploy, /python3 \.github\/scripts\/deploy_pr\.py\s+\\\n\s+--root "\$RUNNER_TEMP\/pr-package\/public"\s+\\\n\s+--config "\$RUNNER_TEMP\/fewodashboard-config\.php"\s+\\\n\s+--target "\$PR_TARGET_DIR"/, 'PR deploy invokes the tested incremental uploader with the artifact and private configuration');
-  assert.doesNotMatch(prDeploy, /mirror --reverse/, 'PR deploy does not repeat the size/time-based mirror');
+  const helperBranch = prDeploy.split('if [[ -f .github/scripts/deploy_pr.py ]]; then')[1]?.split('\n          else\n')[0];
+  const fallbackBranch = prDeploy.split('\n          else\n')[1];
+  assert.ok(helperBranch && fallbackBranch, 'PR deploy bootstraps safely when trusted main does not contain the helper yet');
+  assert.match(helperBranch, /--workers "\$PR_FTPS_WORKERS"/, 'Incremental uploads use the configured bounded connection count');
+  assert.match(prDeploy, /PR_FTPS_WORKERS: \$\{\{ vars\.PR_FTPS_WORKERS \|\| '3' \}\}/, 'Repository variable selects workers with default three');
+  assert.doesNotMatch(helperBranch, /lftp|mirror --reverse|apt-get/, 'Incremental branch does not install lftp or repeat the legacy mirror');
+  assert.match(fallbackBranch, /sudo apt-get install --yes lftp[\s\S]+lftp -u/, 'Only the fallback installs and executes lftp');
+  assert.match(fallbackBranch, /Legacy FTPS fallback requires a safe absolute FTP target and PR number[\s\S]*exit 1/, 'Fallback validates interpolated target paths before FTPS commands');
+  for (const setting of ['cmd:fail-exit', 'ftp:ssl-force', 'ftp:ssl-protect-data', 'ssl:verify-certificate']) {
+    assert.ok(fallbackBranch.includes(`set ${setting} true`), `Fallback retains ${setting}`);
+  }
+  assert.ok(fallbackBranch.indexOf('fewodashboard-config.php.tmp') < fallbackBranch.indexOf('index.html.tmp'), 'Fallback configuration precedes final HTML');
+  assert.ok(fallbackBranch.indexOf('put /dev/null -o \\"$PR_TARGET_DIR/fewodashboard-config.php.deploy-manifest.json\\"') > 0
+    && fallbackBranch.indexOf('put /dev/null') < fallbackBranch.indexOf('mirror --reverse'), 'Fallback invalidates any incremental baseline before application overwrites');
+  const deployShell = prDeploy.split('        run: |\n').at(-1).split('\n').map(line => line.slice(10)).join('\n');
+  assert.equal(spawnSync('bash', ['-n'], { input: deployShell, encoding: 'utf8' }).status, 0, 'Both deployment branches are valid Bash');
+  const fallbackGuard = fallbackBranch.match(/if \[\[ ! "\$PR_NUMBER"[\s\S]*?\n\s*fi/)?.[0];
+  assert.ok(fallbackGuard, 'Fallback path validation is available for execution tests');
+  for (const [target, number, expectedStatus] of [
+    ['/', '139', 0], ['/preview', '139', 0],
+    ['.', '139', 1], ['/../outside', '139', 1], ['/preview/./outside', '139', 1],
+    ['/preview"\nput /outside', '139', 1], ['/preview\\outside', '139', 1],
+    ['/preview', '../other', 1],
+  ]) {
+    assert.equal(spawnSync('bash', ['-c', fallbackGuard], {
+      env: { ...process.env, FTP_TARGET_DIR: target, PR_NUMBER: number },
+      encoding: 'utf8',
+    }).status, expectedStatus, 'Fallback permits only safe absolute targets and numeric PR identities');
+  }
   assert.match(prDeploy, /ref: main/, 'PR deployment helper comes from the trusted branch');
+  assert.equal((prDeploy.match(/uses: actions\/checkout@/g) || []).length, 1, 'Secret-bearing job has only the trusted main checkout');
+  assert.doesNotMatch(prDeploy, /ref:.*(?:github\.event|pull|head)|pr-package\/.*deploy_pr\.py/, 'PR code is never selected as the secret-bearing deployment helper');
   for (const job of [prDeploy, cleanupWorkflow]) {
     assert.match(job, /group: dev-deploy\n\s+cancel-in-progress: false/, 'DEV deployments and cleanup remain serialized');
   }
