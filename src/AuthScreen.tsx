@@ -23,7 +23,7 @@ declare global {
   }
 }
 
-export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; resetToken: string }) {
+export default function AuthScreen({ onLogin, resetToken, onResetComplete }: { onLogin: (user: User) => void; resetToken: string; onResetComplete: () => void }) {
   const [register, setRegister] = useState(false);
   const [tenantAction, setTenantAction] = useState('none');
   const [mode, setMode] = useState<'login' | 'forgot' | 'forgot-sent' | 'reset'>(resetToken ? 'reset' : 'login');
@@ -145,6 +145,7 @@ export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: Us
       } else if (mode === 'reset') {
         const result = await api<{ message: string }>('/password-reset/confirm', 'POST', { token: resetToken, password, password_confirmation: form.get('password_confirmation') });
         setMessage(result.message);
+        onResetComplete();
         setMode('login');
         window.history.replaceState({}, '', window.location.pathname);
       } else {

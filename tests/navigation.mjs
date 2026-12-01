@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [app, styles] = await Promise.all([
+const [app, styles, rootApp] = await Promise.all([
   readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
+  readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
 ]);
 
 const mainNavigation = app.match(/<nav className="main-nav"[\s\S]*?<\/nav>/)?.[0];
@@ -57,6 +58,9 @@ assert.match(pageContent, /\{\(tenantReady && canAccessTenantData\) \|\| \['sett
 assert.match(app, /<div className="page-content" key=\{selectedTenant \?\? 'none'\}>/);
 
 const authScreen = await readFile(new URL('../src/AuthScreen.tsx', import.meta.url), 'utf8');
+assert.match(rootApp, /const \[resetToken, setResetToken\] = useState/);
+assert.match(rootApp, /onResetComplete=\{\(\) => setResetToken\(''\)\}/);
+assert.match(authScreen, /onResetComplete\(\);\s*setMode\('login'\)/);
 assert.match(authScreen, /oauthReturnViews\.includes\(view\)/);
 assert.match(authScreen, /turnstile\.render/);
 assert.match(authScreen, /resetCaptcha\(\)/);
