@@ -45,6 +45,8 @@ try {
   assert.doesNotMatch(helperBranch, /lftp|mirror --reverse|apt-get/, 'Incremental branch does not install lftp or repeat the legacy mirror');
   assert.match(fallbackBranch, /sudo apt-get install --yes lftp[\s\S]+lftp -u/, 'Only the fallback installs and executes lftp');
   assert.match(fallbackBranch, /Legacy FTPS fallback requires a safe absolute FTP target and PR number[\s\S]*exit 1/, 'Fallback validates interpolated target paths before FTPS commands');
+  assert.match(fallbackBranch, /\(cd \\"\$PR_TARGET_DIR\\"\) \|\| mkdir \\"\$PR_TARGET_DIR\\"; put \/dev\/null/, 'Fallback verifies or creates the directory before invalidating the manifest');
+  assert.doesNotMatch(fallbackBranch.match(/mirror --reverse[^;]*/)?.[0], /(?:^|\s)(?:--delete(?:-first|-excluded)?|-e)(?:\s|$)/, 'Fallback mirror does not delete remote files');
   for (const setting of ['cmd:fail-exit', 'ftp:ssl-force', 'ftp:ssl-protect-data', 'ssl:verify-certificate']) {
     assert.ok(fallbackBranch.includes(`set ${setting} true`), `Fallback retains ${setting}`);
   }

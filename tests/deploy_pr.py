@@ -7,11 +7,14 @@ import io
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
+import shutil
 import socket
 import socketserver
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -296,6 +299,146 @@ class TLSHandler(socketserver.StreamRequestHandler):
 
 class TLSServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
+
+
+class LegacyTLSServer(TLSServer):
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], ssl.SSLEOFError):
+            super().handle_error(request, client_address)
+
+
+class LegacyTLSHandler(TLSHandler):
+    """Minimal explicit-FTPS server for the legacy lftp directory setup."""
+
+    def handle(self):
+        self.passive = None
+        self.cwd = "/"
+        self.reply("220 Loopback FTPS")
+        try:
+            while line := self.rfile.readline():
+                command, _, value = line.decode().rstrip("\r\n").partition(" ")
+                remote = self.server.remote
+                path = posixpath.normpath(posixpath.join(self.cwd, value))
+                remote.events.append((command, value))
+                if command == "AUTH":
+                    self.reply("234 TLS")
+                    self.connection = self.server.context.wrap_socket(self.connection, server_side=True)
+                    self.rfile = self.connection.makefile("rb")
+                    self.wfile = self.connection.makefile("wb")
+                elif command in ("USER", "PASS"):
+                    self.reply("230 OK")
+                elif command in ("PBSZ", "PROT", "TYPE", "OPTS"):
+                    self.reply("200 OK")
+                elif command == "FEAT":
+                    self.reply("211-Extensions\r\n AUTH TLS\r\n PBSZ\r\n PROT\r\n211 End")
+                elif command == "PWD":
+                    self.reply(f'257 "{self.cwd}"')
+                elif command == "CWD":
+                    if path in remote.directories and not (remote.deny_access and path == remote.target):
+                        self.cwd = path
+                        self.reply("250 Directory changed")
+                    else:
+                        self.reply("550 Directory unavailable")
+                elif command == "MKD":
+                    if remote.deny_create or path in remote.files or path in remote.directories:
+                        self.reply("550 Cannot create directory")
+                    elif posixpath.dirname(path) not in remote.directories:
+                        self.reply("550 Parent missing")
+                    else:
+                        remote.directories.add(path)
+                        self.reply(f'257 "{path}" created')
+                elif command == "PASV":
+                    self.passive = socket.socket()
+                    self.passive.bind(("127.0.0.1", 0))
+                    self.passive.listen()
+                    port = self.passive.getsockname()[1]
+                    self.reply(f"227 Entering Passive Mode (127,0,0,1,{port // 256},{port % 256})")
+                elif command == "STOR":
+                    self.reply("150 Data")
+                    data, _ = self.passive.accept()
+                    with self.server.context.wrap_socket(data, server_side=True) as secure:
+                        content = bytearray()
+                        while block := secure.recv(65536):
+                            content.extend(block)
+                        remote.files[path] = bytes(content)
+                        try:
+                            secure.unwrap().close()
+                        except ssl.SSLZeroReturnError:
+                            pass
+                    self.passive.close()
+                    self.passive = None
+                    self.reply("226 Done")
+                elif command == "QUIT":
+                    self.reply("221 Bye")
+                    break
+                else:
+                    self.reply("502 Unsupported")
+        finally:
+            if self.passive:
+                self.passive.close()
+
+
+@unittest.skipUnless(shutil.which("lftp") and shutil.which("openssl"), "lftp and openssl required")
+class LegacyLftpIntegrationTests(DeploymentFixture, unittest.TestCase):
+    def test_directory_setup_and_manifest_invalidation_over_ftps(self):
+        certificate = self.base / "certificate.pem"
+        key = self.base / "key.pem"
+        subprocess.run([
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(key), "-out", str(certificate), "-days", "1",
+            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate, key)
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml").read_text()
+        fallback = workflow.split("Trusted main has no incremental uploader yet", 1)[1]
+        command = re.search(r'"(set cmd:fail-exit true;.*?); mirror --reverse', fallback)[1]
+        command = command.replace('\\"', '"').replace("$PR_TARGET_DIR", self.target)
+        manifest = f"{self.target}/{deploy_pr.MANIFEST}"
+        with LegacyTLSServer(("127.0.0.1", 0), LegacyTLSHandler) as server:
+            server.context = context
+            server.remote = self.remote
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                for case in ("first", "existing", "create denied", "access denied", "file"):
+                    with self.subTest(case=case):
+                        self.remote.events.clear()
+                        self.remote.directories = {"/", "/preview"}
+                        self.remote.files = {manifest: b"old manifest"}
+                        self.remote.target = self.target
+                        self.remote.deny_create = case in ("create denied", "access denied")
+                        self.remote.deny_access = case == "access denied"
+                        if case in ("existing", "access denied"):
+                            self.remote.directories.add(self.target)
+                        if case == "file":
+                            self.remote.files[self.target] = b"existing file"
+                        result = subprocess.run([
+                            "lftp", "-u", "loopback,loopback",
+                            f"ftp://localhost:{server.server_address[1]}", "-e",
+                            f'set net:max-retries 1; set net:timeout 5; set ssl:ca-file "{certificate}"; '
+                            + command + "; bye",
+                        ], capture_output=True, text=True, timeout=20)
+                        success = case in ("first", "existing")
+                        self.assertEqual(result.returncode == 0, success, result.stderr)
+                        self.assertEqual(self.remote.files[manifest], b"" if success else b"old manifest")
+                        self.assertEqual(any(event[0] == "MKD" for event in self.remote.events), case != "existing")
+                        self.assertFalse(any(event[0] in ("DELE", "RMD") for event in self.remote.events))
+                self.remote.events.clear()
+                self.remote.directories = {"/", "/preview", self.target}
+                self.remote.files = {manifest: b"old manifest"}
+                self.remote.deny_access = self.remote.deny_create = False
+                result = subprocess.run([
+                    "lftp", "-u", "loopback,loopback",
+                    f"ftp://localhost:{server.server_address[1]}", "-e",
+                    "set net:max-retries 1; set net:timeout 5; " + command + "; bye",
+                ], capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.remote.files[manifest], b"old manifest")
+                self.assertFalse(any(event[0] in ("MKD", "STOR", "DELE", "RMD") for event in self.remote.events))
+            finally:
+                server.shutdown()
+                thread.join()
 
 
 class FTPSIntegrationTests(DeploymentFixture, unittest.TestCase):
