@@ -16,6 +16,7 @@ function record_audit_event(PDO $db, int $actorUserId, int $propertyId, string $
     $eventId = (int)$db->lastInsertId();
     if (push_configuration() !== null) {
         enqueue_push_notification($db, $eventId);
+        return $eventId;
     }
-    return (int)$tenantId;
+    return null;
 }

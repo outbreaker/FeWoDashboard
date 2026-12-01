@@ -15,22 +15,6 @@ if (push_configuration() === null) {
     exit(1);
 }
 
-$processed = 0;
-foreach (claim_push_notifications($db) as $job) {
-    $delivered = send_tenant_push_notifications(
-        $db,
-        (int)$job['tenant_id'],
-        (int)$job['actor_user_id'],
-        (int)$job['event_id']
-    );
-    finish_push_notification(
-        $db,
-        (int)$job['event_id'],
-        (string)$job['lock_token'],
-        $delivered,
-        (int)$job['attempts']
-    );
-    $processed++;
-}
+$processed = process_push_notification_queue($db);
 
 fwrite(STDOUT, "Processed {$processed} queued push notification job(s).\n");

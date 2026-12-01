@@ -125,25 +125,26 @@ function enqueue_push_notification(PDO $db, int $eventId): void
     $queue->execute([$eventId]);
 }
 
-function claim_push_notifications(PDO $db, int $limit = 10): array
+function claim_push_notifications(PDO $db, int $limit = 10, ?int $eventId = null): array
 {
     $limit = max(1, min(10, $limit));
     $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
     $lock = $driver === 'mysql' ? ' FOR UPDATE' : '';
     $db->beginTransaction();
     try {
+        $eventFilter = $eventId === null ? '' : ' AND event_id = ?';
         $ready = $db->prepare("SELECT event_id, attempts FROM push_notification_queue
             WHERE status = 'pending' AND available_at <= CURRENT_TIMESTAMP
                 AND (locked_until IS NULL OR locked_until <= CURRENT_TIMESTAMP)
-            ORDER BY available_at, event_id LIMIT {$limit}{$lock}");
-        $ready->execute();
+                {$eventFilter} ORDER BY available_at, event_id LIMIT {$limit}{$lock}");
+        $ready->execute($eventId === null ? [] : [$eventId]);
         $events = $ready->fetchAll();
         if ($events === []) {
             $db->commit();
             return [];
         }
 
-        $token = bin2hex(random_bytes(32));
+        $token = bin2hex(random_bytes(16));
         $lockUntil = $driver === 'sqlite'
             ? "datetime('now', '+10 minutes')"
             : 'DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 10 MINUTE)';
@@ -206,6 +207,45 @@ function finish_push_notification(PDO $db, int $eventId, string $lockToken, bool
     if ($retry->rowCount() !== 1) {
         error_log('Push queue retry lost its claim.');
     }
+}
+
+function process_push_notification_queue(PDO $db, int $limit = 10, ?int $eventId = null, ?callable $deliver = null): int
+{
+    $deliver ??= 'send_tenant_push_notifications';
+    $processed = 0;
+    foreach (claim_push_notifications($db, $limit, $eventId) as $job) {
+        try {
+            $delivered = $deliver($db, (int)$job['tenant_id'], (int)$job['actor_user_id'], (int)$job['event_id']);
+        } catch (Throwable) {
+            error_log('Web Push delivery failed.');
+            $delivered = false;
+        }
+        finish_push_notification($db, (int)$job['event_id'], (string)$job['lock_token'], $delivered, (int)$job['attempts']);
+        $processed++;
+    }
+    return $processed;
+}
+
+function schedule_push_notification_delivery(PDO $db, ?int $eventId): void
+{
+    if ($eventId === null) {
+        return;
+    }
+    register_shutdown_function(static function () use ($db, $eventId): void {
+        ignore_user_abort(true);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        try {
+            process_push_notification_queue($db, 1, $eventId);
+            process_push_notification_queue($db, 1);
+        } catch (Throwable) {
+            error_log('Web Push queue processing failed.');
+        }
+    });
 }
 
 function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId, int $eventId): bool

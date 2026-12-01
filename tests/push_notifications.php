@@ -96,6 +96,19 @@ $db->exec("INSERT INTO push_notification_queue (event_id, attempts) VALUES (2, 7
 $claimed = claim_push_notifications($db, 1);
 finish_push_notification($db, 2, $claimed[0]['lock_token'], false, (int)$claimed[0]['attempts']);
 $assert('Exhausted push jobs are retained as failed', $db->query('SELECT status FROM push_notification_queue WHERE event_id = 2')->fetchColumn(), 'failed');
+enqueue_push_notification($db, 42);
+$deliveredEvents = [];
+$delivered = static function (PDO $connection, int $tenantId, int $actorId, int $eventId) use (&$deliveredEvents): bool {
+    $deliveredEvents[] = [$tenantId, $actorId, $eventId];
+    return true;
+};
+$assert('Request-triggered delivery processes the committed event', process_push_notification_queue($db, 1, 42, $delivered), 1);
+$assert('Delivery receives the originating tenant and actor', $deliveredEvents, [[11, 1, 42]]);
+$assert('Request-triggered delivery removes the delivered job', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 42')->fetchColumn(), 0);
+enqueue_push_notification($db, 43);
+$failedDelivery = static fn(PDO $connection, int $tenantId, int $actorId, int $eventId): bool => false;
+$assert('Failed request-triggered delivery is processed once', process_push_notification_queue($db, 1, 43, $failedDelivery), 1);
+$assert('Failed request-triggered delivery remains queued for retry', $db->query('SELECT status FROM push_notification_queue WHERE event_id = 43')->fetchColumn(), 'pending');
 $db->exec('DELETE FROM users WHERE id = 1');
 $assert('Deleting a user cascades to its push subscriptions', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions')->fetchColumn(), 0);
 

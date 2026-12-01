@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../public/api/push_helpers.php';
 
 $dsn = getenv('MYSQL_TEST_DSN');
 if (!$dsn) {
@@ -172,6 +173,12 @@ try {
     $db->exec("INSERT INTO audit_events (id, tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (99, 1, 1, 1, 'transaction', 1, 'created')");
     $db->exec("INSERT INTO push_notification_queue (event_id) VALUES (99)");
     $equal('Push outbox job references the committed audit event', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 1);
+    $jobs = claim_push_notifications($db, 1, 99);
+    $equal('MySQL queue claim succeeds with a schema-compatible lock token', [count($jobs), strlen($jobs[0]['lock_token'] ?? '')], [1, 32]);
+    $equal('MySQL queue stores the complete lock token', $db->query('SELECT lock_token FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), $jobs[0]['lock_token']);
+    finish_push_notification($db, 99, $jobs[0]['lock_token'], true, (int)$jobs[0]['attempts']);
+    $equal('MySQL queue completion removes the claimed job', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 0);
+    $db->exec("INSERT INTO push_notification_queue (event_id) VALUES (99)");
     $db->exec('DELETE FROM tenants WHERE id = 1');
     $equal('MySQL tenant deletion cascades queued push job', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 0);
     $equal('MySQL tenant deletion cascades invitation details', (int)$db->query('SELECT COUNT(*) FROM tenant_invitation_details')->fetchColumn(), 0);

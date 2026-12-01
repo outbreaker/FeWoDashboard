@@ -165,7 +165,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
                 $link = $db->prepare('INSERT INTO document_transactions (document_id, transaction_id) VALUES (?, ?)');
                 $link->execute([$documentId, $transactionId]);
             }
-            record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'created');
+            $pushEventId = record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'created');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) {
@@ -173,6 +173,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             }
             throw $error;
         }
+        schedule_push_notification_delivery($db, $pushEventId);
         respond(['id' => $transactionId], 201);
     }
 
@@ -217,12 +218,13 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             if ($labels !== null) {
                 replace_transaction_labels($db, $transactionId, $labels);
             }
-            record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'updated');
+            $pushEventId = record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'updated');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
             throw $error;
         }
+        schedule_push_notification_delivery($db, $pushEventId);
         respond(['ok' => true]);
     }
 
@@ -239,12 +241,13 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         try {
             $delete = $db->prepare('DELETE FROM transactions WHERE id = ?');
             $delete->execute([$transactionId]);
-            record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'deleted');
+            $pushEventId = record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'deleted');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) $db->rollBack();
             throw $error;
         }
+        schedule_push_notification_delivery($db, $pushEventId);
         respond(['ok' => true]);
     }
 }
