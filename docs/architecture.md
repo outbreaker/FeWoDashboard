@@ -13,25 +13,37 @@ mit einem ausgewählten Mandanten. Die Anwendung selbst ist die einzige
 Schnittstelle, die auf die mandantenbezogenen Daten zugreift.
 
 ```mermaid
-C4Context
-    title FeWoDashboard – System Context
+flowchart LR
+    subgraph canvas[" "]
+        direction LR
+        user(["Nutzer<br/>Verwaltet Ferienwohnungen, Buchungen,<br/>Dokumente, Finanzen und Reports"])
+        app["FeWoDashboard<br/>React-/TypeScript-Frontend<br/>PHP-REST-API"]
+        oauth["Google / Microsoft OAuth<br/>Optionaler Login"]
+        routes["Routenanbieter<br/>Google Routes oder OpenRouteService"]
+        gemini["Google Gemini<br/>Optionale OCR und Prognosen"]
+        push["Web-Push-Dienst<br/>Benachrichtigungszustellung"]
+        db[("Anwendungsdatenbank<br/>MySQL Produktion / SQLite lokal")]
+        storage["Geschützter Dateispeicher<br/>Dokumente und Avatare"]
 
-    Person(user, "Nutzer", "Verwaltet Ferienwohnungen, Buchungen, Dokumente, Finanzen und Reports")
-    System(app, "FeWoDashboard", "React-/TypeScript-Frontend und PHP-REST-API")
-    System_Ext(oauth, "Google / Microsoft OAuth", "Optionaler Login")
-    System_Ext(routes, "Routenanbieter", "Google Routes oder OpenRouteService, optional")
-    System_Ext(gemini, "Google Gemini", "Optionale OCR- und Prognosefunktionen")
-    System_Ext(push, "Web-Push-Dienst", "Zustellung von Push-Benachrichtigungen")
-    SystemDb(db, "Anwendungsdatenbank", "MySQL in Produktion, SQLite für lokale Tests")
-    System_Ext(storage, "Geschützter Dateispeicher", "Dokumente und Benutzer-Avatare")
+        user -->|HTTPS| app
+        app -->|OAuth 2.0 / PKCE| oauth
+        app -->|HTTPS| routes
+        app -->|HTTPS| gemini
+        app -->|Web Push| push
+        app -->|PDO| db
+        app -->|Dateisystem| storage
+    end
 
-    Rel(user, app, "Nutzt", "HTTPS")
-    Rel(app, oauth, "Authentifiziert optional über", "OAuth 2.0 / PKCE")
-    Rel(app, routes, "Ermittelt Reisedistanzen über", "HTTPS")
-    Rel(app, gemini, "Verarbeitet Rechnungen und Prognosen über", "HTTPS")
-    Rel(app, push, "Sendet Benachrichtigungen über", "Web Push")
-    Rel(app, db, "Liest und schreibt mandantenbezogene Daten", "PDO")
-    Rel(app, storage, "Liest und schreibt geschützte Dateien", "lokales Dateisystem")
+    classDef actor fill:#ffffff,stroke:#334155,color:#172033,stroke-width:1.5px
+    classDef system fill:#e8f1ff,stroke:#315b8a,color:#172033,stroke-width:2px
+    classDef external fill:#ffffff,stroke:#64748b,color:#172033
+    classDef data fill:#fff4d6,stroke:#8a6d2f,color:#172033
+    class user actor
+    class app system
+    class oauth,routes,gemini,push,storage external
+    class db data
+    style canvas fill:#ffffff,stroke:#ffffff,color:#172033
+    linkStyle default stroke:#334155,stroke-width:1.5px,color:#172033
 ```
 
 ### Vertrauensgrenzen
@@ -49,27 +61,43 @@ C4Context
 ## Laufzeitbausteine (C4 Level 2: Containers)
 
 ```mermaid
-C4Container
-    title FeWoDashboard – Laufzeitbausteine
+flowchart LR
+    subgraph canvas[" "]
+        direction LR
+        user(["Nutzer<br/>Browser"])
 
-    Person(user, "Nutzer", "Browser")
-    Container_Boundary(system, "FeWoDashboard") {
-        Container(spa, "React SPA", "TypeScript, React, Vite", "Statische Oberfläche und UI-Zustand")
-        Container(api, "PHP REST API", "PHP 8, Sessions, PDO", "Authentifizierung, Autorisierung, Fachlogik und JSON-Endpunkte")
-        ContainerDb(db, "Datenbank", "MySQL / SQLite", "Benutzer, Mandanten, Wohnungen und Geschäftsdaten")
-        Container(storage, "Dateispeicher", "Server-Dateisystem", "Dokumente und Avatare außerhalb direkter Auslieferung")
-    }
-    System_Ext(services, "Optionale externe Dienste", "OAuth, Routen, Gemini und Web Push")
-    System_Ext(ci, "GitHub Actions", "Build, Migrationen und Deployment")
+        subgraph system["FeWoDashboard"]
+            direction TB
+            spa["React SPA<br/>TypeScript, React, Vite<br/>Statische Oberfläche und UI-Zustand"]
+            api["PHP REST API<br/>PHP 8, Sessions, PDO<br/>Authentifizierung, Autorisierung und Fachlogik"]
+            db[("Datenbank<br/>MySQL / SQLite")]
+            storage[("Dateispeicher<br/>Geschützte Dokumente und Avatare")]
+        end
 
-    Rel(user, spa, "Lädt und bedient", "HTTPS")
-    Rel(spa, api, "Sendet JSON-/Multipart-Anfragen", "Same-origin /api")
-    Rel(api, db, "Liest und schreibt", "PDO")
-    Rel(api, storage, "Speichert und lädt Dateien")
-    Rel(api, services, "Nutzt bei aktivierter Konfiguration", "HTTPS")
-    Rel(ci, spa, "Baut nach public/")
-    Rel(ci, api, "Veröffentlicht PHP-Dateien und Konfiguration")
-    Rel(ci, db, "Führt nummerierte Migrationen aus")
+        services["Optionale externe Dienste<br/>OAuth, Routen, Gemini und Web Push"]
+        ci["GitHub Actions<br/>Build, Migrationen und Deployment"]
+
+        user -->|HTTPS| spa
+        spa -->|Same-origin /api<br/>JSON und Multipart| api
+        api -->|PDO| db
+        api --> storage
+        api -->|HTTPS, bei Konfiguration| services
+        ci -->|Baut nach public/| spa
+        ci -->|Veröffentlicht PHP und Konfiguration| api
+        ci -->|Führt nummerierte Migrationen aus| db
+    end
+
+    classDef actor fill:#ffffff,stroke:#334155,color:#172033,stroke-width:1.5px
+    classDef container fill:#e8f1ff,stroke:#315b8a,color:#172033
+    classDef data fill:#fff4d6,stroke:#8a6d2f,color:#172033
+    classDef external fill:#ffffff,stroke:#64748b,color:#172033
+    class user actor
+    class spa,api container
+    class db,storage data
+    class services,ci external
+    style canvas fill:#ffffff,stroke:#ffffff,color:#172033
+    style system fill:#f8fafc,stroke:#64748b,color:#172033,stroke-width:1.5px
+    linkStyle default stroke:#334155,stroke-width:1.5px,color:#172033
 ```
 
 ### Browser und Frontend
