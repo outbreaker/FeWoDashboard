@@ -397,8 +397,12 @@ try {
 
     if ($path === '/logout' && $method === 'POST') {
         $sessionUserId = filter_var($_SESSION['user']['id'] ?? null, FILTER_VALIDATE_INT);
-        if ($sessionUserId !== false && $sessionUserId > 0) {
-            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([$sessionUserId]);
+        $input = request_data();
+        $pushEndpoint = $input['push_endpoint'] ?? null;
+        if ($sessionUserId !== false && $sessionUserId > 0 && is_string($pushEndpoint)
+            && $pushEndpoint !== '' && strlen($pushEndpoint) <= 2048) {
+            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint_hash = ?')
+                ->execute([$sessionUserId, hash('sha256', $pushEndpoint)]);
         }
         $_SESSION = [];
         session_destroy();

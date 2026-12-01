@@ -10,9 +10,10 @@ export function pushSupported(): boolean {
 }
 
 export async function registerPushServiceWorker(): Promise<ServiceWorkerRegistration> {
-  return navigator.serviceWorker.register(`${import.meta.env.BASE_URL}push-sw.js`, {
+  await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}push-sw.js`, {
     scope: import.meta.env.BASE_URL,
   });
+  return navigator.serviceWorker.ready;
 }
 
 function applicationServerKey(value: string): Uint8Array {
@@ -76,6 +77,13 @@ export async function disablePushNotifications(): Promise<void> {
   if (!subscription) return;
   await api('/push/subscription', 'DELETE', { endpoint: subscription.endpoint });
   await subscription.unsubscribe();
+}
+
+export async function currentPushSubscriptionEndpoint(): Promise<string | null> {
+  if (!pushSupported()) return null;
+  const registration = await registerPushServiceWorker();
+  const subscription = await registration.pushManager.getSubscription();
+  return subscription?.endpoint ?? null;
 }
 
 export async function syncPushSubscriptionTenant(tenantId: number | null): Promise<void> {

@@ -167,9 +167,13 @@ try {
     $equal('Own alias returned', $request('/account/google-email')['data']['google_login_email'], 'extra@googlemail.com');
     $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true])['status'], 409);
     $subscription = $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth) VALUES (?, ?, ?, ?, ?)');
-    $subscription->execute([$adminId, 'https://fcm.googleapis.com/fcm/send/test', hash('sha256', 'https://fcm.googleapis.com/fcm/send/test'), 'test-key', 'test-auth']);
-    $request('/logout', 'POST', []);
-    $equal('Logout deletes the session user push subscriptions', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions WHERE user_id = ' . (int)$adminId)->fetchColumn(), 0);
+    $logoutEndpoint = 'https://fcm.googleapis.com/fcm/send/current-device';
+    $otherDeviceEndpoint = 'https://fcm.googleapis.com/fcm/send/other-device';
+    $subscription->execute([$adminId, $logoutEndpoint, hash('sha256', $logoutEndpoint), 'test-key', 'test-auth']);
+    $subscription->execute([$adminId, $otherDeviceEndpoint, hash('sha256', $otherDeviceEndpoint), 'test-key', 'test-auth']);
+    $request('/logout', 'POST', ['push_endpoint' => $logoutEndpoint]);
+    $equal('Logout deletes the current device push subscription', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions WHERE endpoint_hash = ' . $db->quote(hash('sha256', $logoutEndpoint)))->fetchColumn(), 0);
+    $equal('Logout preserves another device push subscription', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions WHERE endpoint_hash = ' . $db->quote(hash('sha256', $otherDeviceEndpoint)))->fetchColumn(), 1);
     $cookies = [];
     $request('/session');
     $equal('Additional address login succeeds', $oauth($profile('extra@googlemail.com', 'extra'))['location'], $base . '/');
