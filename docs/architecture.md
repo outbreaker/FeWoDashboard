@@ -13,6 +13,7 @@ mit einem ausgewählten Mandanten. Die Anwendung selbst ist die einzige
 Schnittstelle, die auf die mandantenbezogenen Daten zugreift.
 
 ```mermaid
+%%{init: {"themeCSS": ".edgeLabel, .edgeLabel p, .edgeLabel span { background-color: #ffffff !important; color: #172033 !important; } .edgeLabel rect { fill: #ffffff !important; }"}}%%
 flowchart LR
     subgraph canvas[" "]
         direction LR
@@ -61,6 +62,7 @@ flowchart LR
 ## Laufzeitbausteine (C4 Level 2: Containers)
 
 ```mermaid
+%%{init: {"themeCSS": ".edgeLabel, .edgeLabel p, .edgeLabel span { background-color: #ffffff !important; color: #172033 !important; } .edgeLabel rect { fill: #ffffff !important; }"}}%%
 flowchart LR
     subgraph canvas[" "]
         direction LR
