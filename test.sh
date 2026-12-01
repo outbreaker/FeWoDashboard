@@ -294,7 +294,7 @@ curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/tax/euer?year=2
 grep -q '"afa_total"' "$temp_dir/euer.json"
 post_json /api/property-tax "{\"property_id\":$property_id,\"annual_amount\":600,\"interval_months\":3,\"next_due\":\"2026-12-01\"}" >/dev/null
 post_json /api/property-tax/payments "{\"property_id\":$property_id,\"payment_date\":\"2026-03-01\",\"amount\":150,\"description\":\"Grundsteuer Demo\"}" >/dev/null
-post_json /api/password-reset '{"email":"unknown@example.invalid"}' >"$temp_dir/reset.json"
+post_json /api/password-reset '{"email":"unknown@example.invalid","captcha_token":"valid-captcha"}' >"$temp_dir/reset.json"
 grep -q 'message' "$temp_dir/reset.json"
 
 printf '%s' '%PDF-1.4

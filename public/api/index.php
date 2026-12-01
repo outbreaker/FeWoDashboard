@@ -559,27 +559,45 @@ try {
 
     if ($path === '/password-reset' && $method === 'POST') {
         $input = request_data();
+        if (!is_string($input['captcha_token'] ?? null) || !verify_registration_captcha($input['captcha_token'])) {
+            respond(['error' => 'Die Bot-Prüfung ist fehlgeschlagen. Bitte versuche es erneut.'], 422);
+        }
         $email = strtolower(trim((string)($input['email'] ?? '')));
-        $statement = $db->prepare('SELECT id, email FROM users WHERE email = ?');
-        $statement->execute([$email]);
-        $account = $statement->fetch();
-        if ($account) {
-            $recent = $db->prepare('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ? AND created_at >= ?');
-            $recent->execute([(int)$account['id'], (new DateTimeImmutable('-15 minutes'))->format('Y-m-d H:i:s')]);
-            if ((int)$recent->fetchColumn() < 3) {
-                $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-                $tokenHash = hash('sha256', $token);
-                $expires = (new DateTimeImmutable('+1 hour'))->format('Y-m-d H:i:s');
-                $insert = $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
-                $insert->execute([(int)$account['id'], $tokenHash, $expires]);
-                $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
-                if ($appUrl !== '') {
-                    $link = $appUrl . '/?reset=' . rawurlencode($token);
-                    $subject = 'Passwort zurücksetzen – Salz & Kiefer';
-                    $message = "Hallo,\n\nüber diesen Link kannst du dein Passwort innerhalb einer Stunde zurücksetzen:\n{$link}\n\nFalls du die Anfrage nicht gestellt hast, kannst du diese E-Mail ignorieren.";
-                    $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
-                    @mail((string)$account['email'], $subject, $message, $headers);
+        $token = null;
+        $account = null;
+        $db->beginTransaction();
+        try {
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            $statement = $db->prepare('SELECT id, email FROM users WHERE email = ?');
+            $statement->execute([$email]);
+            $account = $statement->fetch();
+            if ($account) {
+                $now = new DateTimeImmutable((string)$db->query('SELECT CURRENT_TIMESTAMP')->fetchColumn());
+                $recent = $db->prepare('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ? AND created_at >= ?');
+                $recent->execute([(int)$account['id'], $now->modify('-15 minutes')->format('Y-m-d H:i:s')]);
+                $lastMinute = $db->prepare('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ? AND created_at > ?');
+                $lastMinute->execute([(int)$account['id'], $now->modify('-1 minute')->format('Y-m-d H:i:s')]);
+                if ((int)$recent->fetchColumn() < 3 && (int)$lastMinute->fetchColumn() === 0) {
+                    $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                    $tokenHash = hash('sha256', $token);
+                    $expires = (new DateTimeImmutable('+1 hour'))->format('Y-m-d H:i:s');
+                    $insert = $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
+                    $insert->execute([(int)$account['id'], $tokenHash, $expires]);
                 }
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        if ($token !== null && $account) {
+            $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
+            if ($appUrl !== '') {
+                $link = $appUrl . '/?reset=' . rawurlencode($token);
+                $subject = 'Passwort zurücksetzen – Salz & Kiefer';
+                $message = "Hallo,\n\nüber diesen Link kannst du dein Passwort innerhalb einer Stunde zurücksetzen:\n{$link}\n\nFalls du die Anfrage nicht gestellt hast, kannst du diese E-Mail ignorieren.";
+                $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
+                @mail((string)$account['email'], $subject, $message, $headers);
             }
         }
         respond(['message' => 'Falls ein Konto mit dieser Adresse besteht, wurde eine E-Mail zum Zurücksetzen versendet.']);
