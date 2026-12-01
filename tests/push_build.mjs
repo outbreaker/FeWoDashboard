@@ -28,9 +28,13 @@ for (const [image, expectedSize] of [[badge, 48], [badge2x, 96]]) {
       const alpha = raw[pixel + 3];
       alphaValues.add(alpha);
       if (alpha > 0) assert.deepEqual([...raw.subarray(pixel, pixel + 3)], [255, 255, 255], 'Badge foreground must be white');
+      else assert.deepEqual([...raw.subarray(pixel, pixel + 3)], [0, 0, 0], 'Fully transparent badge pixels must have no color fringe');
     }
   }
   assert.ok(alphaValues.has(0), 'Badge background must be transparent');
   assert.ok(alphaValues.has(255), 'Badge tree must have opaque white pixels');
+  const centerStemPixel = (Math.floor(expectedSize * 25 / 64) * (bytesPerRow + 1))
+    + 1 + Math.floor(expectedSize * 25 / 64) * 4;
+  assert.equal(raw[centerStemPixel + 3], 255, 'Tree trunk center must be opaque to remain legible at its target size');
 }
 console.log('Built service worker output check passed.');
