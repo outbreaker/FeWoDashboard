@@ -119,14 +119,91 @@ function push_unread_count(PDO $db, int $tenantId, int $userId): int
     return (int)$unread->fetchColumn();
 }
 
-function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId): void
+function enqueue_push_notification(PDO $db, int $eventId): void
+{
+    $queue = $db->prepare('INSERT INTO push_notification_queue (event_id) VALUES (?)');
+    $queue->execute([$eventId]);
+}
+
+function claim_push_notifications(PDO $db, int $limit = 10): array
+{
+    $limit = max(1, min(10, $limit));
+    $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+    $lock = $driver === 'mysql' ? ' FOR UPDATE' : '';
+    $db->beginTransaction();
+    try {
+        $ready = $db->prepare("SELECT event_id, attempts FROM push_notification_queue
+            WHERE status = 'pending' AND available_at <= CURRENT_TIMESTAMP
+                AND (locked_until IS NULL OR locked_until <= CURRENT_TIMESTAMP)
+            ORDER BY available_at, event_id LIMIT {$limit}{$lock}");
+        $ready->execute();
+        $events = $ready->fetchAll();
+        if ($events === []) {
+            $db->commit();
+            return [];
+        }
+
+        $token = bin2hex(random_bytes(16));
+        $lockUntil = $driver === 'sqlite'
+            ? "datetime('now', '+10 minutes')"
+            : 'DATE_ADD(CURRENT_TIMESTAMP, INTERVAL 10 MINUTE)';
+        $claim = $db->prepare("UPDATE push_notification_queue SET lock_token = ?, locked_until = {$lockUntil}
+            WHERE event_id = ? AND status = 'pending'
+                AND available_at <= CURRENT_TIMESTAMP
+                AND (locked_until IS NULL OR locked_until <= CURRENT_TIMESTAMP)");
+        foreach ($events as $event) {
+            $claim->execute([$token, (int)$event['event_id']]);
+        }
+        $claimed = $db->prepare('SELECT q.event_id, q.attempts, e.tenant_id, e.actor_user_id
+            FROM push_notification_queue q JOIN audit_events e ON e.id = q.event_id
+            WHERE q.lock_token = ? ORDER BY q.event_id');
+        $claimed->execute([$token]);
+        $jobs = $claimed->fetchAll();
+        $db->commit();
+        foreach ($jobs as &$job) {
+            $job['lock_token'] = $token;
+        }
+        unset($job);
+        return $jobs;
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $error;
+    }
+}
+
+function finish_push_notification(PDO $db, int $eventId, string $lockToken, bool $delivered, int $attempts): void
+{
+    if ($delivered) {
+        $db->prepare('DELETE FROM push_notification_queue WHERE event_id = ? AND lock_token = ?')
+            ->execute([$eventId, $lockToken]);
+        return;
+    }
+
+    $nextAttempt = $attempts + 1;
+    $status = $nextAttempt >= 8 ? 'failed' : 'pending';
+    $delay = min(3600, 30 * (2 ** min($attempts, 7)));
+    $driver = $db->getAttribute(PDO::ATTR_DRIVER_NAME);
+    $availableAt = $driver === 'sqlite'
+        ? "datetime('now', '+{$delay} seconds')"
+        : "DATE_ADD(CURRENT_TIMESTAMP, INTERVAL {$delay} SECOND)";
+    $retry = $db->prepare("UPDATE push_notification_queue
+        SET status = ?, attempts = ?, available_at = {$availableAt}, locked_until = NULL,
+            lock_token = NULL, last_error = 'Push delivery failed'
+        WHERE event_id = ? AND lock_token = ?");
+    $retry->execute([$status, $nextAttempt, $eventId, $lockToken]);
+}
+
+function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId, int $eventId): bool
 {
     $config = push_configuration();
     if ($config === null) {
-        return;
+        return false;
     }
     require_once __DIR__ . '/vendor/autoload.php';
 
+    $failed = false;
     try {
         $query = $db->prepare("SELECT s.id, s.user_id, s.endpoint, s.p256dh, s.auth
             FROM push_subscriptions s
@@ -138,7 +215,7 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
         $query->execute([$tenantId, $tenantId, $actorUserId]);
         $subscriptions = $query->fetchAll();
         if (!$subscriptions) {
-            return;
+            return true;
         }
 
         $httpConfig = [
@@ -169,6 +246,8 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
                 'title' => 'FeWoDashboard',
                 'body' => 'Es gibt neue Aktivitäten.',
                 'count' => push_unread_count($db, $tenantId, (int)$subscription['user_id']),
+                'tenantId' => $tenantId,
+                'eventId' => $eventId,
             ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
             try {
                 $webPush->queueNotification(
@@ -180,16 +259,21 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
                     $payload
                 );
             } catch (Throwable) {
+                $failed = true;
                 error_log('Web Push subscription could not be queued.');
             }
         }
-        $webPush->flushPooled(static function ($report) use ($db): void {
+        $webPush->flushPooled(static function ($report) use ($db, &$failed): void {
             if ($report->isSubscriptionExpired()) {
                 $endpointHash = hash('sha256', $report->getEndpoint());
                 $db->prepare('DELETE FROM push_subscriptions WHERE endpoint_hash = ?')->execute([$endpointHash]);
+            } elseif (!$report->isSuccess()) {
+                $failed = true;
             }
         }, 20);
+        return !$failed;
     } catch (Throwable) {
         error_log('Web Push delivery failed.');
+        return false;
     }
 }

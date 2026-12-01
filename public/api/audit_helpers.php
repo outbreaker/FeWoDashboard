@@ -13,5 +13,9 @@ function record_audit_event(PDO $db, int $actorUserId, int $propertyId, string $
 
     $event = $db->prepare('INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (?, ?, ?, ?, ?, ?)');
     $event->execute([(int)$tenantId, $propertyId, $actorUserId, $entityType, $entityId, $action]);
+    $eventId = (int)$db->lastInsertId();
+    if (push_configuration() !== null) {
+        enqueue_push_notification($db, $eventId);
+    }
     return (int)$tenantId;
 }
