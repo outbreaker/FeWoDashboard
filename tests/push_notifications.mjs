@@ -133,6 +133,8 @@ const payload = { title: 'Same title', body: 'Same body', tenantId: 11, eventId:
 await runtime.push(payload);
 await runtime.push({ ...payload, count: 2 });
 assert.equal(runtime.shown.length, 2, 'Every push must show a notification to honor userVisibleOnly');
+assert.equal(runtime.shown[0].badge, 'https://example.test/app/push-badge-tree-v2.png', 'Badge URL must resolve within the registration scope');
+assert.equal(runtime.shown[0].icon, 'https://example.test/app/android-chrome-192x192.png', 'Notification icon must remain separate from the badge');
 assert.equal(runtime.shown[0].tag, 'fewodashboard-tenant-11-event-42');
 assert.equal(runtime.shown[1].tag, runtime.shown[0].tag, 'Repeated audit deliveries replace the same visible notification');
 assert.equal(runtime.shown[1].renotify, false, 'Replacement must not request another alert');

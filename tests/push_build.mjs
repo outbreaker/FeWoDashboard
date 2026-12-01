@@ -9,11 +9,14 @@ const badge = await readFile(new URL('../static/push-badge-48.png', import.meta.
 const builtBadge = await readFile(new URL('../public/push-badge-48.png', import.meta.url));
 const badge2x = await readFile(new URL('../static/push-badge-96.png', import.meta.url));
 const builtBadge2x = await readFile(new URL('../public/push-badge-96.png', import.meta.url));
+const treeBadge = await readFile(new URL('../static/push-badge-tree-v2.png', import.meta.url));
+const builtTreeBadge = await readFile(new URL('../public/push-badge-tree-v2.png', import.meta.url));
 assert.equal(built, source, 'Vite build must publish the service worker at the app base path');
 assert.deepEqual(builtBadge, badge, 'Vite build must publish the monochrome 48px PNG badge');
 assert.deepEqual(builtBadge2x, badge2x, 'Vite build must publish the monochrome 96px PNG badge');
-assert.match(source, /badge: new URL\('push-badge-48\.png'/, 'Push notifications must use the monochrome PNG badge separately from the full-color icon');
-for (const [image, expectedSize] of [[badge, 48], [badge2x, 96]]) {
+assert.deepEqual(builtTreeBadge, treeBadge, 'Vite build must publish the new tree badge');
+assert.match(source, /badge: new URL\('push-badge-tree-v2\.png'/, 'Push notifications must use the new monochrome PNG badge');
+for (const [image, expectedSize] of [[badge, 48], [badge2x, 96], [treeBadge, 96]]) {
   const { width, height, rgb, alpha } = await decodePng(image);
   assert.equal(width, expectedSize);
   assert.equal(height, expectedSize);
@@ -35,5 +38,9 @@ for (const [image, expectedSize] of [[badge, 48], [badge2x, 96]]) {
   assert.ok(alphaValues.has(0), 'Badge background must be transparent');
   assert.ok(opaqueCount >= width * height / 100, 'Badge must have a substantial opaque white foreground');
   assert.ok(maxX - minX + 1 >= width / 4 && maxY - minY + 1 >= height / 4, 'Badge silhouette must span a meaningful area');
+  if (image === treeBadge) {
+    assert.ok(minX >= 4 && minY >= 4 && maxX < width - 4 && maxY < height - 4, 'Tree badge must have a transparent margin');
+    assert.ok(opaqueCount >= width * height / 10 && opaqueCount < width * height * 2 / 3, 'Tree badge must be a clear silhouette, not a filled square');
+  }
 }
 console.log('Built service worker output check passed.');
