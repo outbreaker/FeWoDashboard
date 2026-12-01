@@ -45,6 +45,8 @@ assert.match(app, /updateNotifications\('read'\)/);
 assert.match(app, /updateNotifications\('delete'\)/);
 assert.match(app, /\/notifications\/read-all/);
 assert.match(app, /setAppBadge\?\.\(unreadNotifications\)/);
+assert.match(app, /document\.addEventListener\('visibilitychange', refreshWhenVisible\)/);
+assert.match(app, /document\.addEventListener\('visibilitychange', updateAppBadge\)/);
 assert.match(app, /setView\(notification\.entity_type === 'document' \? 'documents' : 'finances'\)/);
 const transactionTable = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
 assert.match(transactionTable, /aria-label="Dokument hinterlegt"/);

@@ -18,6 +18,8 @@ import Icon from './Icon';
 import { LegalLinks } from './LegalPages';
 import { findHelpPages, HelpDestination } from './helpSearch';
 import LabelInput from './LabelInput';
+import PushNotificationControl from './PushNotificationControl';
+import { clearTenantPushNotifications, syncPushSubscriptionTenant } from './pushNotifications';
 import TransactionTable from './TransactionTable';
 import Modal from './WorkspaceModal';
 
@@ -62,6 +64,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const [labelTotals, setLabelTotals] = useState<LabelTotal[]>([]);
   const [availableLabels, setAvailableLabels] = useState<string[]>([]);
   const [notifications, setNotifications] = useState<AuditNotification[]>([]);
+  const [notificationsTenant, setNotificationsTenant] = useState<number | null>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notificationsBusy, setNotificationsBusy] = useState(false);
   const [notificationDocumentId, setNotificationDocumentId] = useState<number | null>(null);
@@ -201,16 +204,26 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     setEditingTransaction(null);
     setDetailTransaction(null);
     setNotifications([]);
+    setNotificationsTenant(null);
     setNotificationsOpen(false);
     setNotificationsBusy(false);
     setNotificationDocumentId(null);
   };
   const refreshTenants = async () => {
     const data = await api<{ tenants: Tenant[] }>('/tenants');
-    const next = data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active' && tenant.role)
+    const requestedTenantId = Number(new URLSearchParams(window.location.search).get('tenant_id'));
+    const requestedTenant = Number.isSafeInteger(requestedTenantId) && requestedTenantId > 0
+      ? requestedTenantId
+      : null;
+    const next = data.tenants.find((tenant) => tenant.id === requestedTenant && tenant.status === 'active' && tenant.role)
+      ?? data.tenants.find((tenant) => tenant.id === selectedTenant && tenant.status === 'active' && tenant.role)
       ?? data.tenants.find((tenant) => tenant.status === 'active' && tenant.role);
     const id = next?.id ?? null;
     selectTenant(id);
+    const url = new URL(window.location.href);
+    if (id === null) url.searchParams.delete('tenant_id');
+    else url.searchParams.set('tenant_id', String(id));
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     tenantScope.current = id;
     resetWorkspace();
     setSelectedTenant(id);
@@ -276,26 +289,56 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   useEffect(() => {
     if (!tenantReady || !canAccessTenantData || selectedTenant === null) {
       setNotifications([]);
+      setNotificationsTenant(null);
       return;
     }
     let active = true;
     const refresh = () => {
       const revision = notificationRevision.current;
       api<{ notifications: AuditNotification[] }>('/notifications')
-        .then((result) => { if (active && revision === notificationRevision.current) setNotifications(result.notifications); })
+        .then((result) => {
+          if (active && revision === notificationRevision.current) {
+            setNotifications(result.notifications);
+            setNotificationsTenant(selectedTenant);
+          }
+        })
         .catch(() => undefined);
     };
     refresh();
     const timer = window.setInterval(refresh, 30000);
-    return () => { active = false; window.clearInterval(timer); };
+    const refreshWhenVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [canAccessTenantData, selectedTenant, tenantReady]);
 
   const unreadNotifications = notifications.filter((notification) => notification.read_at === null).length;
   useEffect(() => {
+    if (!tenantReady || !canAccessTenantData || selectedTenant === null || notificationsTenant !== selectedTenant) return;
     const badgeNavigator = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-    if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
-    else void badgeNavigator.clearAppBadge?.().catch(() => undefined);
-  }, [unreadNotifications]);
+    let active = true;
+    const updateAppBadge = () => {
+      if (unreadNotifications > 0) void badgeNavigator.setAppBadge?.(unreadNotifications).catch(() => undefined);
+      else {
+        void badgeNavigator.clearAppBadge?.().catch(() => undefined);
+        void clearTenantPushNotifications(selectedTenant, () => active).catch(() => undefined);
+      }
+    };
+    updateAppBadge();
+    document.addEventListener('visibilitychange', updateAppBadge);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', updateAppBadge);
+    };
+  }, [canAccessTenantData, notificationsTenant, selectedTenant, tenantReady, unreadNotifications]);
+
+  useEffect(() => {
+    if (!tenantReady) return;
+    void syncPushSubscriptionTenant(selectedTenant).catch(() => undefined);
+  }, [selectedTenant, tenantReady]);
 
   const updateNotifications = async (action: 'read' | 'delete') => {
     if (notificationsBusy || selectedTenant === null) return;
@@ -498,7 +541,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
         <header className={`topbar${headerHidden ? ' topbar-hidden' : ''}`}>
           <label className="tenant-selector"><select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
-            selectTenant(id); tenantScope.current = id; resetWorkspace(); setSelectedTenant(id); setError('');
+            selectTenant(id); tenantScope.current = id; const url = new URL(window.location.href); url.searchParams.set('tenant_id', String(id)); window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`); resetWorkspace(); setSelectedTenant(id); setError('');
           }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
           {selectedTenant !== null && <div className="header-filters">
             <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
@@ -514,7 +557,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
               </div>}
             </div>}
           </div>
-          <div className="topbar-actions"><div className="notification-menu" ref={notificationsRef}><button type="button" className="icon-button notification-trigger" aria-label={`Benachrichtigungen${unreadNotifications ? `, ${unreadNotifications} ungelesen` : ''}`} aria-expanded={notificationsOpen} aria-controls="notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button>{notificationsOpen && <div className="notifications-panel" id="notifications-panel"><div className="notifications-heading"><strong>Benachrichtigungen</strong><div className="notifications-actions"><button type="button" className="icon-button" title="Alle als gelesen markieren" aria-label="Alle als gelesen markieren" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('read')}><Icon name="checkAll" /></button><button type="button" className="icon-button" title="Alle Benachrichtigungen löschen" aria-label="Alle Benachrichtigungen löschen" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('delete')}><Icon name="trash" /></button></div></div>{notifications.length === 0 ? <p>Keine neuen Änderungen.</p> : notifications.map((notification) => <div key={notification.id} className={`notification-row${notification.read_at === null ? ' unread' : ''}`}><button type="button" className="icon-button notification-read-toggle" title={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} aria-label={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} disabled={notificationsBusy} onClick={() => void updateNotificationRead(notification, notification.read_at === null)}><Icon name={notification.read_at === null ? 'eyeOff' : 'eye'} /></button><button type="button" className="notification-item" disabled={notificationsBusy} onClick={() => void openNotification(notification)}><span className="notification-copy"><strong>{notification.actor_name}</strong><small>{notification.action === 'created' ? 'hat einen Eintrag angelegt' : notification.action === 'updated' ? 'hat einen Eintrag geändert' : 'hat einen Eintrag gelöscht'} · {notification.property_name}</small><small>{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(`${notification.created_at.replace(' ', 'T')}Z`))}</small></span></button></div>)}</div>}</div><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
+          <div className="topbar-actions"><div className="notification-menu" ref={notificationsRef}><button type="button" className="icon-button notification-trigger" aria-label={`Benachrichtigungen${unreadNotifications ? `, ${unreadNotifications} ungelesen` : ''}`} aria-expanded={notificationsOpen} aria-controls="notifications-panel" onClick={() => setNotificationsOpen((open) => !open)}><Icon name="bell" />{unreadNotifications > 0 && <span className="notification-badge">{unreadNotifications > 99 ? '99+' : unreadNotifications}</span>}</button>{notificationsOpen && <div className="notifications-panel" id="notifications-panel"><div className="notifications-heading"><strong>Benachrichtigungen</strong><div className="notifications-actions"><PushNotificationControl key={selectedTenant} tenantId={selectedTenant} /><button type="button" className="icon-button" title="Alle als gelesen markieren" aria-label="Alle als gelesen markieren" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('read')}><Icon name="checkAll" /></button><button type="button" className="icon-button" title="Alle Benachrichtigungen löschen" aria-label="Alle Benachrichtigungen löschen" disabled={notificationsBusy || notifications.length === 0} onClick={() => void updateNotifications('delete')}><Icon name="trash" /></button></div></div>{notifications.length === 0 ? <p>Keine neuen Änderungen.</p> : notifications.map((notification) => <div key={notification.id} className={`notification-row${notification.read_at === null ? ' unread' : ''}`}><button type="button" className="icon-button notification-read-toggle" title={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} aria-label={notification.read_at === null ? 'Als gelesen markieren' : 'Als ungelesen markieren'} disabled={notificationsBusy} onClick={() => void updateNotificationRead(notification, notification.read_at === null)}><Icon name={notification.read_at === null ? 'eyeOff' : 'eye'} /></button><button type="button" className="notification-item" disabled={notificationsBusy} onClick={() => void openNotification(notification)}><span className="notification-copy"><strong>{notification.actor_name}</strong><small>{notification.action === 'created' ? 'hat einen Eintrag angelegt' : notification.action === 'updated' ? 'hat einen Eintrag geändert' : 'hat einen Eintrag gelöscht'} · {notification.property_name}</small><small>{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(`${notification.created_at.replace(' ', 'T')}Z`))}</small></span></button></div>)}</div>}</div><button type="button" className="icon-button header-pin" aria-label="Header fixieren" aria-pressed={headerPinned} title={headerPinned ? 'Header-Fixierung lösen' : 'Header fixieren'} onClick={toggleHeaderPin}><Icon name="pin" /></button><button className="icon-button" aria-label={darkMode ? 'Hellmodus einschalten' : 'Dunkelmodus einschalten'} onClick={toggleTheme}><Icon name={darkMode ? 'sun' : 'moon'} /></button><span className="topbar-date">{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium' }).format(new Date())}</span><div className="account-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="account-menu-trigger" type="button" aria-label="Konto und Einstellungen öffnen" aria-expanded={accountMenuOpen} aria-controls="account-menu-panel" onClick={() => setAccountMenuOpen((open) => !open)}>{avatarKey ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="" /> : <span className="avatar avatar-small">{user.name.slice(0, 1).toUpperCase()}</span>}</button>{accountMenuOpen && <nav className="account-menu-panel" id="account-menu-panel" aria-label="Konto"><div className="account-menu-identity"><strong>{user.name}</strong><small>{user.email}</small></div><button type="button" onClick={() => { setView('settings'); setAccountMenuOpen(false); }}><Icon name="settings" /> Einstellungen</button><button type="button" onClick={() => { setView('tenants'); setAccountMenuOpen(false); }}><Icon name="users" /> Mandanten &amp; Mitglieder</button>{user.role === 'admin' && <button type="button" onClick={() => { setView('admin'); setAccountMenuOpen(false); }}><Icon name="users" /> Nutzerverwaltung</button>}<button className="account-menu-logout" type="button" onClick={() => { setAccountMenuOpen(false); void onLogout(); }}><Icon name="logout" /> Abmelden</button></nav>}</div></div>
         </header>
 
         <div className="page-content" key={selectedTenant ?? 'none'}>

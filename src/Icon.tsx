@@ -16,6 +16,7 @@ export default function Icon({ name }: { name: string }) {
     calendar: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4',
     document: 'M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6',
     bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4',
+    bellOff: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4 M3 3l18 18',
     eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
     eyeOff: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M4 4l16 16',
     checkAll: 'm3 12 4 4 8-8 M11 16l2 2 8-8',

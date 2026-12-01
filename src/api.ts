@@ -71,6 +71,7 @@ const apiBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api`;
 export type TenantRole = 'owner' | 'user' | 'viewer';
 export interface ApiError extends Error {
   fields?: Record<string, string>;
+  status?: number;
 }
 export const tenantRoleLabels: Record<TenantRole, string> = { viewer: 'Viewer', user: 'Editor', owner: 'Owner' };
 export interface Tenant {
@@ -119,6 +120,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   const data = (await response.json().catch(() => { throw new Error(`Unerwartete Serverantwort (HTTP ${response.status}).`); })) as T & { error?: string; fields?: Record<string, string> };
   if (!response.ok) {
     const error = new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.') as ApiError;
+    error.status = response.status;
     if (data.fields && typeof data.fields === 'object') error.fields = data.fields;
     throw error;
   }

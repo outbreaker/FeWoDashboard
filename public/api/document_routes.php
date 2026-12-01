@@ -102,7 +102,7 @@ function handle_document_routes(string $path, string $method, PDO $db, array $us
             $documentId = (int)$db->lastInsertId();
             $insertHash = $db->prepare('INSERT INTO document_file_hashes (document_id, property_id, content_hash) VALUES (?, ?, ?)');
             $insertHash->execute([$documentId, $propertyId, $hash]);
-            record_audit_event($db, $userId, (int)$propertyId, 'document', $documentId, 'created');
+            $pushEventId = record_audit_event($db, $userId, (int)$propertyId, 'document', $documentId, 'created');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) {
@@ -113,6 +113,7 @@ function handle_document_routes(string $path, string $method, PDO $db, array $us
             }
             throw $error;
         }
+        schedule_push_notification_delivery($db, $pushEventId);
         respond(['id' => $documentId, 'duplicate' => false], 201);
     }
 
@@ -139,7 +140,7 @@ function handle_document_routes(string $path, string $method, PDO $db, array $us
             }
             $delete = $db->prepare('DELETE FROM documents WHERE id = ?');
             $delete->execute([(int)$matches[1]]);
-            record_audit_event($db, $userId, (int)$document['property_id'], 'document', (int)$matches[1], 'deleted');
+            $pushEventId = record_audit_event($db, $userId, (int)$document['property_id'], 'document', (int)$matches[1], 'deleted');
             $db->commit();
         } catch (Throwable $error) {
             if ($db->inTransaction()) {
@@ -150,6 +151,7 @@ function handle_document_routes(string $path, string $method, PDO $db, array $us
             }
             throw $error;
         }
+        schedule_push_notification_delivery($db, $pushEventId);
         if ($removedFile !== null && !unlink($removedFile)) {
             error_log('Could not remove staged document file: ' . $removedFile);
             respond(['error' => 'Der Archiveintrag wurde gelöscht, die Datei konnte jedoch nicht entfernt werden. Bitte den Betreiber kontaktieren.'], 500);

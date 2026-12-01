@@ -396,6 +396,14 @@ try {
     }
 
     if ($path === '/logout' && $method === 'POST') {
+        $sessionUserId = filter_var($_SESSION['user']['id'] ?? null, FILTER_VALIDATE_INT);
+        $input = request_data();
+        $pushEndpoint = $input['push_endpoint'] ?? null;
+        if ($sessionUserId !== false && $sessionUserId > 0 && is_string($pushEndpoint)
+            && $pushEndpoint !== '' && strlen($pushEndpoint) <= 2048) {
+            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint_hash = ?')
+                ->execute([$sessionUserId, hash('sha256', $pushEndpoint)]);
+        }
         $_SESSION = [];
         session_destroy();
         respond(['ok' => true]);
@@ -456,6 +464,7 @@ try {
             }
             $update = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $update->execute([password_hash($password, PASSWORD_DEFAULT), (int)$reset['user_id']]);
+            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([(int)$reset['user_id']]);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([(new DateTimeImmutable())->format('Y-m-d H:i:s'), (int)$reset['user_id']]);
             $db->commit();
@@ -491,6 +500,40 @@ try {
     $_SESSION['user']['session_version'] = $sessionVersion;
     if ($user['account_status'] === 'pending' && $path !== '/logout') {
         respond(['error' => 'Dein Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
+    }
+
+    if ($path === '/push/config' && $method === 'GET') {
+        $pushConfig = push_configuration();
+        respond(['enabled' => $pushConfig !== null, 'public_key' => $pushConfig['public_key'] ?? null]);
+    }
+
+    if ($path === '/push/subscription' && $method === 'POST') {
+        if (push_configuration() === null) {
+            respond(['error' => 'Push-Benachrichtigungen sind nicht konfiguriert.'], 503);
+        }
+        $tenantId = requested_tenant_id();
+        if ($tenantId === null) {
+            respond(['error' => 'Mandant nicht ausgewählt.'], 400);
+        }
+        tenant_access($db, $user, $tenantId);
+        $subscription = push_subscription_data(request_data());
+        if ($subscription === null) {
+            respond(['error' => 'Ungültiges Push-Abonnement.'], 422);
+        }
+        if (!save_push_subscription($db, $userId, $tenantId, $subscription)) {
+            respond(['error' => 'Dieses Push-Abonnement ist bereits einem anderen Konto zugeordnet.'], 409);
+        }
+        respond(['ok' => true]);
+    }
+
+    if ($path === '/push/subscription' && $method === 'DELETE') {
+        $input = request_data();
+        $endpoint = $input['endpoint'] ?? null;
+        if (!is_string($endpoint) || !push_endpoint_is_allowed($endpoint)) {
+            respond(['error' => 'Ungültiges Push-Abonnement.'], 422);
+        }
+        $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint_hash = ?')->execute([$userId, hash('sha256', $endpoint)]);
+        respond(['ok' => true]);
     }
 
     if ($path === '/account/avatar' && $method === 'GET') {
@@ -624,6 +667,7 @@ try {
         try {
             $updatePassword = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $updatePassword->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
+            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([$userId]);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([$now, $userId]);
             $versionQuery = $db->prepare('SELECT session_version FROM users WHERE id = ?');

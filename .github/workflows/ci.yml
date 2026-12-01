@@ -32,6 +32,10 @@ jobs:
           cache: npm
       - name: Install frontend dependencies
         run: npm ci
+      - name: Install PHP dependencies
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
+        run: composer install --working-dir=public/api --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader
       - name: Validate PHP
         run: |
           php -v
@@ -46,15 +50,21 @@ jobs:
           MYSQL_TEST_PASSWORD: local-migration-test
         run: php tests/mysql_migrations.php
       - name: Check dependency advisories
-        run: npm audit --audit-level=moderate
+        run: |
+          npm audit --audit-level=moderate
+          composer audit --working-dir=public/api --locked
       - name: Build frontend
         run: npm run build
+      - name: Validate built service worker
+        run: npm run test:push-build
       - name: Validate tax exports
         run: npm run test:exports
       - name: Validate deployment timestamp
         run: npm run test:deployment
 
       - name: Test Docker image and demo account
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
         run: ./test.sh
 
   deploy:
@@ -84,6 +94,9 @@ jobs:
       OPENROUTESERVICE_API_KEY: ${{ secrets.OPENROUTESERVICE_API_KEY }}
       ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
       INVITATION_ENCRYPTION_KEY: ${{ secrets.INVITATION_ENCRYPTION_KEY }}
+      VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
     steps:
       - uses: actions/checkout@v5.0.0
       - uses: actions/setup-node@v5.0.0
@@ -91,7 +104,10 @@ jobs:
           node-version: 22
           cache: npm
       - name: Build production frontend
+        env:
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
         run: |
+          composer install --working-dir=public/api --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader
           npm ci
           npm run build
       - name: Prepare private database configuration
@@ -120,6 +136,9 @@ jobs:
               'APP_STORAGE_PATH' => application_root() . '/storage',
               'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
               'INVITATION_ENCRYPTION_KEY' => base64_decode('$(encode_secret "$INVITATION_ENCRYPTION_KEY")'),
+              'VAPID_PUBLIC_KEY' => base64_decode('$(encode_secret "$VAPID_PUBLIC_KEY")'),
+              'VAPID_PRIVATE_KEY' => base64_decode('$(encode_secret "$VAPID_PRIVATE_KEY")'),
+              'VAPID_SUBJECT' => base64_decode('$(encode_secret "$VAPID_SUBJECT")'),
               'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
               'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
               'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
@@ -153,7 +172,7 @@ jobs:
             exit 1
           fi
           lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; rm \"$FTP_TARGET_DIR/storage/$probe\"; mirror --reverse --verbose --exclude-glob storage/ public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; bye"
+            "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; rm \"$FTP_TARGET_DIR/storage/$probe\"; mirror --reverse --verbose --exclude-glob storage/ --exclude '^index[.]html$' public \"$FTP_TARGET_DIR\"; put public/.htaccess -o \"$FTP_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\"; mv \"$FTP_CONFIG_DIR/fewodashboard-config.php.tmp\" \"$FTP_CONFIG_DIR/fewodashboard-config.php\"; put public/index.html -o \"$FTP_TARGET_DIR/index.html.tmp\"; mv \"$FTP_TARGET_DIR/index.html.tmp\" \"$FTP_TARGET_DIR/index.html\"; bye"
 
   build-pr:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -170,7 +189,9 @@ jobs:
       - name: Build PR preview package
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
         run: |
+          composer install --working-dir=public/api --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader
           npm ci
           npm run build -- --base "/pr-${PR_NUMBER}/"
       - uses: actions/upload-artifact@v4.6.2
@@ -205,6 +226,9 @@ jobs:
       DEV_BASE_URL: ${{ secrets.DEV_BASE_URL }}
       ADMIN_REGISTRATION_CODE: ${{ secrets.ADMIN_REGISTRATION_CODE }}
       INVITATION_ENCRYPTION_KEY: ${{ secrets.INVITATION_ENCRYPTION_KEY }}
+      VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       MICROSOFT_CLIENT_ID: ${{ secrets.MICROSOFT_CLIENT_ID }}
@@ -251,6 +275,9 @@ jobs:
              'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
              'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
              'INVITATION_ENCRYPTION_KEY' => base64_decode('$(encode_secret "$INVITATION_ENCRYPTION_KEY")'),
+             'VAPID_PUBLIC_KEY' => base64_decode('$(encode_secret "$VAPID_PUBLIC_KEY")'),
+             'VAPID_PRIVATE_KEY' => base64_decode('$(encode_secret "$VAPID_PRIVATE_KEY")'),
+             'VAPID_SUBJECT' => base64_decode('$(encode_secret "$VAPID_SUBJECT")'),
              'GOOGLE_CLIENT_ID' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_ID")'),
              'GOOGLE_CLIENT_SECRET' => base64_decode('$(encode_secret "$GOOGLE_CLIENT_SECRET")'),
              'MICROSOFT_CLIENT_ID' => base64_decode('$(encode_secret "$MICROSOFT_CLIENT_ID")'),
@@ -302,15 +329,29 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
+          PR_FTPS_WORKERS: ${{ vars.PR_FTPS_WORKERS || '3' }}
         run: |
           PR_STATE="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .state)"
           if [[ "$PR_STATE" != "open" ]]; then
             echo "Skipping deployment of closed PR #$PR_NUMBER."
             exit 0
           fi
-          sudo apt-get install --yes lftp
           PR_TARGET_DIR="${FTP_TARGET_DIR%/}/pr-${PR_NUMBER}"
           DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           sed -i "s/name=\"deployment-time\" content=\"\"/name=\"deployment-time\" content=\"$DEPLOYED_AT\"/" "$RUNNER_TEMP/pr-package/public/index.html"
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-           "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mirror --reverse --verbose \"$RUNNER_TEMP/pr-package/public\" \"$PR_TARGET_DIR\"; put \"$RUNNER_TEMP/pr-package/public/.htaccess\" -o \"$PR_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\"; mv \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\" \"$PR_TARGET_DIR/fewodashboard-config.php\"; bye"
+          if [[ -f .github/scripts/deploy_pr.py ]]; then
+            python3 .github/scripts/deploy_pr.py \
+              --root "$RUNNER_TEMP/pr-package/public" \
+              --config "$RUNNER_TEMP/fewodashboard-config.php" \
+              --target "$PR_TARGET_DIR" \
+              --workers "$PR_FTPS_WORKERS"
+          else
+            echo "Trusted main has no incremental uploader yet; using the inline legacy FTPS deployment."
+            if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ || ! "$FTP_TARGET_DIR" =~ ^/[a-zA-Z0-9_./-]*$ || "/${FTP_TARGET_DIR#/}/" == *"/../"* || "/${FTP_TARGET_DIR#/}/" == *"/./"* ]]; then
+              echo "Legacy FTPS fallback requires a safe absolute FTP target and PR number." >&2
+              exit 1
+            fi
+            sudo apt-get install --yes lftp
+            lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
+              "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; (cd \"$PR_TARGET_DIR\") || mkdir \"$PR_TARGET_DIR\"; put /dev/null -o \"$PR_TARGET_DIR/fewodashboard-config.php.deploy-manifest.json\"; mirror --reverse --verbose --exclude '^index[.]html$' \"$RUNNER_TEMP/pr-package/public\" \"$PR_TARGET_DIR\"; put \"$RUNNER_TEMP/pr-package/public/.htaccess\" -o \"$PR_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\"; mv \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\" \"$PR_TARGET_DIR/fewodashboard-config.php\"; put \"$RUNNER_TEMP/pr-package/public/index.html\" -o \"$PR_TARGET_DIR/index.html.tmp\"; mv \"$PR_TARGET_DIR/index.html.tmp\" \"$PR_TARGET_DIR/index.html\"; bye"
+          fi

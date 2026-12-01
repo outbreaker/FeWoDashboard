@@ -4,6 +4,7 @@ import logo from './logo.svg';
 import AuthScreen from './AuthScreen';
 import Workspace from './Workspace';
 import { LegalLinks } from './LegalPages';
+import { currentPushSubscriptionEndpoint, disablePushNotifications } from './pushNotifications';
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -27,7 +28,10 @@ function App() {
     initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
   }, []);
   const logout = async () => {
-    try { await api('/logout', 'POST', {}); selectTenant(null); setUser(null); }
+    let pushEndpoint: string | null = null;
+    try { pushEndpoint = await currentPushSubscriptionEndpoint(); } catch { /* Continue logout if push state cannot be read. */ }
+    try { await disablePushNotifications(); } catch { /* The logout request performs server-side cleanup. */ }
+    try { await api('/logout', 'POST', { push_endpoint: pushEndpoint }); selectTenant(null); setUser(null); }
     catch (issue) { setError(issue instanceof Error ? issue.message : 'Abmeldung fehlgeschlagen.'); }
   };
   if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;

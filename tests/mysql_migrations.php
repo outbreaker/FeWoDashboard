@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/../public/api/push_helpers.php';
 
 $dsn = getenv('MYSQL_TEST_DSN');
 if (!$dsn) {
@@ -128,6 +129,11 @@ try {
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/024_tenant_invitation_settings.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/025_invitation_details.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/019_user_session_versions.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/029_audit_notifications.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/032_push_subscriptions.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_subscription_tenants.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sql'));
     $db->exec("INSERT INTO tenant_tax_profiles (tenant_id, client_name) VALUES (1, 'Tax profile fixture')");
     $equal('Tenant tax profile is stored per tenant', $db->query('SELECT client_name FROM tenant_tax_profiles WHERE tenant_id = 1')->fetchColumn(), 'Tax profile fixture');
     $db->exec("INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (1, 'invite@example.test', 'Welcome {link}')");
@@ -165,7 +171,31 @@ try {
     $db->exec("INSERT INTO tenant_invitations (tenant_id, token_hash, role, created_by) VALUES (1, '$codeHash', 'viewer', 1)");
     $inviteId = (int)$db->lastInsertId();
     $db->prepare('INSERT INTO tenant_invitation_details (invitation_id, recipient_email, sender_email, email_template, tenant_name, link_base, encrypted_code) VALUES (?, ?, ?, ?, ?, ?, ?)')->execute([$inviteId, 'guest@example.test', 'owner@example.test', '{link}', 'Tenant', '/', 'ciphertext']);
+    $db->exec("INSERT INTO audit_events (id, tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (99, 1, 1, 1, 'transaction', 1, 'created')");
+    foreach (['phone', 'laptop'] as $device) {
+        save_push_subscription($db, 3, 1, [
+            'endpoint' => 'https://fcm.googleapis.com/fcm/send/' . $device,
+            'p256dh' => 'fixture-public-key',
+            'auth' => 'fixture-auth',
+        ]);
+    }
+    $targets = pending_push_subscriptions($db, 1, 1, 99);
+    $equal('MySQL delivery keeps distinct devices of one user', count($targets), 2);
+    record_push_delivery($db, 99, (int)$targets[0]['id']);
+    record_push_delivery($db, 99, (int)$targets[0]['id']);
+    $equal('MySQL delivery receipts are idempotent', (int)$db->query('SELECT COUNT(*) FROM push_notification_deliveries')->fetchColumn(), 1);
+    $equal('MySQL retry excludes only the successful device', array_column(pending_push_subscriptions($db, 1, 1, 99), 'id'), [$targets[1]['id']]);
+    $db->exec("INSERT INTO push_notification_queue (event_id) VALUES (99)");
+    $equal('Push outbox job references the committed audit event', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 1);
+    $jobs = claim_push_notifications($db, 1, 99);
+    $equal('MySQL queue claim succeeds with a schema-compatible lock token', [count($jobs), strlen($jobs[0]['lock_token'] ?? '')], [1, 32]);
+    $equal('MySQL queue stores the complete lock token', $db->query('SELECT lock_token FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), $jobs[0]['lock_token']);
+    finish_push_notification($db, 99, $jobs[0]['lock_token'], true, (int)$jobs[0]['attempts']);
+    $equal('MySQL queue completion removes the claimed job', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 0);
+    $db->exec("INSERT INTO push_notification_queue (event_id) VALUES (99)");
     $db->exec('DELETE FROM tenants WHERE id = 1');
+    $equal('MySQL tenant deletion cascades queued push job', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 0);
+    $equal('MySQL tenant deletion cascades push delivery receipts', (int)$db->query('SELECT COUNT(*) FROM push_notification_deliveries')->fetchColumn(), 0);
     $equal('MySQL tenant deletion cascades invitation details', (int)$db->query('SELECT COUNT(*) FROM tenant_invitation_details')->fetchColumn(), 0);
     foreach (['properties' => 'tenant_id = 1', 'tenant_memberships' => 'tenant_id = 1', 'tenant_invitations' => 'tenant_id = 1', 'tenant_tax_profiles' => 'tenant_id = 1', 'tenant_invitation_settings' => 'tenant_id = 1', 'documents' => 'property_id IN (1, 2)', 'transactions' => 'property_id IN (1, 2)', 'document_file_hashes' => 'property_id IN (1, 2)'] as $table => $where) {
         $equal("MySQL tenant deletion cascades $table", (int)$db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn(), 0);
