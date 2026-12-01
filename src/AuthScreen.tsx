@@ -26,7 +26,7 @@ declare global {
 export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: User) => void; resetToken: string }) {
   const [register, setRegister] = useState(false);
   const [tenantAction, setTenantAction] = useState('none');
-  const [mode, setMode] = useState<'login' | 'forgot' | 'reset'>(resetToken ? 'reset' : 'login');
+  const [mode, setMode] = useState<'login' | 'forgot' | 'forgot-sent' | 'reset'>(resetToken ? 'reset' : 'login');
   const [error, setError] = useState('');
   const [message, setMessage] = useState(() => {
     const verified = new URLSearchParams(window.location.search).get('email_verified');
@@ -141,7 +141,7 @@ export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: Us
       if (mode === 'forgot') {
         const result = await api<{ message: string }>('/password-reset', 'POST', { email, captcha_token: captchaToken });
         setMessage(result.message);
-        resetCaptcha();
+        setMode('forgot-sent');
       } else if (mode === 'reset') {
         const result = await api<{ message: string }>('/password-reset/confirm', 'POST', { token: resetToken, password, password_confirmation: form.get('password_confirmation') });
         setMessage(result.message);
@@ -242,6 +242,12 @@ export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: Us
       </div>
       <section className="auth-form-wrap">
         <form className="auth-form" onSubmit={submit}>
+          {mode === 'forgot-sent' ? <>
+            <span className="eyebrow">ZUGANG WIEDERHERSTELLEN</span>
+            <h2>Prüfe dein E-Mail-Postfach.</h2>
+            <p className="success-message" role="status">{message}</p>
+            <button className="button button-dark full-width" type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>Zurück zur Anmeldung <Icon name="arrow" /></button>
+          </> : <>
           <span className="eyebrow">{isRegister ? 'WILLKOMMEN AN BORD' : mode === 'reset' ? 'NEUES PASSWORT' : mode === 'forgot' ? 'ZUGANG WIEDERHERSTELLEN' : 'SCHÖN, DASS DU DA BIST'}</span>
           <h2>{isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort neu setzen.' : mode === 'forgot' ? 'Passwort vergessen?' : 'Melde dich an.'}</h2>
           <p className="muted">{isRegister ? 'Lege dein persönliches Dashboard an.' : mode === 'reset' ? 'Wähle ein neues, sicheres Passwort.' : mode === 'forgot' ? 'Wir senden dir einen Link, falls ein Konto zu dieser Adresse besteht.' : 'Melde dich an, um dein Dashboard zu öffnen.'}</p>
@@ -270,6 +276,7 @@ export default function AuthScreen({ onLogin, resetToken }: { onLogin: (user: Us
           {mode === 'login' && !register && <p className="auth-switch"><button type="button" onClick={() => { setMode('forgot'); setMessage(''); setError(''); }}>Passwort vergessen?</button></p>}
           {mode !== 'reset' && (isRegister || authConfig?.registration_enabled !== false) && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}
           {(mode === 'forgot' || mode === 'reset') && <p className="auth-switch"><button type="button" onClick={() => { setMode('login'); setMessage(''); setError(''); }}>{mode === 'reset' ? 'Zur Anmeldung' : 'Zurück zur Anmeldung'}</button></p>}
+          </>}
         </form>
         <footer>Mit Ruhe verwalten. Mit Klarheit entscheiden.<LegalLinks /><DeploymentTimestamp /></footer>
       </section>

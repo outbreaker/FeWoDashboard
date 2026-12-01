@@ -595,12 +595,17 @@ try {
         }
         if ($token !== null && $account) {
             $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
-            if ($appUrl !== '') {
+            $from = getenv('APP_MAIL_FROM') ?: '';
+            if ($appUrl !== '' && filter_var($from, FILTER_VALIDATE_EMAIL)) {
                 $link = $appUrl . '/?reset=' . rawurlencode($token);
                 $subject = 'Passwort zurücksetzen – Salz & Kiefer';
                 $message = "Hallo,\n\nüber diesen Link kannst du dein Passwort innerhalb einer Stunde zurücksetzen:\n{$link}\n\nFalls du die Anfrage nicht gestellt hast, kannst du diese E-Mail ignorieren.";
-                $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
-                @mail((string)$account['email'], $subject, $message, $headers);
+                $headers = "From: {$from}\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+                if (!@mail((string)$account['email'], $subject, $message, $headers)) {
+                    error_log('Password reset email could not be sent.');
+                }
+            } else {
+                error_log('Password reset email configuration is invalid.');
             }
         }
         respond(['message' => 'Falls ein Konto mit dieser Adresse besteht, wurde eine E-Mail zum Zurücksetzen versendet.']);

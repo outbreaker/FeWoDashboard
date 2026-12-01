@@ -36,7 +36,7 @@ try {
     fclose($socket);
     $base = 'http://' . $address . '/pr-17';
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes,
         null,
@@ -285,13 +285,18 @@ try {
     $equal('Rejected CAPTCHA creates no reset token', (int)$db->query('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetchColumn(), 0);
     $firstReset = $request('/password-reset', 'POST', $resetRequest);
     $equal('Password reset request succeeds', $firstReset['status'], 200);
+    $resetMail = (string)file_get_contents($directory . '/mail.log');
+    $equal('Reset email uses configured sender', str_contains($resetMail, "From: dashboard@example.test\r\n"), true);
+    $equal('Reset email contains reset link', str_contains($resetMail, $base . '/?reset='), true);
     $originalReset = $db->query('SELECT id, token_hash, used_at FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetch();
     $equal('Password reset creates a token', is_array($originalReset), true);
     $repeatReset = $request('/password-reset', 'POST', ['email' => ' EXTRA@GOOGLEMAIL.COM ', 'captcha_token' => 'valid-captcha']);
     $equal('Throttled response remains generic', $repeatReset['data'], $firstReset['data']);
     $equal('Cooldown preserves the existing token', $db->query('SELECT id, token_hash, used_at FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetchAll(), [$originalReset]);
+    $equal('Throttled request does not send an email', (string)file_get_contents($directory . '/mail.log'), $resetMail);
     $unknownReset = $request('/password-reset', 'POST', ['email' => 'unknown@example.test', 'captcha_token' => 'valid-captcha']);
     $equal('Unknown address response remains generic', $unknownReset['data'], $firstReset['data']);
+    $equal('Unknown address does not send an email', (string)file_get_contents($directory . '/mail.log'), $resetMail);
     $equal('Other account can request a reset', $request('/password-reset', 'POST', ['email' => 'admin@example.test', 'captcha_token' => 'valid-captcha'])['data'], $firstReset['data']);
     $equal('Other account has its own cooldown', (int)$db->query('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ' . $adminId)->fetchColumn(), 1);
     $db->prepare('UPDATE password_reset_tokens SET created_at = ? WHERE id = ?')->execute([date('Y-m-d H:i:s', time() - 61), $originalReset['id']]);
