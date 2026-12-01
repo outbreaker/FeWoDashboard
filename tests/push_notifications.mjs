@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
 
 const [worker, client, control, api, vite, workflow, workspace, app, helpers, dockerfile, migration, readme, audit, workerScript, transactionRoutes, documentRoutes, queueMigration] = await Promise.all([
   readFile(new URL('../static/push-sw.js', import.meta.url), 'utf8'),
@@ -27,7 +28,7 @@ assert.match(worker, /showNotification\(title/);
 assert.match(worker, /addEventListener\('notificationclick'/);
 assert.match(worker, /openWindow\(targetUrl\.href\)/);
 assert.match(worker, /payload\.tenantId/);
-assert.match(worker, /data: \{ count, tenantId, eventId: payload\.eventId/);
+assert.match(worker, /data: \{ count, tenantId, eventId \}/);
 assert.match(worker, /targetUrl\.searchParams\.set\('tenant_id'/);
 assert.match(client, /register\(`\$\{import\.meta\.env\.BASE_URL\}push-sw\.js`/);
 assert.match(client, /scope: import\.meta\.env\.BASE_URL/);
@@ -72,6 +73,8 @@ assert.match(helpers, /\$httpClient, null, null, \$asyncClient/);
 assert.match(helpers, /function claim_push_notifications/);
 assert.match(helpers, /function finish_push_notification/);
 assert.match(helpers, /q\.lock_token = \?/);
+assert.match(helpers, /\$subscriptions = pending_push_subscriptions\(\$db, \$tenantId, \$actorUserId, \$eventId\)/);
+assert.match(helpers, /elseif \(!\$report->isSuccess\(\)\) \{\s*\$failed = true;\s*\} else \{\s*record_push_delivery\(\$db, \$eventId, \$subscriptionIds\[\$report->getEndpoint\(\)\]\)/);
 assert.match(audit, /enqueue_push_notification\(\$db, \$eventId\)/);
 assert.match(workerScript, /PHP_SAPI !== 'cli'/);
 assert.match(workerScript, /process_push_notification_queue\(\$db\)/);
@@ -89,5 +92,64 @@ assert.match(dockerfile, /composer install/);
 assert.match(dockerfile, /libonig5/);
 assert.match(migration, /tenant_id/);
 assert.match(readme, /an den aktuell ausgewählten Mandanten gebunden/);
+
+function workerHarness() {
+  const handlers = new Map();
+  const shown = [];
+  const badges = [];
+  const context = {
+    URL,
+    self: {
+      addEventListener: (type, handler) => {
+        assert.ok(!handlers.has(type), `Only one ${type} handler may be registered`);
+        handlers.set(type, handler);
+      },
+      navigator: {
+        setAppBadge: async (count) => { badges.push(count); },
+        clearAppBadge: async () => { badges.push(0); },
+      },
+      registration: {
+        scope: 'https://example.test/app/',
+        showNotification: async (title, options) => { shown.push({ title, ...options }); },
+      },
+    },
+  };
+  vm.runInNewContext(worker, context);
+  return {
+    shown,
+    badges,
+    async push(payload) {
+      let completed;
+      handlers.get('push')({
+        data: { json: () => payload },
+        waitUntil: (promise) => { completed = promise; },
+      });
+      await completed;
+    },
+  };
+}
+const runtime = workerHarness();
+const payload = { title: 'Same title', body: 'Same body', tenantId: 11, eventId: 42, count: 1 };
+await runtime.push(payload);
+await runtime.push({ ...payload, count: 2 });
+assert.equal(runtime.shown.length, 2, 'Every push must show a notification to honor userVisibleOnly');
+assert.equal(runtime.shown[0].tag, 'fewodashboard-tenant-11-event-42');
+assert.equal(runtime.shown[1].tag, runtime.shown[0].tag, 'Repeated audit deliveries replace the same visible notification');
+assert.equal(runtime.shown[1].renotify, false, 'Replacement must not request another alert');
+assert.deepEqual(runtime.badges, [1, 2], 'Repeated deliveries must still update the badge');
+await runtime.push({ ...payload, eventId: 43 });
+await runtime.push({ ...payload, tenantId: 12 });
+assert.equal(new Set(runtime.shown.map(({ tag }) => tag)).size, 3, 'Identical text must not merge distinct events or tenants');
+assert.equal(runtime.shown[2].body, runtime.shown[0].body);
+for (const malformed of [
+  { ...payload, eventId: null }, { ...payload, eventId: -1 }, { ...payload, eventId: '42' },
+  { ...payload, tenantId: null }, { ...payload, tenantId: -1 }, null, 'invalid',
+]) {
+  await runtime.push(malformed);
+  assert.equal(runtime.shown.at(-1).tag, undefined, 'Missing or invalid identity must not collapse unrelated notifications');
+}
+const separateDevice = workerHarness();
+await separateDevice.push(payload);
+assert.equal(separateDevice.shown.length, 1, 'Another registration/device must independently display the event');
 
 console.log('Web Push and service worker wiring checks passed.');

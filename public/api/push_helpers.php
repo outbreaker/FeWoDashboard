@@ -248,6 +248,31 @@ function schedule_push_notification_delivery(PDO $db, ?int $eventId): void
     });
 }
 
+function pending_push_subscriptions(PDO $db, int $tenantId, int $actorUserId, int $eventId): array
+{
+    $query = $db->prepare("SELECT s.id, s.user_id, s.endpoint, s.p256dh, s.auth
+        FROM push_subscriptions s
+        JOIN tenant_memberships m ON m.user_id = s.user_id AND m.tenant_id = ?
+        JOIN tenants t ON t.id = m.tenant_id AND t.status = 'active'
+        JOIN users u ON u.id = m.user_id
+        WHERE s.tenant_id = ? AND m.user_id <> ? AND u.account_status = 'active'
+            AND NOT EXISTS (
+                SELECT 1 FROM push_notification_deliveries d
+                WHERE d.event_id = ? AND d.subscription_id = s.id
+            )");
+    $query->execute([$tenantId, $tenantId, $actorUserId, $eventId]);
+    return $query->fetchAll();
+}
+
+function record_push_delivery(PDO $db, int $eventId, int $subscriptionId): void
+{
+    $conflict = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite'
+        ? 'ON CONFLICT (event_id, subscription_id) DO NOTHING'
+        : 'ON DUPLICATE KEY UPDATE subscription_id = VALUES(subscription_id)';
+    $record = $db->prepare("INSERT INTO push_notification_deliveries (event_id, subscription_id) VALUES (?, ?) {$conflict}");
+    $record->execute([$eventId, $subscriptionId]);
+}
+
 function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId, int $eventId): bool
 {
     $config = push_configuration();
@@ -258,15 +283,7 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
 
     $failed = false;
     try {
-        $query = $db->prepare("SELECT s.id, s.user_id, s.endpoint, s.p256dh, s.auth
-            FROM push_subscriptions s
-            JOIN tenant_memberships m ON m.user_id = s.user_id AND m.tenant_id = ?
-            JOIN tenants t ON t.id = m.tenant_id AND t.status = 'active'
-            JOIN users u ON u.id = m.user_id
-        WHERE s.tenant_id = ? AND m.user_id <> ? AND u.account_status = 'active'
-            ");
-        $query->execute([$tenantId, $tenantId, $actorUserId]);
-        $subscriptions = $query->fetchAll();
+        $subscriptions = pending_push_subscriptions($db, $tenantId, $actorUserId, $eventId);
         if (!$subscriptions) {
             return true;
         }
@@ -286,6 +303,7 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
                 'privateKey' => $config['private_key'],
             ],
         ], ['TTL' => 60, 'urgency' => 'low'], $httpClient, null, null, $asyncClient);
+        $subscriptionIds = [];
         foreach ($subscriptions as $subscription) {
             $parsed = push_subscription_data([
                 'endpoint' => $subscription['endpoint'],
@@ -311,17 +329,20 @@ function send_tenant_push_notifications(PDO $db, int $tenantId, int $actorUserId
                     ]),
                     $payload
                 );
+                $subscriptionIds[$subscription['endpoint']] = (int)$subscription['id'];
             } catch (Throwable) {
                 $failed = true;
                 error_log('Web Push subscription could not be queued.');
             }
         }
-        $webPush->flushPooled(static function ($report) use ($db, &$failed): void {
+        $webPush->flushPooled(static function ($report) use ($db, $eventId, $subscriptionIds, &$failed): void {
             if ($report->isSubscriptionExpired()) {
                 $endpointHash = hash('sha256', $report->getEndpoint());
                 $db->prepare('DELETE FROM push_subscriptions WHERE endpoint_hash = ?')->execute([$endpointHash]);
             } elseif (!$report->isSuccess()) {
                 $failed = true;
+            } else {
+                record_push_delivery($db, $eventId, $subscriptionIds[$report->getEndpoint()]);
             }
         }, 20);
         return !$failed;

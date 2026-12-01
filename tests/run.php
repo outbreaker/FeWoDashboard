@@ -141,8 +141,10 @@ foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/031_transaction_labels.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_subscription_tenants.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sqlite.sql'));
+$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sqlite.sql'));
 $cases[] = ['SQLite schema includes normalized transaction labels', (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'transaction_labels'")->fetchColumn(), 1];
 $cases[] = ['SQLite schema includes tenant-scoped push subscriptions', (int)$db->query("SELECT COUNT(*) FROM pragma_table_info('push_subscriptions') WHERE name = 'tenant_id'")->fetchColumn(), 1];
+$cases[] = ['SQLite schema includes per-device push delivery receipts', (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'push_notification_deliveries'")->fetchColumn(), 1];
 $labelForeignKeys = $db->query("PRAGMA foreign_key_list('transaction_labels')")->fetchAll(PDO::FETCH_ASSOC);
 $cases[] = ['Transaction labels cascade on transaction deletion', [$labelForeignKeys[0]['table'], $labelForeignKeys[0]['on_delete']], ['transactions', 'CASCADE']];
 $monthlyPaymentColumn = $db->query("PRAGMA table_info('loans')");

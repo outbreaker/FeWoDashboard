@@ -49,14 +49,15 @@ $assert('Off-curve P-256 point is rejected', push_subscription_data([
 
 $db = new PDO('sqlite::memory:');
 $db->exec('PRAGMA foreign_keys = ON');
-$db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY)');
-$db->exec('CREATE TABLE tenants (id INTEGER PRIMARY KEY)');
+$db->exec("CREATE TABLE users (id INTEGER PRIMARY KEY, account_status TEXT NOT NULL DEFAULT 'active')");
+$db->exec("CREATE TABLE tenants (id INTEGER PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active')");
 $db->exec('INSERT INTO users (id) VALUES (1), (2)');
 $db->exec('INSERT INTO tenants (id) VALUES (11), (12)');
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/032_push_subscriptions.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_subscription_tenants.sqlite.sql'));
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, property_id INTEGER, actor_user_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, created_at TEXT)');
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sqlite.sql'));
+$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sqlite.sql'));
 $assert('Authenticated user can save a push subscription', save_push_subscription($db, 1, 11, $parsedSubscription), true);
 $updated = $parsedSubscription;
 $updated['auth'] = $base64url(str_repeat("\x03", 16));
@@ -109,6 +110,65 @@ enqueue_push_notification($db, 43);
 $failedDelivery = static fn(PDO $connection, int $tenantId, int $actorId, int $eventId): bool => false;
 $assert('Failed request-triggered delivery is processed once', process_push_notification_queue($db, 1, 43, $failedDelivery), 1);
 $assert('Failed request-triggered delivery remains queued for retry', $db->query('SELECT status FROM push_notification_queue WHERE event_id = 43')->fetchColumn(), 'pending');
+$db->exec('CREATE TABLE tenant_memberships (user_id INTEGER, tenant_id INTEGER, PRIMARY KEY (user_id, tenant_id))');
+$db->exec('INSERT INTO users (id) VALUES (3), (4)');
+$db->exec('INSERT INTO tenant_memberships (user_id, tenant_id) VALUES (1, 11), (2, 11), (2, 12), (3, 11), (4, 12)');
+$device = static function (string $name) use ($parsedSubscription): array {
+    return [...$parsedSubscription, 'endpoint' => 'https://fcm.googleapis.com/fcm/send/' . $name];
+};
+save_push_subscription($db, 2, 11, $device('phone'));
+save_push_subscription($db, 2, 11, $device('laptop'));
+save_push_subscription($db, 3, 11, $device('other-user'));
+save_push_subscription($db, 4, 12, $device('other-tenant'));
+$targets = pending_push_subscriptions($db, 11, 1, 1);
+$assert('Delivery selects each eligible device, excluding actor and other tenants', array_column($targets, 'user_id'), [2, 2, 3]);
+$db->exec("UPDATE users SET account_status = 'disabled' WHERE id = 3");
+$assert('Inactive users are excluded from delivery', count(pending_push_subscriptions($db, 11, 1, 1)), 2);
+$db->exec("UPDATE users SET account_status = 'active' WHERE id = 3");
+$db->exec("UPDATE tenants SET status = 'suspended' WHERE id = 11");
+$assert('Inactive tenants are excluded from delivery', pending_push_subscriptions($db, 11, 1, 1), []);
+$db->exec("UPDATE tenants SET status = 'active' WHERE id = 11");
+$db->exec('DELETE FROM tenant_memberships WHERE user_id = 3 AND tenant_id = 11');
+$assert('Removed memberships are excluded from delivery', count(pending_push_subscriptions($db, 11, 1, 1)), 2);
+$db->exec('INSERT INTO tenant_memberships (user_id, tenant_id) VALUES (3, 11)');
+
+enqueue_push_notification($db, 1);
+$sent = [];
+$failOnce = true;
+$partialDelivery = static function (PDO $connection, int $tenantId, int $actorId, int $eventId) use (&$sent, &$failOnce): bool {
+    $success = true;
+    foreach (pending_push_subscriptions($connection, $tenantId, $actorId, $eventId) as $target) {
+        $sent[] = [(int)$target['id'], $eventId];
+        if ($failOnce && (int)$target['user_id'] === 3) {
+            $failOnce = false;
+            $success = false;
+            continue;
+        }
+        record_push_delivery($connection, $eventId, (int)$target['id']);
+    }
+    return $success;
+};
+process_push_notification_queue($db, 1, 1, $partialDelivery);
+$assert('Partial failure leaves the event queued', (int)$db->query('SELECT attempts FROM push_notification_queue WHERE event_id = 1')->fetchColumn(), 1);
+$assert('Partial success is persisted separately for each device', (int)$db->query('SELECT COUNT(*) FROM push_notification_deliveries WHERE event_id = 1')->fetchColumn(), 2);
+record_push_delivery($db, 1, (int)$targets[0]['id']);
+$assert('Repeated success receipts are idempotent', (int)$db->query('SELECT COUNT(*) FROM push_notification_deliveries WHERE event_id = 1')->fetchColumn(), 2);
+$assert('Retry targets only the failed user device', array_column(pending_push_subscriptions($db, 11, 1, 1), 'user_id'), [3]);
+$db->exec("UPDATE push_notification_queue SET available_at = CURRENT_TIMESTAMP WHERE event_id = 1");
+process_push_notification_queue($db, 1, 1, $partialDelivery);
+$assert('Retry does not resend either successful device of the same user', $sent, [
+    [(int)$targets[0]['id'], 1], [(int)$targets[1]['id'], 1], [(int)$targets[2]['id'], 1], [(int)$targets[2]['id'], 1],
+]);
+$assert('Event completes after its remaining recipient succeeds', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 1')->fetchColumn(), 0);
+$assert('Success receipts survive queue completion', pending_push_subscriptions($db, 11, 1, 1), []);
+$assert('Distinct events with identical content still target every device', count(pending_push_subscriptions($db, 11, 1, 42)), 3);
+$assert('Receipts do not suppress a different tenant', array_column(pending_push_subscriptions($db, 12, 1, 43), 'user_id'), [4]);
+$db->exec('DELETE FROM audit_events WHERE id = 1');
+$assert('Deleting an audit event cleans up its delivery receipts', (int)$db->query('SELECT COUNT(*) FROM push_notification_deliveries')->fetchColumn(), 0);
+record_push_delivery($db, 42, (int)$targets[0]['id']);
+$db->prepare('DELETE FROM push_subscriptions WHERE id = ?')->execute([$targets[0]['id']]);
+$assert('Deleting a subscription cleans up its delivery receipts', (int)$db->query('SELECT COUNT(*) FROM push_notification_deliveries')->fetchColumn(), 0);
+$db->exec('DELETE FROM push_subscriptions WHERE user_id <> 1');
 $db->exec('DELETE FROM users WHERE id = 1');
 $assert('Deleting a user cascades to its push subscriptions', (int)$db->query('SELECT COUNT(*) FROM push_subscriptions')->fetchColumn(), 0);
 
