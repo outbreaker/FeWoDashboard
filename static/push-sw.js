@@ -26,7 +26,7 @@ self.addEventListener('push', (event) => {
     await self.registration.showNotification(title, {
       body,
       icon: new URL('android-chrome-192x192.png', self.registration.scope).href,
-      badge: new URL('push-badge-48-TEST.png', self.registration.scope).href,
+      badge: new URL('push-badge-48.png', self.registration.scope).href,
       tag: tenantId === null || eventId === null
         ? undefined
         : `fewodashboard-tenant-${tenantId}-event-${eventId}`,
