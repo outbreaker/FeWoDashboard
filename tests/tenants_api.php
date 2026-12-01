@@ -68,11 +68,12 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/../public/api/index.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes, null, array_merge(getenv(), [
             'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
             'APP_STORAGE_PATH' => $directory, 'ADMIN_REGISTRATION_CODE' => 'tenant-admin-code',
+            'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
             'APP_ENV' => 'local', 'APP_URL' => 'http://example.test', 'INVITATION_ENCRYPTION_KEY' => str_repeat('a1', 32), 'XDEBUG_MODE' => 'off',
         ])
     );
@@ -91,17 +92,19 @@ try {
     if (!$ready) throw new RuntimeException('Tenant API server did not become ready');
     $cookies = [];
     $tokens = [];
+    $requestNumber = 0;
     $request = static function (
         string $path, int $status = 200, string $method = 'GET', ?array $body = null,
         string $actor = 'owner', int|string|null $tenant = null, bool $json = true
-    ) use ($address, &$cookies, &$tokens, &$checks, &$statusFailures): mixed {
+    ) use ($address, &$cookies, &$tokens, &$checks, &$statusFailures, &$requestNumber): mixed {
         $headers = ['Content-Type: application/json', 'X-CSRF-Token: ' . ($tokens[$actor] ?? '')];
+        $headers[] = 'X-Test-Client-IP: 192.0.2.' . (++$requestNumber % 254 + 1);
         if (isset($cookies[$actor])) $headers[] = 'Cookie: PHPSESSID=' . $cookies[$actor];
         if ($tenant !== null) $headers[] = 'X-Tenant-ID: ' . $tenant;
         $context = stream_context_create(['http' => [
             'method' => $method, 'header' => implode("\r\n", $headers),
             'content' => $body === null ? '' : json_encode($body, JSON_THROW_ON_ERROR),
-            'ignore_errors' => true, 'timeout' => 10,
+            'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 10,
         ]]);
         $response = file_get_contents('http://' . $address . '/api' . $path, false, $context);
         $responseHeaders = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : $http_response_header;
@@ -119,15 +122,22 @@ try {
         $checks++;
         return $data;
     };
-    $register = static function (string $actor, array $extra = [], int $status = 201) use ($request): array {
+    $register = static function (string $actor, array $extra = [], int $status = 201) use ($request, $directory, $equal): array {
         $request('/session', actor: $actor);
         $data = $request('/register', $status, 'POST', array_merge([
             'name' => ucfirst($actor), 'email' => "$actor@example.test", 'password' => 'TenantPassword123!',
             'password_confirmation' => 'TenantPassword123!',
-            'privacy_policy_accepted' => true, 'usage_notice_accepted' => true,
+            'privacy_policy_accepted' => true, 'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha',
         ], $extra), $actor);
         $request('/session', actor: $actor);
-        return $data['user'] ?? [];
+        if ($status !== 201) return [];
+        $mail = (string)file_get_contents($directory . '/mail.log');
+        preg_match_all('/token=([A-Za-z0-9_-]{43})/', $mail, $matches);
+        $verificationToken = end($matches[1]);
+        $equal('Registration sends a verification token', is_string($verificationToken), true);
+        $request('/email-verification/confirm?token=' . $verificationToken, 303, actor: $actor, json: false);
+        $login = $request('/login', 200, 'POST', ['email' => "$actor@example.test", 'password' => 'TenantPassword123!'], $actor);
+        return $login['user'];
     };
     $invite = static function (int $tenant, string $role, string $actor = 'owner') use ($request, $equal, $db): string {
         $result = $request("/tenants/$tenant/invitations", 201, 'POST', ['role' => $role, 'sender_email' => 'smoke-sender@example.test'], $actor);
@@ -147,7 +157,7 @@ try {
     $equal('Administrator has no implicit tenant', $request('/tenants', actor: 'admin')['tenants'], []);
     $owner = $register('owner', ['tenant_name' => 'Alpha']);
     $equal('Tenant registration remains global user', $owner['role'], 'user');
-    $equal('New registrations are active', $owner['account_status'], 'active');
+    $equal('Verified registrations are active', $owner['account_status'], 'active');
     $alphaTenant = $request('/tenants')['tenants'][0];
     $alpha = $alphaTenant['id'];
     $equal('Tenant list contract', array_keys($alphaTenant), ['id', 'name', 'status', 'role']);

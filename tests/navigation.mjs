@@ -58,6 +58,14 @@ assert.match(app, /<div className="page-content" key=\{selectedTenant \?\? 'none
 
 const authScreen = await readFile(new URL('../src/AuthScreen.tsx', import.meta.url), 'utf8');
 assert.match(authScreen, /oauthReturnViews\.includes\(view\)/);
+assert.match(authScreen, /turnstile\.render/);
+assert.match(authScreen, /resetCaptcha\(\)/);
+assert.match(authScreen, /issue as ApiError\)\.status === 403/);
+assert.match(authScreen, /setVerificationEmail\(email\)/);
+const securityHeaders = await readFile(new URL('../public/.htaccess', import.meta.url), 'utf8');
+assert.match(securityHeaders, /script-src 'self' https:\/\/challenges\.cloudflare\.com/);
+assert.match(securityHeaders, /connect-src 'self' https:\/\/challenges\.cloudflare\.com/);
+assert.match(securityHeaders, /frame-src 'self' https:\/\/challenges\.cloudflare\.com/);
 assert.match(authScreen, /oauthStartUrl\(provider, true\)/);
 assert.match(authScreen, /oauthStartUrl\(provider\)/);
 
