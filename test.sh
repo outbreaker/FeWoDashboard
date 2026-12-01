@@ -10,7 +10,10 @@ mkdir -m 700 "$temp_dir"
 smoke_overrides=false
 cleanup() {
   if [[ "$smoke_overrides" == true ]]; then
-    docker exec "$container" sh -c 'rm -f /usr/local/etc/php/conf.d/smoke.ini /tmp/smoke-external-services.php /tmp/smoke-verification-mail && apachectl graceful' || echo "Testkonfiguration im Container konnte nicht entfernt werden." >&2
+    if ! docker exec "$container" sh -c 'rm -f /usr/local/etc/php/conf.d/smoke.ini /tmp/smoke-external-services.php /tmp/smoke-verification-mail && apachectl graceful'; then
+      echo "Testkonfiguration konnte nicht entfernt werden; Container wird gestoppt." >&2
+      docker rm --force "$container" >/dev/null 2>&1 || true
+    fi
   fi
   rm -rf "$temp_dir"
 }
