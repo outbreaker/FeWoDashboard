@@ -27,7 +27,7 @@ try {
   assert.ok(prodDeploy.indexOf('mirror --reverse') < prodDeploy.indexOf('put \\"$RUNNER_TEMP/fewodashboard-config.php\\"'), 'Deploy bootstrap before configuration that calls application_root');
   const prDeploy = workflow.split('\n  deploy-pr:\n')[1];
   assert.ok(prDeploy, 'PR deploy job exists');
-  for (const [name, job, target] of [['Production', prodDeploy, 'FTP_TARGET_DIR'], ['PR', prDeploy, 'PR_TARGET_DIR']]) {
+  for (const [name, job, target] of [['Production', prodDeploy, 'FTP_TARGET_DIR']]) {
     const mirror = job.match(/mirror --reverse[^;]*/)?.[0];
     assert.match(mirror, /--exclude '\^index\[\.\]html\$'/, `${name} mirror does not publish the entry HTML`);
     const upload = job.indexOf(`-o \\"$${target}/index.html.tmp\\"`);
@@ -35,6 +35,17 @@ try {
     assert.ok(upload > job.indexOf('mirror --reverse') && rename > upload, `${name} publishes entry HTML by rename after uploading assets`);
     assert.match(job, /set cmd:fail-exit true/, `${name} stops before publishing on transfer errors`);
   }
+  assert.match(prDeploy, /python3 \.github\/scripts\/deploy_pr\.py\s+\\\n\s+--root "\$RUNNER_TEMP\/pr-package\/public"\s+\\\n\s+--config "\$RUNNER_TEMP\/fewodashboard-config\.php"\s+\\\n\s+--target "\$PR_TARGET_DIR"/, 'PR deploy invokes the tested incremental uploader with the artifact and private configuration');
+  assert.doesNotMatch(prDeploy, /mirror --reverse/, 'PR deploy does not repeat the size/time-based mirror');
+  assert.match(prDeploy, /ref: main/, 'PR deployment helper comes from the trusted branch');
+  for (const job of [prDeploy, cleanupWorkflow]) {
+    assert.match(job, /group: dev-deploy\n\s+cancel-in-progress: false/, 'DEV deployments and cleanup remain serialized');
+  }
+  assert.match(prDeploy, /name: Apply shared DEV database migrations/, 'Shared DEV migrations remain before FTPS');
+  assert.ok(prDeploy.indexOf('Apply shared DEV database migrations') < prDeploy.indexOf('python3 .github/scripts/deploy_pr.py'));
+  assert.ok(prDeploy.indexOf('sed -i') < prDeploy.indexOf('python3 .github/scripts/deploy_pr.py'), 'PR timestamp is stamped before hashing/upload');
+  // The Python deployment tests exercise actual operation order and failure paths,
+  // including config-before-index, final index rename, and manifest-last publication.
 
   await build({
     logLevel: 'silent',

@@ -335,9 +335,10 @@ jobs:
             echo "Skipping deployment of closed PR #$PR_NUMBER."
             exit 0
           fi
-          sudo apt-get install --yes lftp
           PR_TARGET_DIR="${FTP_TARGET_DIR%/}/pr-${PR_NUMBER}"
           DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           sed -i "s/name=\"deployment-time\" content=\"\"/name=\"deployment-time\" content=\"$DEPLOYED_AT\"/" "$RUNNER_TEMP/pr-package/public/index.html"
-          lftp -u "$FTP_USER","$FTP_PASSWORD" "ftp://$FTP_HOST" -e \
-           "set cmd:fail-exit true; set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate true; mirror --reverse --verbose --exclude '^index[.]html$' \"$RUNNER_TEMP/pr-package/public\" \"$PR_TARGET_DIR\"; put \"$RUNNER_TEMP/pr-package/public/.htaccess\" -o \"$PR_TARGET_DIR/.htaccess\"; put \"$RUNNER_TEMP/fewodashboard-config.php\" -o \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\"; mv \"$PR_TARGET_DIR/fewodashboard-config.php.tmp\" \"$PR_TARGET_DIR/fewodashboard-config.php\"; put \"$RUNNER_TEMP/pr-package/public/index.html\" -o \"$PR_TARGET_DIR/index.html.tmp\"; mv \"$PR_TARGET_DIR/index.html.tmp\" \"$PR_TARGET_DIR/index.html\"; bye"
+          python3 .github/scripts/deploy_pr.py \
+            --root "$RUNNER_TEMP/pr-package/public" \
+            --config "$RUNNER_TEMP/fewodashboard-config.php" \
+            --target "$PR_TARGET_DIR"
