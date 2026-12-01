@@ -13,7 +13,7 @@ export async function registerPushServiceWorker(): Promise<ServiceWorkerRegistra
   await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}push-sw.js`, {
     scope: import.meta.env.BASE_URL,
   });
-  return navigator.serviceWorker.ready;
+  return await navigator.serviceWorker.ready;
 }
 
 function applicationServerKey(value: string): Uint8Array {

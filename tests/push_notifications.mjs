@@ -52,7 +52,7 @@ assert.match(app, /currentPushSubscriptionEndpoint\(\)/);
 assert.match(app, /api\('\/logout', 'POST', \{ push_endpoint: pushEndpoint \}\)/);
 assert.match(client, /scope: import\.meta\.env\.BASE_URL/);
 assert.match(client, /await navigator\.serviceWorker\.ready/);
-assert.match(client, /return navigator\.serviceWorker\.ready/);
+assert.match(client, /return await navigator\.serviceWorker\.ready/);
 assert.match(helpers, /push_p256_public_key_is_valid/);
 assert.match(helpers, /LIMIT 40/);
 assert.match(helpers, /s\.tenant_id = \?/);
