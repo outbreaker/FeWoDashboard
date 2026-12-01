@@ -13,6 +13,7 @@ mit einem ausgewählten Mandanten. Die Anwendung selbst ist die einzige
 Schnittstelle, die auf die mandantenbezogenen Daten zugreift.
 
 ```mermaid
+%%{init: {"theme": "default", "themeCSS": "& { background-color: #ffffff !important; }"}}%%
 C4Context
     title FeWoDashboard – System Context
 
@@ -49,6 +50,7 @@ C4Context
 ## Laufzeitbausteine (C4 Level 2: Containers)
 
 ```mermaid
+%%{init: {"theme": "default", "themeCSS": "& { background-color: #ffffff !important; }"}}%%
 C4Container
     title FeWoDashboard – Laufzeitbausteine
 
@@ -130,6 +132,7 @@ Migrationen werden transaktional angewendet.
 ### Frontend-Komponenten
 
 ```mermaid
+%%{init: {"theme": "default", "themeCSS": "& { background-color: #ffffff !important; }"}}%%
 flowchart LR
     App["App.tsx<br/>Session und Login"] --> Workspace["Workspace.tsx<br/>Mandant, Navigation, Zustand"]
     Workspace --> FeatureViews["FeatureViews.tsx<br/>Fachansichten"]
@@ -150,6 +153,7 @@ flowchart LR
 ### PHP-Komponenten
 
 ```mermaid
+%%{init: {"theme": "default", "themeCSS": "& { background-color: #ffffff !important; }"}}%%
 flowchart TD
     Router["index.php<br/>Routing und Session"] --> Bootstrap["bootstrap.php<br/>Config, PDO, CSRF, Responses"]
     Router --> Tenant["tenant_routes.php"]
@@ -186,6 +190,7 @@ flowchart TD
 ### Fachdaten laden und ändern
 
 ```mermaid
+%%{init: {"theme": "default", "themeCSS": "& { background-color: #ffffff !important; }"}}%%
 sequenceDiagram
     actor User as Nutzer
     participant UI as React-Ansicht
