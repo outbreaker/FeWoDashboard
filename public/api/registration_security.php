@@ -107,7 +107,14 @@ function password_breach_count(string $password, ?callable $rangeRequest = null)
     return $count;
 }
 
-function send_email_verification(string $email, string $token): bool
+function verification_email_greeting(string $name): string
+{
+    $safeName = preg_replace('/\p{Cc}+/u', ' ', trim($name));
+    $safeName = is_string($safeName) ? trim($safeName) : '';
+    return $safeName === '' ? 'Hallo,' : 'Hallo ' . $safeName . ',';
+}
+
+function send_email_verification(string $email, string $token, string $name): bool
 {
     $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
     $from = getenv('APP_MAIL_FROM') ?: '';
@@ -119,7 +126,7 @@ function send_email_verification(string $email, string $token): bool
     }
     $link = $appUrl . '/api/email-verification/confirm?token=' . rawurlencode($token);
     $subject = 'E-Mail-Adresse bestätigen – Salz & Kiefer';
-    $message = "Hallo,\n\nbitte bestätige deine E-Mail-Adresse innerhalb von 24 Stunden über diesen Link:\n{$link}\n\nFalls du kein Konto erstellt hast, kannst du diese E-Mail ignorieren.";
+    $message = sprintf("%s\n\nbitte bestätige deine E-Mail-Adresse innerhalb von 24 Stunden über diesen Link:\n%s\n\nFalls du kein Konto erstellt hast, kannst du diese E-Mail ignorieren.", verification_email_greeting($name), $link);
     $headers = "From: {$from}\r\nContent-Type: text/plain; charset=UTF-8\r\n";
     return @mail($email, $subject, $message, $headers);
 }

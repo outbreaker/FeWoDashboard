@@ -15,6 +15,9 @@ $cases = [
     ['reject malformed date', valid_date('30.10.2026'), false],
     ['reject impossible date', valid_date('2026-02-30'), false],
     ['reject non-string date', valid_date(20261030), false],
+    ['verification email greeting includes the registration name', verification_email_greeting('Ada Beispiel'), 'Hallo Ada Beispiel,'],
+    ['verification email greeting strips line breaks from the name', verification_email_greeting("Ada\nBcc: attacker@example.test"), 'Hallo Ada Bcc: attacker@example.test,'],
+    ['verification email greeting strips Unicode control characters', verification_email_greeting("Ada\u{0085}Beispiel"), 'Hallo Ada Beispiel,'],
 ];
 putenv('INVITATION_ENCRYPTION_KEY=' . str_repeat('ab', 32));
 $encryptedInvite = encrypt_invitation_code(str_repeat('1a', 32), 1, 2);

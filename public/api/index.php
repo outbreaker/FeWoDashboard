@@ -270,12 +270,15 @@ try {
             $accountId = $lookup->fetchColumn();
             if ($accountId !== false) {
                 $token = null;
+                $verificationName = '';
                 $db->beginTransaction();
                 try {
                     $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
-                    $account = $db->prepare("SELECT id FROM users WHERE id = ? AND email = ? AND account_status IN ('pending', 'active') AND email_verified_at IS NULL");
+                    $account = $db->prepare("SELECT id, name FROM users WHERE id = ? AND email = ? AND account_status IN ('pending', 'active') AND email_verified_at IS NULL");
                     $account->execute([(int)$accountId, $email]);
-                    if ($account->fetchColumn() !== false) {
+                    $accountDetails = $account->fetch();
+                    if ($accountDetails !== false) {
+                        $verificationName = (string)$accountDetails['name'];
                         $cutoff = (new DateTimeImmutable('-24 hours'))->format('Y-m-d H:i:s');
                         $recent = $db->prepare('SELECT COUNT(*) FROM email_verification_tokens WHERE user_id = ? AND created_at >= ?');
                         $recent->execute([(int)$accountId, $cutoff]);
@@ -295,7 +298,7 @@ try {
                     if ($db->inTransaction()) $db->rollBack();
                     throw $error;
                 }
-                if ($token !== null && !send_email_verification($email, $token)) {
+                if ($token !== null && !send_email_verification($email, $token, $verificationName)) {
                     registration_security_event($db, 'verification_email_failed', $ipHash);
                     error_log('Registration verification email could not be sent.');
                 }
@@ -509,7 +512,7 @@ try {
             throw $error;
         }
         registration_security_event($db, 'registration_pending_verification', $ipHash);
-        if (!send_email_verification($email, $verificationToken)) {
+        if (!send_email_verification($email, $verificationToken, $name)) {
             registration_security_event($db, 'verification_email_failed', $ipHash);
             error_log('Registration verification email could not be sent.');
         }
