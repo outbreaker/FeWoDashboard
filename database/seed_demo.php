@@ -15,7 +15,7 @@ if ($existing->fetchColumn()) {
 
 $db->beginTransaction();
 try {
-    $user = $db->prepare('INSERT INTO users (email, password_hash, name, role, account_status, can_create_properties) VALUES (?, ?, ?, ?, ?, ?)');
+    $user = $db->prepare('INSERT INTO users (email, password_hash, name, role, account_status, can_create_properties, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)');
     $user->execute([$email, password_hash('DemoPass1234!', PASSWORD_DEFAULT), 'Demo Gastgeber', 'user', 'active', 1]);
     $userId = (int)$db->lastInsertId();
     $tenantId = create_tenant($db, $userId, 'Demo');

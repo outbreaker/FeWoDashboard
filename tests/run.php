@@ -82,6 +82,26 @@ if ($migrationExitCode === 0) {
     $appliedMigrations = (int)$migrationDb->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn();
     $sqliteMigrationCount = count(glob(__DIR__ . '/../database/migrations/*.sqlite.sql') ?: []);
     $cases[] = ['migrator applies the SQLite migration set from protected config', $appliedMigrations, $sqliteMigrationCount];
+    $seedProcess = proc_open(
+        [PHP_BINARY, __DIR__ . '/../database/seed_demo.php'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $seedPipes,
+        null,
+        $migrationEnvironment
+    );
+    fclose($seedPipes[0]);
+    stream_get_contents($seedPipes[1]);
+    fclose($seedPipes[1]);
+    $seedError = stream_get_contents($seedPipes[2]);
+    fclose($seedPipes[2]);
+    $seedExitCode = proc_close($seedProcess);
+    $cases[] = ['demo seed succeeds on a migrated database', $seedExitCode, 0];
+    if ($seedExitCode === 0) {
+        $demo = $migrationDb->query("SELECT account_status, email_verified_at FROM users WHERE email = 'demo@fewodashboard.local'")->fetch(PDO::FETCH_ASSOC);
+        $cases[] = ['seeded demo account is active and email-verified', is_array($demo) && $demo['account_status'] === 'active' && $demo['email_verified_at'] !== null, true];
+    } else {
+        $cases[] = ['demo seed error output is empty after successful run', $seedError, ''];
+    }
 } else {
     $cases[] = ['migration config error output is empty after successful run', $migrationError, ''];
 }

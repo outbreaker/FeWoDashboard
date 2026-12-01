@@ -7,7 +7,14 @@ port="${PORT:-8080}"
 base_url="http://127.0.0.1:${port}"
 temp_dir="$PWD/.smoke-runtime-$$"
 mkdir -m 700 "$temp_dir"
-trap 'rm -rf "$temp_dir"' EXIT
+smoke_overrides=false
+cleanup() {
+  if [[ "$smoke_overrides" == true ]]; then
+    docker exec "$container" sh -c 'rm -f /usr/local/etc/php/conf.d/smoke.ini /tmp/smoke-external-services.php /tmp/smoke-verification-mail && apachectl graceful' || echo "Testkonfiguration im Container konnte nicht entfernt werden." >&2
+  fi
+  rm -rf "$temp_dir"
+}
+trap cleanup EXIT
 
 container_php() {
   docker exec -i "$container" php -r "$1"
@@ -20,6 +27,7 @@ docker run --detach \
   --name "$container" \
   --publish "${port}:80" \
   --env ADMIN_REGISTRATION_CODE=smoke-admin-code \
+  --env APP_URL="$base_url" \
   --env INVITATION_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
   --env APP_STORAGE_PATH=/var/www/html/storage \
   --tmpfs /var/lib/fewodashboard:rw,noexec,nosuid,size=64m \
@@ -38,6 +46,10 @@ if [[ "$ready" != true ]]; then
   echo "Die lokale Anwendung ist nicht gestartet." >&2
   exit 1
 fi
+
+smoke_overrides=true
+docker cp tests/fixtures/oauth_router.php "$container:/tmp/smoke-external-services.php"
+docker exec "$container" sh -c 'touch /tmp/smoke-verification-mail && chmod 666 /tmp/smoke-verification-mail && printf "%s\n" "auto_prepend_file=/tmp/smoke-external-services.php" "sendmail_path=/usr/bin/tee -a /tmp/smoke-verification-mail" > /usr/local/etc/php/conf.d/smoke.ini && apachectl graceful'
 
 container_php 'require "/var/www/html/api/vendor/autoload.php"; $sync = new \GuzzleHttp\Client(); $async = \Http\Adapter\Guzzle7\Client::createWithConfig([]); if (!extension_loaded("mbstring") || !($sync instanceof \Psr\Http\Client\ClientInterface) || !($async instanceof \Http\Client\HttpAsyncClient)) exit(1); new \Minishlink\WebPush\WebPush([], [], $sync, null, null, $async);'
 
@@ -102,7 +114,22 @@ admin_cookies="$temp_dir/admin-cookies"
 admin_session="$(curl --fail --silent --cookie-jar "$admin_cookies" "$base_url/api/session")"
 admin_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$admin_session")"
 api_request_status POST "$admin_cookies" "$admin_csrf" /api/register \
-  '{"name":"Erster Admin","email":"admin@fewodashboard.local","password":"AdminPass12345!","password_confirmation":"AdminPass12345!","registration_code":"smoke-admin-code","privacy_policy_accepted":true,"usage_notice_accepted":true}' 201
+  '{"name":"Erster Admin","email":"admin@fewodashboard.local","password":"AdminPass12345!","password_confirmation":"AdminPass12345!","registration_code":"smoke-admin-code","privacy_policy_accepted":true,"usage_notice_accepted":true}' 422
+api_request_status POST "$admin_cookies" "$admin_csrf" /api/register \
+  '{"name":"Erster Admin","email":"admin@fewodashboard.local","password":"AdminPass12345!","password_confirmation":"AdminPass12345!","registration_code":"smoke-admin-code","privacy_policy_accepted":true,"usage_notice_accepted":true,"captcha_token":"valid-captcha"}' 201
+api_request_status POST "$admin_cookies" "$admin_csrf" /api/login \
+  '{"email":"admin@fewodashboard.local","password":"AdminPass12345!"}' 403
+verification_token() {
+  docker exec "$container" php -r '$mail=file_get_contents("/tmp/smoke-verification-mail"); preg_match_all("/token=([A-Za-z0-9_-]{43})/", $mail, $matches); echo end($matches[1]) ?: "";'
+}
+admin_token="$(verification_token)"
+if [[ -z "$admin_token" ]]; then
+  echo "Admin-Bestätigungslink wurde nicht versendet." >&2
+  exit 1
+fi
+api_request_status GET "$admin_cookies" "$admin_csrf" "/api/email-verification/confirm?token=$admin_token" '' 303
+api_request_status POST "$admin_cookies" "$admin_csrf" /api/login \
+  '{"email":"admin@fewodashboard.local","password":"AdminPass12345!"}' 200
 shared_cookies="$temp_dir/shared-cookies"
 shared_session="$(curl --fail --silent --cookie-jar "$shared_cookies" "$base_url/api/session")"
 shared_csrf="$(sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p' <<<"$shared_session")"
@@ -110,10 +137,20 @@ api_request_status POST "$admin_cookies" "$admin_csrf" "/api/tenants/$tenant_id/
   '{"role":"viewer","sender_email":"smoke-invitations@fewodashboard.local"}' 201
 invitation_code="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["code"] ?? "";' <"$temp_dir/response.json")"
 api_request_status POST "$shared_cookies" "$shared_csrf" /api/register \
-  "{\"name\":\"Geteilter Benutzer\",\"email\":\"shared@fewodashboard.local\",\"password\":\"SharedPass12345!\",\"password_confirmation\":\"SharedPass12345!\",\"invitation_code\":\"$invitation_code\",\"privacy_policy_accepted\":true,\"usage_notice_accepted\":true}" 201
+  "{\"name\":\"Geteilter Benutzer\",\"email\":\"shared@fewodashboard.local\",\"password\":\"SharedPass12345!\",\"password_confirmation\":\"SharedPass12345!\",\"invitation_code\":\"$invitation_code\",\"privacy_policy_accepted\":true,\"usage_notice_accepted\":true,\"captcha_token\":\"valid-captcha\"}" 201
+api_request_status POST "$shared_cookies" "$shared_csrf" /api/login \
+  '{"email":"shared@fewodashboard.local","password":"SharedPass12345!"}' 403
+shared_token="$(verification_token)"
+if [[ -z "$shared_token" || "$shared_token" == "$admin_token" ]]; then
+  echo "Bestätigungslink für den geteilten Benutzer wurde nicht versendet." >&2
+  exit 1
+fi
+api_request_status GET "$shared_cookies" "$shared_csrf" "/api/email-verification/confirm?token=$shared_token" '' 303
+api_request_status POST "$shared_cookies" "$shared_csrf" /api/login \
+  '{"email":"shared@fewodashboard.local","password":"SharedPass12345!"}' 200
 shared_id="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["user"]["id"] ?? "";' <"$temp_dir/response.json")"
-if ! grep -q '"account_status":"active"' "$temp_dir/response.json"; then
-  echo "Ein neu registriertes Konto ist nicht aktiv." >&2
+if [[ -z "$shared_id" ]] || ! grep -q '"account_status":"active"' "$temp_dir/response.json"; then
+  echo "Das bestätigte Konto ist nicht aktiv." >&2
   exit 1
 fi
 

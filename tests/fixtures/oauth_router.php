@@ -63,9 +63,16 @@ class TestOAuthStream
     }
 }
 
-if (isset($_SERVER['HTTP_X_TEST_CLIENT_IP']) && filter_var($_SERVER['HTTP_X_TEST_CLIENT_IP'], FILTER_VALIDATE_IP)) {
-    $_SERVER['REMOTE_ADDR'] = $_SERVER['HTTP_X_TEST_CLIENT_IP'];
-}
 stream_wrapper_unregister('https');
 stream_wrapper_register('https', TestOAuthStream::class);
-require __DIR__ . '/../../public/api/index.php';
+if (PHP_SAPI === 'apache2handler') {
+    putenv('APP_MAIL_FROM=smoke@fewodashboard.local');
+    putenv('TURNSTILE_SITE_KEY=smoke-site-key');
+    putenv('TURNSTILE_SECRET_KEY=smoke-secret-key');
+}
+if (PHP_SAPI === 'cli-server') {
+    if (isset($_SERVER['HTTP_X_TEST_CLIENT_IP']) && filter_var($_SERVER['HTTP_X_TEST_CLIENT_IP'], FILTER_VALIDATE_IP)) {
+        $_SERVER['REMOTE_ADDR'] = $_SERVER['HTTP_X_TEST_CLIENT_IP'];
+    }
+    require __DIR__ . '/../../public/api/index.php';
+}
