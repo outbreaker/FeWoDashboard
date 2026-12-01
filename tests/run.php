@@ -8,12 +8,16 @@ require __DIR__ . '/../public/api/invoice_ocr.php';
 require __DIR__ . '/../public/api/document_helpers.php';
 require __DIR__ . '/../public/api/finance_helpers.php';
 require __DIR__ . '/../public/api/tenant_helpers.php';
+require __DIR__ . '/../public/api/registration_security.php';
 
 $cases = [
     ['valid ISO date', valid_date('2026-10-30'), true],
     ['reject malformed date', valid_date('30.10.2026'), false],
     ['reject impossible date', valid_date('2026-02-30'), false],
     ['reject non-string date', valid_date(20261030), false],
+    ['verification email greeting includes the registration name', verification_email_greeting('Ada Beispiel'), 'Hallo Ada Beispiel,'],
+    ['verification email greeting strips line breaks from the name', verification_email_greeting("Ada\nBcc: attacker@example.test"), 'Hallo Ada Bcc: attacker@example.test,'],
+    ['verification email greeting strips Unicode control characters', verification_email_greeting("Ada\u{0085}Beispiel"), 'Hallo Ada Beispiel,'],
 ];
 putenv('INVITATION_ENCRYPTION_KEY=' . str_repeat('ab', 32));
 $encryptedInvite = encrypt_invitation_code(str_repeat('1a', 32), 1, 2);
@@ -81,6 +85,26 @@ if ($migrationExitCode === 0) {
     $appliedMigrations = (int)$migrationDb->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn();
     $sqliteMigrationCount = count(glob(__DIR__ . '/../database/migrations/*.sqlite.sql') ?: []);
     $cases[] = ['migrator applies the SQLite migration set from protected config', $appliedMigrations, $sqliteMigrationCount];
+    $seedProcess = proc_open(
+        [PHP_BINARY, __DIR__ . '/../database/seed_demo.php'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $seedPipes,
+        null,
+        $migrationEnvironment
+    );
+    fclose($seedPipes[0]);
+    stream_get_contents($seedPipes[1]);
+    fclose($seedPipes[1]);
+    $seedError = stream_get_contents($seedPipes[2]);
+    fclose($seedPipes[2]);
+    $seedExitCode = proc_close($seedProcess);
+    $cases[] = ['demo seed succeeds on a migrated database', $seedExitCode, 0];
+    if ($seedExitCode === 0) {
+        $demo = $migrationDb->query("SELECT account_status, email_verified_at FROM users WHERE email = 'demo@fewodashboard.local'")->fetch(PDO::FETCH_ASSOC);
+        $cases[] = ['seeded demo account is active and email-verified', is_array($demo) && $demo['account_status'] === 'active' && $demo['email_verified_at'] !== null, true];
+    } else {
+        $cases[] = ['demo seed error output is empty after successful run', $seedError, ''];
+    }
 } else {
     $cases[] = ['migration config error output is empty after successful run', $migrationError, ''];
 }
@@ -133,15 +157,16 @@ $db->exec($sqliteSchema);
 foreach (['002_extended_features.sqlite.sql', '003_oauth_accounts.sqlite.sql', '004_calendar_blocks.sqlite.sql', '005_user_property_access.sqlite.sql', '006_recurring_expenses.sqlite.sql', '007_loan_monthly_payment.sqlite.sql', '008_app_settings.sqlite.sql', '009_trips_and_own_use.sqlite.sql', '010_google_login_emails.sqlite.sql', '011_document_tracking.sqlite.sql', '012_tenants.sqlite.sql', '013_trip_evidence.sqlite.sql', '014_loan_closures.sqlite.sql', '015_custom_recurring_expense_intervals.sqlite.sql', '016_weekly_recurring_expenses.sqlite.sql', '017_trip_route_provider.sqlite.sql', '018_user_avatars.sqlite.sql', '019_user_session_versions.sqlite.sql', '020_registration_acknowledgements.sqlite.sql', '021_registration_settings.sqlite.sql', '022_property_building_price.sqlite.sql', '023_tenant_tax_profiles.sqlite.sql', '024_tenant_invitation_settings.sqlite.sql', '025_invitation_details.sqlite.sql', '026_invitation_email_headers.sqlite.sql', '027_invitation_default_subject.sqlite.sql', '028_loan_optional_start_date.sqlite.sql', '029_audit_notifications.sqlite.sql', '029_transaction_labels.sqlite.sql', '030_notification_deletion.sqlite.sql', '032_push_subscriptions.sqlite.sql'] as $migration) {
     $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/' . $migration));
 }
-foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations', 'tenant_tax_profiles', 'tenant_invitation_settings', 'audit_events', 'audit_event_reads'] as $tableName) {
-    $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
-    $table->execute([$tableName]);
-    $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];
-}
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/031_transaction_labels.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_subscription_tenants.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sqlite.sql'));
+$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/036_registration_security.sqlite.sql'));
+foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations', 'tenant_tax_profiles', 'tenant_invitation_settings', 'audit_events', 'audit_event_reads', 'email_verification_tokens', 'registration_security_events'] as $tableName) {
+    $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
+    $table->execute([$tableName]);
+    $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];
+}
 $cases[] = ['SQLite schema includes normalized transaction labels', (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'transaction_labels'")->fetchColumn(), 1];
 $cases[] = ['SQLite schema includes tenant-scoped push subscriptions', (int)$db->query("SELECT COUNT(*) FROM pragma_table_info('push_subscriptions') WHERE name = 'tenant_id'")->fetchColumn(), 1];
 $cases[] = ['SQLite schema includes per-device push delivery receipts', (int)$db->query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'push_notification_deliveries'")->fetchColumn(), 1];
@@ -157,6 +182,26 @@ $cases[] = ['SQLite properties schema stores exact building price', in_array('bu
 $userColumns = array_column($db->query("PRAGMA table_info('users')")->fetchAll(PDO::FETCH_ASSOC), 'name');
 $cases[] = ['SQLite users schema stores privacy acknowledgement time', in_array('privacy_policy_accepted_at', $userColumns, true), true];
 $cases[] = ['SQLite users schema stores usage notice acknowledgement time', in_array('usage_notice_accepted_at', $userColumns, true), true];
+$cases[] = ['SQLite users schema stores email verification time', in_array('email_verified_at', $userColumns, true), true];
+
+putenv('TURNSTILE_SECRET_KEY=test-secret');
+$captchaResult = verify_registration_captcha('captcha-test', static fn(string $secret, string $token, string $ip): array => ['success' => $secret === 'test-secret' && $token === 'captcha-test']);
+$cases[] = ['Turnstile verification accepts a valid provider response', $captchaResult, true];
+$cases[] = ['Turnstile verification rejects an invalid provider response', verify_registration_captcha('captcha-test', static fn(): array => ['success' => false]), false];
+$safePassword = 'safe test password';
+$safeHash = strtoupper(sha1($safePassword));
+$cases[] = ['HIBP range lookup rejects a compromised password', password_breach_count($safePassword, static fn(string $prefix): string => substr($safeHash, 5) . ':9'), 9];
+$cases[] = ['HIBP range lookup allows a password absent from its range', password_breach_count($safePassword, static fn(string $prefix): string => str_repeat('0', 35) . ':0'), 0];
+$cases[] = ['HIBP range lookup fails closed on an empty response', password_breach_count($safePassword, static fn(string $prefix): string => ''), null];
+$cases[] = ['HIBP range lookup fails closed on a malformed response', password_breach_count($safePassword, static fn(string $prefix): string => 'untrusted response'), null];
+$cases[] = ['Registration rate limiter allows first five attempts', array_map(static fn(int $attempt): bool => registration_attempt_allowed($db, str_repeat('a', 64)), range(1, 5)), array_fill(0, 5, true)];
+$cases[] = ['Registration rate limiter rejects sixth attempt', registration_attempt_allowed($db, str_repeat('a', 64)), false];
+$db->prepare("INSERT INTO users (email, password_hash, name, role, account_status, can_create_properties, email_verified_at) VALUES (?, ?, ?, 'user', 'active', 0, CURRENT_TIMESTAMP)")
+    ->execute(['verified@example.test', '', 'Verified']);
+$db->prepare("INSERT INTO users (email, password_hash, name, role, account_status, can_create_properties, created_at) VALUES (?, ?, ?, 'user', 'pending', 0, ?)")
+    ->execute(['expired-pending@example.test', '', 'Expired', date('Y-m-d H:i:s', time() - 8 * 86400)]);
+$cases[] = ['Expired unverified accounts are cleaned up', cleanup_unverified_accounts($db), 1];
+$cases[] = ['Verified users are not removed by pending-account cleanup', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'verified@example.test'")->fetchColumn(), 1];
 
 $cases[] = ['default gemini model', configured_gemini_model($db), 'gemini-3.8-flash'];
 $cases[] = ['registration enabled by default', $db->query("SELECT setting_value FROM app_settings WHERE setting_key = 'registration_enabled'")->fetchColumn(), '1'];

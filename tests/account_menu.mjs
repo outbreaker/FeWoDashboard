@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [app, settings, styles] = await Promise.all([
+const [app, settings, styles, auth] = await Promise.all([
   readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/AccountSettings.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
+  readFile(new URL('../src/AuthScreen.tsx', import.meta.url), 'utf8'),
 ]);
 
 const mainNavigation = app.match(/<nav className="main-nav"[\s\S]*?<\/nav>/)?.[0];
@@ -31,4 +32,11 @@ assert.match(settings, /api<\{ avatar_key: null \}>\('\/account\/avatar', 'DELET
 assert.match(styles, /\.account-menu-panel \{ position: absolute/);
 assert.match(styles, /\.account-menu-panel \{ background: var\(--surface\); \}/);
 assert.match(styles, /\.avatar-settings-preview img \{ width: 100%; height: 100%; object-fit: cover; \}/);
+assert.match(auth, /await api<\{ message: string \}>\('\/password-reset', 'POST', \{ email, captcha_token: captchaToken \}\);\s*setMessage\(result\.message\);\s*setMode\('forgot-sent'\)/);
+const resetConfirmation = auth.match(/\{mode === 'forgot-sent' \? <>([\s\S]*?)<\/> : <>\s*<span className="eyebrow">/)?.[1];
+assert.ok(resetConfirmation, 'Successful reset request renders a separate confirmation');
+assert.match(resetConfirmation, /role="status">\{message\}/);
+assert.match(resetConfirmation, /type="button" onClick=\{\(\) => \{ setMode\('login'\); setMessage\(''\); setError\(''\); \}\}>Zurück zur Anmeldung/);
+assert.doesNotMatch(resetConfirmation, /<input|type="submit"|captcha/i);
+assert.match(auth, /if \(isRegister \|\| mode === 'forgot'\) resetCaptcha\(\)/);
 console.log('Account menu and profile image checks passed.');

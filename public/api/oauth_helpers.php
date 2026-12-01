@@ -101,15 +101,27 @@ function google_login_user(PDO $db, array $profile, bool $legalAcknowledged = fa
                 $name = isset($profile['name']) && is_string($profile['name']) ? trim($profile['name']) : '';
                 $name = $name === '' ? $email : $name;
                 $name = mb_substr($name, 0, 120);
-                $insert = $db->prepare("INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, 'user', 'active', 0)");
+                $insert = $db->prepare("INSERT INTO users (name, email, password_hash, role, account_status, email_verified_at, can_create_properties) VALUES (?, ?, ?, 'user', 'active', CURRENT_TIMESTAMP, 0)");
                 $insert->execute([$name, $email, password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT)]);
                 $user = [
                     'id' => (int)$db->lastInsertId(), 'name' => $name, 'email' => $email,
                     'role' => 'user', 'account_status' => 'active', 'can_create_properties' => false,
+                    'email_verified_at' => (new DateTimeImmutable())->format('Y-m-d H:i:s'),
                     'avatar_key' => null, 'session_version' => 0,
                 ];
             }
-            if ($user['account_status'] === 'disabled') {
+            if ($user['account_status'] !== 'disabled' && strtolower((string)$user['email']) === $email) {
+                $verifiedAt = $db->prepare('SELECT email_verified_at FROM users WHERE id = ?');
+                $verifiedAt->execute([(int)$user['id']]);
+                if ($verifiedAt->fetchColumn() === null) {
+                    $verify = $db->prepare("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP, account_status = 'active' WHERE id = ? AND email_verified_at IS NULL AND account_status IN ('pending', 'active')");
+                    $verify->execute([(int)$user['id']]);
+                    if ($verify->rowCount() === 1) {
+                        $user['account_status'] = 'active';
+                    }
+                }
+            }
+            if ($user['account_status'] !== 'active') {
                 throw new DomainException('account_disabled');
             }
             $db->prepare("INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (?, 'google', ?)")->execute([(int)$user['id'], $profile['sub']]);
@@ -117,7 +129,7 @@ function google_login_user(PDO $db, array $profile, bool $legalAcknowledged = fa
         if ($legalAcknowledged) {
             $db->prepare('UPDATE users SET privacy_policy_accepted_at = CURRENT_TIMESTAMP, usage_notice_accepted_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int)$user['id']]);
         }
-        if ($user['account_status'] === 'disabled') {
+        if ($user['account_status'] !== 'active') {
             throw new DomainException('account_disabled');
         }
         $db->commit();

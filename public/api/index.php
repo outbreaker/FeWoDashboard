@@ -8,6 +8,7 @@ require __DIR__ . '/finance_helpers.php';
 require __DIR__ . '/tax_report.php';
 require __DIR__ . '/travel_helpers.php';
 require __DIR__ . '/oauth_helpers.php';
+require __DIR__ . '/registration_security.php';
 require __DIR__ . '/tenant_helpers.php';
 require __DIR__ . '/audit_helpers.php';
 require __DIR__ . '/transaction_routes.php';
@@ -100,7 +101,7 @@ if ($path === '/session' && $method === 'GET') {
         $profile = database()->prepare('SELECT id, name, email, role, account_status, can_create_properties, avatar_key, session_version FROM users WHERE id = ?');
         $profile->execute([(int)$sessionUser['id']]);
         $sessionUser = $profile->fetch() ?: null;
-        if ($sessionUser && $sessionUser['account_status'] !== 'disabled'
+        if ($sessionUser && $sessionUser['account_status'] === 'active'
             && (int)$sessionUser['session_version'] === $storedSessionVersion) {
             $sessionVersion = (int)$sessionUser['session_version'];
             $sessionUser['id'] = (int)$sessionUser['id'];
@@ -125,10 +126,22 @@ if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
 
 if ($path === '/oauth/acknowledgements' && $method === 'POST') {
     $input = request_data();
+    $db = database();
+    cleanup_unverified_accounts($db);
+    $ipHash = registration_ip_hash();
+    if (!registration_attempt_allowed($db, $ipHash)) {
+        respond(['error' => 'Zu viele Registrierungsversuche. Bitte versuche es in 15 Minuten erneut.'], 429);
+    }
     if (($input['privacy_policy_accepted'] ?? null) !== true || ($input['usage_notice_accepted'] ?? null) !== true) {
+        registration_security_event($db, 'registration_validation_failed', $ipHash);
         respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
     }
+    if (!is_string($input['captcha_token'] ?? null) || !verify_registration_captcha($input['captcha_token'])) {
+        registration_security_event($db, 'registration_captcha_failed', $ipHash);
+        respond(['error' => 'Die Bot-Prüfung ist fehlgeschlagen. Bitte versuche es erneut.'], 422);
+    }
     $_SESSION['oauth_legal_acknowledgements'] = true;
+    $_SESSION['oauth_registration_captcha_at'] = time();
     respond(['ok' => true]);
 }
 
@@ -152,7 +165,12 @@ if (preg_match('#^/oauth/(google|microsoft)/start$#', $path, $matches) === 1 && 
     if ($intent === 'register' && ($_SESSION['oauth_legal_acknowledgements'] ?? false) !== true) {
         respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
     }
-    unset($_SESSION['oauth_legal_acknowledgements']);
+    if ($intent === 'register' && (!is_int($_SESSION['oauth_registration_captcha_at'] ?? null)
+        || time() - $_SESSION['oauth_registration_captcha_at'] > 300)) {
+        unset($_SESSION['oauth_legal_acknowledgements'], $_SESSION['oauth_registration_captcha_at']);
+        respond(['error' => 'Bitte wiederhole die Bot-Prüfung für die Registrierung.'], 422);
+    }
+    unset($_SESSION['oauth_legal_acknowledgements'], $_SESSION['oauth_registration_captcha_at']);
     $clientId = getenv(strtoupper($provider) . '_CLIENT_ID') ?: '';
     $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
     $clientSecret = getenv(strtoupper($provider) . '_CLIENT_SECRET') ?: '';
@@ -187,12 +205,106 @@ try {
     $db = database();
 
     if ($path === '/auth/config' && $method === 'GET') {
+        cleanup_unverified_accounts($db);
         $admins = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
         respond([
             'admin_setup_required' => $admins === 0,
             'admin_registration_available' => (getenv('ADMIN_REGISTRATION_CODE') ?: '') !== '',
             'registration_enabled' => $admins === 0 || registration_enabled($db),
+            'turnstile_site_key' => getenv('TURNSTILE_SITE_KEY') ?: '',
         ]);
+    }
+
+    if ($path === '/email-verification/confirm' && $method === 'GET') {
+        cleanup_unverified_accounts($db);
+        $token = $_GET['token'] ?? '';
+        $verified = false;
+        if (is_string($token) && preg_match('/^[A-Za-z0-9_-]{43}$/', $token) === 1) {
+            $db->beginTransaction();
+            try {
+                $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+                $lookup = $db->prepare('SELECT id, user_id FROM email_verification_tokens WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?');
+                $lookup->execute([hash('sha256', $token), (new DateTimeImmutable())->format('Y-m-d H:i:s')]);
+                $verification = $lookup->fetch();
+                if ($verification) {
+                    $usedAt = (new DateTimeImmutable())->format('Y-m-d H:i:s');
+                    $consume = $db->prepare('UPDATE email_verification_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL');
+                    $consume->execute([$usedAt, (int)$verification['id']]);
+                    $activate = $db->prepare("UPDATE users SET email_verified_at = ?, account_status = 'active' WHERE id = ? AND email_verified_at IS NULL AND account_status IN ('pending', 'active')");
+                    $activate->execute([$usedAt, (int)$verification['user_id']]);
+                    $verified = $consume->rowCount() === 1 && $activate->rowCount() === 1;
+                }
+                $db->commit();
+            } catch (Throwable $error) {
+                if ($db->inTransaction()) $db->rollBack();
+                throw $error;
+            }
+        }
+        if ($verified) {
+            registration_security_event($db, 'email_verified', registration_ip_hash());
+        } else {
+            registration_security_event($db, 'email_verification_failed', registration_ip_hash());
+        }
+        $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
+        if ($appUrl !== '') {
+            header('Location: ' . $appUrl . '/?email_verified=' . ($verified ? '1' : '0'), true, 303);
+            exit;
+        }
+        respond(['verified' => $verified], $verified ? 200 : 422);
+    }
+
+    if ($path === '/email-verification/resend' && $method === 'POST') {
+        $input = request_data();
+        $ipHash = registration_ip_hash();
+        if (!registration_attempt_allowed($db, $ipHash)) {
+            respond(['error' => 'Zu viele Registrierungsversuche. Bitte versuche es in 15 Minuten erneut.'], 429);
+        }
+        if (!is_string($input['captcha_token'] ?? null) || !verify_registration_captcha($input['captcha_token'])) {
+            registration_security_event($db, 'registration_captcha_failed', $ipHash);
+            respond(['error' => 'Die Bot-Prüfung ist fehlgeschlagen. Bitte versuche es erneut.'], 422);
+        }
+        $email = strtolower(trim((string)($input['email'] ?? '')));
+        if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $lookup = $db->prepare("SELECT id FROM users WHERE email = ? AND account_status IN ('pending', 'active') AND email_verified_at IS NULL");
+            $lookup->execute([$email]);
+            $accountId = $lookup->fetchColumn();
+            if ($accountId !== false) {
+                $token = null;
+                $verificationName = '';
+                $db->beginTransaction();
+                try {
+                    $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+                    $account = $db->prepare("SELECT id, name FROM users WHERE id = ? AND email = ? AND account_status IN ('pending', 'active') AND email_verified_at IS NULL");
+                    $account->execute([(int)$accountId, $email]);
+                    $accountDetails = $account->fetch();
+                    if ($accountDetails !== false) {
+                        $verificationName = (string)$accountDetails['name'];
+                        $cutoff = (new DateTimeImmutable('-24 hours'))->format('Y-m-d H:i:s');
+                        $recent = $db->prepare('SELECT COUNT(*) FROM email_verification_tokens WHERE user_id = ? AND created_at >= ?');
+                        $recent->execute([(int)$accountId, $cutoff]);
+                        if ((int)$recent->fetchColumn() < 3) {
+                            $usedAt = (new DateTimeImmutable())->format('Y-m-d H:i:s');
+                            $db->prepare('UPDATE email_verification_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL')->execute([$usedAt, (int)$accountId]);
+                            $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                            $insert = $db->prepare('INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
+                            $insert->execute([(int)$accountId, hash('sha256', $token), (new DateTimeImmutable('+24 hours'))->format('Y-m-d H:i:s')]);
+                            registration_security_event($db, 'verification_resend_requested', $ipHash);
+                        } else {
+                            registration_security_event($db, 'verification_resend_rate_limited', $ipHash);
+                        }
+                    }
+                    $db->commit();
+                } catch (Throwable $error) {
+                    if ($db->inTransaction()) $db->rollBack();
+                    throw $error;
+                }
+                if ($token !== null && !send_email_verification($email, $token, $verificationName)) {
+                    registration_security_event($db, 'verification_email_failed', $ipHash);
+                    error_log('Registration verification email could not be sent.');
+                }
+            }
+        }
+        respond(['message' => 'Falls ein unbestätigtes Konto zu dieser Adresse besteht, wurde ein neuer Bestätigungslink versendet.']);
     }
 
     if (preg_match('#^/oauth/(google|microsoft)/callback$#', $path, $matches) === 1 && $method === 'GET') {
@@ -204,7 +316,10 @@ try {
             && in_array($oauthState['view'], ['overview', 'properties', 'finances', 'loans', 'bookings', 'documents', 'tax', 'admin', 'settings', 'tenants'], true)
             ? $oauthState['view'] : '';
         $returnQuery = $returnView !== '' ? '&view=' . rawurlencode($returnView) : '';
-        $failure = static function (string $reason) use ($appUrl, $provider, $returnQuery): never {
+        $failure = static function (string $reason) use ($appUrl, $provider, $returnQuery, $oauthState, $db): never {
+            if (($oauthState['intent'] ?? '') === 'register') {
+                registration_security_event($db, 'oauth_registration_failed', registration_ip_hash());
+            }
             error_log('OAuth ' . $provider . ' failed: ' . $reason);
             header('Location: ' . $appUrl . '/?oauth=failed&reason=' . rawurlencode($reason) . $returnQuery, true, 302);
             exit;
@@ -268,6 +383,9 @@ try {
             } catch (DomainException $error) {
                 $failure($error->getMessage());
             }
+            if ($registering) {
+                registration_security_event($db, 'oauth_registration_verified', registration_ip_hash());
+            }
         } else {
             $lookup = $db->prepare('SELECT u.id, u.name, u.email, u.role, u.account_status, u.can_create_properties, u.avatar_key, u.session_version FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.subject = ?');
             $lookup->execute([$provider, (string)$profile['sub']]);
@@ -285,7 +403,7 @@ try {
                 $link = $db->prepare('INSERT INTO oauth_accounts (user_id, provider, subject) VALUES (?, ?, ?)');
                 $link->execute([(int)$oauthUser['id'], $provider, (string)$profile['sub']]);
             }
-            if ($oauthUser['account_status'] === 'disabled') {
+            if ($oauthUser['account_status'] !== 'active') {
                 $failure('account_disabled');
             }
         }
@@ -298,9 +416,19 @@ try {
     }
 
     if ($path === '/register' && $method === 'POST') {
+        cleanup_unverified_accounts($db);
+        $ipHash = registration_ip_hash();
+        if (!registration_attempt_allowed($db, $ipHash)) {
+            respond(['error' => 'Zu viele Registrierungsversuche. Bitte versuche es in 15 Minuten erneut.'], 429);
+        }
         $input = request_data();
         if (($input['privacy_policy_accepted'] ?? null) !== true || ($input['usage_notice_accepted'] ?? null) !== true) {
+            registration_security_event($db, 'registration_validation_failed', $ipHash);
             respond(['error' => 'Bitte bestätigen Sie die Datenschutzerklärung und den Nutzungshinweis.'], 422);
+        }
+        if (!is_string($input['captcha_token'] ?? null) || !verify_registration_captcha($input['captcha_token'])) {
+            registration_security_event($db, 'registration_captcha_failed', $ipHash);
+            respond(['error' => 'Die Bot-Prüfung ist fehlgeschlagen. Bitte versuche es erneut.'], 422);
         }
         $name = trim((string)($input['name'] ?? ''));
         $email = strtolower(trim((string)($input['email'] ?? '')));
@@ -309,13 +437,24 @@ try {
         if ($name === '' || mb_strlen($name) > 120 || !filter_var($email, FILTER_VALIDATE_EMAIL)
             || strlen($password) < 12 || strlen($password) > 200
             || !is_string($passwordConfirmation) || !hash_equals($password, $passwordConfirmation)) {
+            registration_security_event($db, 'registration_validation_failed', $ipHash);
             respond(['error' => 'Bitte geben Sie einen Namen, eine gültige E-Mail-Adresse sowie zwei übereinstimmende Passworteingaben mit mindestens 12 Zeichen ein.'], 422);
+        }
+        $breachCount = password_breach_count($password);
+        if ($breachCount === null) {
+            registration_security_event($db, 'password_breach_check_failed', $ipHash);
+            respond(['error' => 'Die Passwort-Sicherheitsprüfung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
+        }
+        if ($breachCount > 0) {
+            registration_security_event($db, 'compromised_password_rejected', $ipHash);
+            respond(['error' => 'Dieses Passwort wurde bereits in einem Datenleck gefunden. Bitte wähle ein anderes Passwort.'], 422);
         }
         $db->beginTransaction();
         try {
             $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
             if (login_email_in_use($db, $email)) {
                 $db->rollBack();
+                registration_security_event($db, 'duplicate_registration_rejected', $ipHash);
                 respond(['error' => 'Für diese E-Mail-Adresse besteht bereits ein Konto.'], 409);
             }
             $adminCount = (int)$db->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
@@ -324,23 +463,32 @@ try {
                 if ($registrationCode === '' || !isset($input['registration_code'])
                     || !is_string($input['registration_code']) || !hash_equals($registrationCode, $input['registration_code'])) {
                     $db->rollBack();
+                    registration_security_event($db, 'admin_registration_rejected', $ipHash);
                     respond(['error' => $registrationCode === '' ? 'Die Admin-Ersteinrichtung ist noch nicht konfiguriert.' : 'Der Registrierungscode ist ungültig.'], $registrationCode === '' ? 503 : 403);
                 }
                 $role = 'admin';
-                $status = 'active';
+                $status = 'pending';
                 $canCreate = 1;
             } else {
                 if (!registration_enabled($db)) {
                     $db->rollBack();
+                    registration_security_event($db, 'registration_disabled', $ipHash);
                     respond(['error' => 'Die Registrierung neuer Nutzer ist derzeit deaktiviert.'], 403);
                 }
                 $role = 'user';
-                $status = 'active';
+                $status = 'pending';
                 $canCreate = 0;
             }
             $statement = $db->prepare('INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties, privacy_policy_accepted_at, usage_notice_accepted_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)');
             $statement->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), $role, $status, $canCreate]);
             $registeredId = (int)$db->lastInsertId();
+            $verificationToken = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $tokenInsert = $db->prepare('INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
+            $tokenInsert->execute([
+                $registeredId,
+                hash('sha256', $verificationToken),
+                (new DateTimeImmutable('+24 hours'))->format('Y-m-d H:i:s'),
+            ]);
             $tenantName = trim((string)($input['tenant_name'] ?? ''));
             $invitationCode = trim((string)($input['invitation_code'] ?? ''));
             if ($tenantName !== '' && $invitationCode !== '') {
@@ -363,27 +511,30 @@ try {
             }
             throw $error;
         }
-        session_regenerate_id(true);
-        $registeredUser = [
-            'id' => $registeredId, 'name' => $name, 'email' => $email, 'role' => $role,
-            'account_status' => $status, 'can_create_properties' => (bool)$canCreate, 'avatar_key' => null,
-        ];
-        $_SESSION['user'] = $registeredUser;
-        $_SESSION['user']['session_version'] = 0;
-        respond(['user' => $registeredUser], 201);
+        registration_security_event($db, 'registration_pending_verification', $ipHash);
+        if (!send_email_verification($email, $verificationToken, $name)) {
+            registration_security_event($db, 'verification_email_failed', $ipHash);
+            error_log('Registration verification email could not be sent.');
+        }
+        respond(['message' => 'Konto erstellt. Bitte bestätige deine E-Mail-Adresse über den zugesendeten Link innerhalb von 24 Stunden.'], 201);
     }
 
     if ($path === '/login' && $method === 'POST') {
+        cleanup_unverified_accounts($db);
         $input = request_data();
         $email = strtolower(trim((string)($input['email'] ?? '')));
-        $statement = $db->prepare('SELECT id, name, email, password_hash, role, account_status, can_create_properties, avatar_key, session_version FROM users WHERE email = ?');
+        $statement = $db->prepare('SELECT id, name, email, password_hash, role, account_status, email_verified_at, can_create_properties, avatar_key, session_version FROM users WHERE email = ?');
         $statement->execute([$email]);
         $user = $statement->fetch();
         if (!$user || !password_verify((string)($input['password'] ?? ''), $user['password_hash'])) {
             respond(['error' => 'E-Mail-Adresse oder Passwort ist nicht korrekt.'], 401);
         }
-        if ($user['account_status'] === 'disabled') {
-            respond(['error' => 'Dieses Konto wurde durch den Administrator deaktiviert.'], 403);
+        if ($user['email_verified_at'] === null) {
+            registration_security_event($db, 'unverified_login_rejected', registration_ip_hash());
+            respond(['error' => 'Bitte bestätige zuerst deine E-Mail-Adresse über den zugesendeten Link.'], 403);
+        }
+        if ($user['account_status'] !== 'active') {
+            respond(['error' => $user['account_status'] === 'disabled' ? 'Dieses Konto wurde durch den Administrator deaktiviert.' : 'Dieses Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
         }
         session_regenerate_id(true);
         $sessionVersion = (int)$user['session_version'];
@@ -411,27 +562,50 @@ try {
 
     if ($path === '/password-reset' && $method === 'POST') {
         $input = request_data();
+        if (!is_string($input['captcha_token'] ?? null) || !verify_registration_captcha($input['captcha_token'])) {
+            respond(['error' => 'Die Bot-Prüfung ist fehlgeschlagen. Bitte versuche es erneut.'], 422);
+        }
         $email = strtolower(trim((string)($input['email'] ?? '')));
-        $statement = $db->prepare('SELECT id, email FROM users WHERE email = ?');
-        $statement->execute([$email]);
-        $account = $statement->fetch();
-        if ($account) {
-            $recent = $db->prepare('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ? AND created_at >= ?');
-            $recent->execute([(int)$account['id'], (new DateTimeImmutable('-15 minutes'))->format('Y-m-d H:i:s')]);
-            if ((int)$recent->fetchColumn() < 3) {
-                $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-                $tokenHash = hash('sha256', $token);
-                $expires = (new DateTimeImmutable('+1 hour'))->format('Y-m-d H:i:s');
-                $insert = $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
-                $insert->execute([(int)$account['id'], $tokenHash, $expires]);
-                $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
-                if ($appUrl !== '') {
-                    $link = $appUrl . '/?reset=' . rawurlencode($token);
-                    $subject = 'Passwort zurücksetzen – Salz & Kiefer';
-                    $message = "Hallo,\n\nüber diesen Link kannst du dein Passwort innerhalb einer Stunde zurücksetzen:\n{$link}\n\nFalls du die Anfrage nicht gestellt hast, kannst du diese E-Mail ignorieren.";
-                    $headers = "Content-Type: text/plain; charset=UTF-8\r\n";
-                    @mail((string)$account['email'], $subject, $message, $headers);
+        $token = null;
+        $account = null;
+        $db->beginTransaction();
+        try {
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            $statement = $db->prepare('SELECT id, email FROM users WHERE email = ?');
+            $statement->execute([$email]);
+            $account = $statement->fetch();
+            if ($account) {
+                $now = new DateTimeImmutable((string)$db->query('SELECT CURRENT_TIMESTAMP')->fetchColumn());
+                $recent = $db->prepare('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ? AND created_at >= ?');
+                $recent->execute([(int)$account['id'], $now->modify('-15 minutes')->format('Y-m-d H:i:s')]);
+                $lastMinute = $db->prepare('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ? AND created_at > ?');
+                $lastMinute->execute([(int)$account['id'], $now->modify('-1 minute')->format('Y-m-d H:i:s')]);
+                if ((int)$recent->fetchColumn() < 3 && (int)$lastMinute->fetchColumn() === 0) {
+                    $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+                    $tokenHash = hash('sha256', $token);
+                    $expires = (new DateTimeImmutable('+1 hour'))->format('Y-m-d H:i:s');
+                    $insert = $db->prepare('INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)');
+                    $insert->execute([(int)$account['id'], $tokenHash, $expires]);
                 }
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        if ($token !== null && $account) {
+            $appUrl = rtrim(getenv('APP_URL') ?: '', '/');
+            $from = getenv('APP_MAIL_FROM') ?: '';
+            if ($appUrl !== '' && filter_var($from, FILTER_VALIDATE_EMAIL)) {
+                $link = $appUrl . '/?reset=' . rawurlencode($token);
+                $subject = 'Passwort zurücksetzen – Salz & Kiefer';
+                $message = "Hallo,\n\nüber diesen Link kannst du dein Passwort innerhalb einer Stunde zurücksetzen:\n{$link}\n\nFalls du die Anfrage nicht gestellt hast, kannst du diese E-Mail ignorieren.";
+                $headers = "From: {$from}\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+                if (!@mail((string)$account['email'], $subject, $message, $headers)) {
+                    error_log('Password reset email could not be sent.');
+                }
+            } else {
+                error_log('Password reset email configuration is invalid.');
             }
         }
         respond(['message' => 'Falls ein Konto mit dieser Adresse besteht, wurde eine E-Mail zum Zurücksetzen versendet.']);
@@ -834,6 +1008,18 @@ try {
             $row['id'] = (int)$row['id'];
         }
         respond(['users' => $userRows]);
+    }
+
+    if ($path === '/admin/registration-metrics' && $method === 'GET') {
+        require_admin($user);
+        $cutoff = (new DateTimeImmutable('-24 hours'))->format('Y-m-d H:i:s');
+        $metrics = $db->prepare('SELECT event_type, COUNT(*) AS total FROM registration_security_events WHERE created_at >= ? GROUP BY event_type ORDER BY event_type');
+        $metrics->execute([$cutoff]);
+        $events = [];
+        foreach ($metrics->fetchAll() as $row) {
+            $events[$row['event_type']] = (int)$row['total'];
+        }
+        respond(['window_hours' => 24, 'events' => $events]);
     }
 
     if (preg_match('#^/admin/users/(\d+)$#', $path, $matches) === 1 && $method === 'PUT') {

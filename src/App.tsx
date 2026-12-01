@@ -9,7 +9,7 @@ import { currentPushSubscriptionEndpoint, disablePushNotifications } from './pus
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
-  const [resetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') ?? '');
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') ?? '');
   const [inviteCode] = useState(() => {
     const url = new URL(window.location.href);
     const fromUrl = url.searchParams.get('invite');
@@ -35,7 +35,7 @@ function App() {
     catch (issue) { setError(issue instanceof Error ? issue.message : 'Abmeldung fehlgeschlagen.'); }
   };
   if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
-  if (!user) return <>{error && <p className="form-error" role="alert">{error}</p>}<AuthScreen onLogin={setUser} resetToken={resetToken} /></>;
+  if (!user) return <>{error && <p className="form-error" role="alert">{error}</p>}<AuthScreen onLogin={setUser} resetToken={resetToken} onResetComplete={() => setResetToken('')} /></>;
   if (user.account_status !== 'active') return <main className="account-pending"><h1>Konto nicht freigegeben</h1><p>Bitte den Plattformadministrator kontaktieren.</p>{error && <p role="alert">{error}</p>}<button className="button button-dark" onClick={() => void logout()}>Abmelden</button><LegalLinks /></main>;
   return <Workspace key={user.id} user={user} onLogout={logout} invitationCode={inviteCode} />;
 }

@@ -17,7 +17,7 @@ try {
         $db->exec((string)file_get_contents($migration));
     }
     $password = 'AvatarTestPassword123!';
-    $insert = $db->prepare("INSERT INTO users (name, email, password_hash, role, account_status, can_create_properties) VALUES (?, ?, ?, 'admin', 'active', 1)");
+    $insert = $db->prepare("INSERT INTO users (name, email, password_hash, role, account_status, email_verified_at, can_create_properties) VALUES (?, ?, ?, 'admin', 'active', CURRENT_TIMESTAMP, 1)");
     $insert->execute(['Avatar test', 'avatar@example.test', password_hash($password, PASSWORD_DEFAULT)]);
 
     $equal = static function (string $label, mixed $actual, mixed $expected) use (&$checks): void {

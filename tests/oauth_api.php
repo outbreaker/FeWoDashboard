@@ -36,13 +36,14 @@ try {
     fclose($socket);
     $base = 'http://' . $address . '/pr-17';
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes,
         null,
         array_merge(getenv(), [
             'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
             'APP_URL' => $base, 'APP_ENV' => 'local', 'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
+            'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
             'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
             'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
         ])
@@ -66,8 +67,11 @@ try {
     }
     $cookies = [];
     $csrf = '';
-    $request = static function (string $path, string $method = 'GET', ?array $body = null, bool $sendCsrf = true) use ($base, &$cookies, &$csrf): array {
+    $requestCount = 0;
+    $request = static function (string $path, string $method = 'GET', ?array $body = null, bool $sendCsrf = true, ?string $clientIp = null) use ($base, &$cookies, &$csrf, &$requestCount): array {
         $headers = ['Content-Type: application/json'];
+        $clientIp ??= '192.0.2.' . (++$requestCount);
+        $headers[] = 'X-Test-Client-IP: ' . $clientIp;
         if ($cookies) {
             $pairs = [];
             foreach ($cookies as $name => $value) {
@@ -100,7 +104,7 @@ try {
     };
     $oauth = static function (array $profile, ?string $code = null, string $provider = 'google', bool $acknowledge = true, bool $registering = false, ?string $view = null) use ($request, $equal, $base): array {
         if ($provider === 'google' && $registering && $acknowledge) {
-            $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
+            $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true, 'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha']);
         }
         $query = array_filter(['intent' => $registering ? 'register' : null, 'view' => $view], static fn(?string $value): bool => $value !== null);
         $start = $request('/oauth/' . $provider . '/start' . ($query ? '?' . http_build_query($query) : ''));
@@ -113,12 +117,24 @@ try {
     };
     $profile = static fn(string $email, string $subject): array => ['email' => $email, 'sub' => $subject, 'email_verified' => true, 'name' => 'Google Name'];
     $equal('Session endpoint ready', $request('/session')['status'], 200);
+    $authConfig = $request('/auth/config')['data'];
+    $equal('Turnstile site key is available to the registration form', $authConfig['turnstile_site_key'], 'test-site-key');
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $equal('Registration attempts within rate limit are processed', $request('/register', 'POST', [], true, '192.0.2.240')['status'], 422);
+    }
+    $equal('Sixth registration attempt from an IP is rate limited', $request('/register', 'POST', [], true, '192.0.2.240')['status'], 429);
+    $equal('Missing CAPTCHA is rejected', $request('/register', 'POST', ['privacy_policy_accepted' => true, 'usage_notice_accepted' => true])['status'], 422);
+    $equal('Compromised password is rejected', $request('/register', 'POST', [
+        'name' => 'Compromised', 'email' => 'compromised@example.test', 'password' => 'CompromisedPassword!',
+        'password_confirmation' => 'CompromisedPassword!', 'privacy_policy_accepted' => true,
+        'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha',
+    ])['status'], 422);
     $equal('OAuth acknowledgement requires both confirmations', $request('/oauth/acknowledgements', 'POST', ['privacy_policy_accepted' => true])['status'], 422);
     $equal('Missing OAuth state rejected', $request('/oauth/google/callback?state=wrong&code=wrong')['location'], $base . '/?oauth=failed&reason=session_invalid');
     $equal('Google cannot bootstrap admin', $oauth($profile('admin@example.test', 'admin'))['location'], $base . '/?oauth=failed&reason=admin_setup_required');
     $equal('Bootstrap failure creates no account', (int)$db->query('SELECT COUNT(*) FROM users')->fetchColumn(), 0);
     $password = 'DashboardPassword123!';
-    $registration = ['name' => 'Admin', 'email' => 'admin@example.test', 'password' => $password, 'password_confirmation' => $password, 'registration_code' => 'test-admin-code', 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true];
+    $registration = ['name' => 'Admin', 'email' => 'admin@example.test', 'password' => $password, 'password_confirmation' => $password, 'registration_code' => 'test-admin-code', 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha'];
     $equal('Registration requires privacy acknowledgement', $request('/register', 'POST', array_diff_key($registration, ['privacy_policy_accepted' => true]))['status'], 422);
     $equal('Registration requires usage notice acknowledgement', $request('/register', 'POST', array_diff_key($registration, ['usage_notice_accepted' => true]))['status'], 422);
     $equal('False privacy acknowledgement rejected', $request('/register', 'POST', array_replace($registration, ['privacy_policy_accepted' => false]))['status'], 422);
@@ -128,14 +144,55 @@ try {
     $equal('Password registration requires bootstrap code', $request('/register', 'POST', array_replace($registration, ['registration_code' => 'wrong']))['status'], 403);
     $admin = $request('/register', 'POST', $registration);
     $equal('Password admin registration preserved', $admin['status'], 201);
-    $adminId = $admin['data']['user']['id'];
+    $adminId = (int)$db->query("SELECT id FROM users WHERE email = 'admin@example.test'")->fetchColumn();
+    $equal('Password registration does not start a session', $admin['data']['user'] ?? null, null);
+    $equal('Password registration is pending verification', $db->query('SELECT account_status FROM users WHERE id = ' . $adminId)->fetchColumn(), 'pending');
+    $equal('Password registration stores an unverified email', $db->query('SELECT email_verified_at FROM users WHERE id = ' . $adminId)->fetchColumn(), null);
+    $equal('Unverified password account cannot log in', $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password])['status'], 403);
+    $resend = $request('/email-verification/resend', 'POST', ['email' => 'admin@example.test', 'captcha_token' => 'valid-captcha']);
+    $equal('Verification resend avoids confirming account existence', $resend['data']['message'], 'Falls ein unbestätigtes Konto zu dieser Adresse besteht, wurde ein neuer Bestätigungslink versendet.');
+    $equal('Resend rotates the previous verification token', (int)$db->query('SELECT COUNT(*) FROM email_verification_tokens WHERE user_id = ' . $adminId)->fetchColumn(), 2);
+    $request('/email-verification/resend', 'POST', ['email' => 'admin@example.test', 'captcha_token' => 'valid-captcha']);
+    $equal('Daily verification resend cap allows only two re-sends', (int)$db->query('SELECT COUNT(*) FROM email_verification_tokens WHERE user_id = ' . $adminId)->fetchColumn(), 3);
+    $request('/email-verification/resend', 'POST', ['email' => 'admin@example.test', 'captcha_token' => 'valid-captcha']);
+    $equal('Verification resend cap prevents more than three daily emails', (int)$db->query('SELECT COUNT(*) FROM email_verification_tokens WHERE user_id = ' . $adminId)->fetchColumn(), 3);
+    $verificationToken = str_repeat('a', 43);
+    $db->prepare('INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+        ->execute([$adminId, hash('sha256', $verificationToken), date('Y-m-d H:i:s', time() + 3600)]);
+    $verification = $request('/email-verification/confirm?token=' . $verificationToken);
+    $equal('Email verification redirects to success', $verification['location'], $base . '/?email_verified=1');
+    $equal('Verification activates password account', $db->query('SELECT account_status FROM users WHERE id = ' . $adminId)->fetchColumn(), 'active');
+    $equal('Verification marks email confirmed', $db->query('SELECT email_verified_at IS NOT NULL FROM users WHERE id = ' . $adminId)->fetchColumn(), 1);
+    $equal('Verification token is one-time', $request('/email-verification/confirm?token=' . $verificationToken)['location'], $base . '/?email_verified=0');
+    $expiredToken = str_repeat('b', 43);
+    $db->prepare('INSERT INTO email_verification_tokens (user_id, token_hash, expires_at) VALUES (?, ?, ?)')
+        ->execute([$adminId, hash('sha256', $expiredToken), date('Y-m-d H:i:s', time() - 60)]);
+    $equal('Expired verification token is rejected', $request('/email-verification/confirm?token=' . $expiredToken)['location'], $base . '/?email_verified=0');
+    $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
+    $metrics = $request('/admin/registration-metrics')['data']['events'];
+    $equal('Registration security metrics expose attempt counts to admins', $metrics['registration_attempt'] > 0, true);
+    $googleProofPassword = 'GoogleProofPassword123!';
+    $googleProof = $request('/register', 'POST', [
+        'name' => 'Google proof', 'email' => 'google-proof@example.test',
+        'password' => $googleProofPassword, 'password_confirmation' => $googleProofPassword,
+        'privacy_policy_accepted' => true, 'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha',
+    ]);
+    $equal('Password account remains pending until verified', $googleProof['status'], 201);
+    $googleProofId = (int)$db->query("SELECT id FROM users WHERE email = 'google-proof@example.test'")->fetchColumn();
+    $equal('Google identity with verified matching email confirms pending account', $oauth($profile('google-proof@example.test', 'google-proof'))['location'], $base . '/');
+    $equal('Google confirmation activates pending account', $db->query('SELECT account_status FROM users WHERE id = ' . $googleProofId)->fetchColumn(), 'active');
+    $equal('Google confirmation verifies matching email', (int)$db->query('SELECT email_verified_at IS NOT NULL FROM users WHERE id = ' . $googleProofId)->fetchColumn(), 1);
+    $db->prepare('DELETE FROM users WHERE id = ?')->execute([$googleProofId]);
+    $cookies = [];
+    $request('/session');
+    $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
     $equal('New registrations enabled by default', $request('/auth/config')['data']['registration_enabled'], true);
     $equal('Admin can disable registrations', $request('/settings', 'PUT', ['registration_enabled' => false])['data']['registration_enabled'], false);
     $equal('Disabled registration reflected in public auth config', $request('/auth/config')['data']['registration_enabled'], false);
-    $blockedRegistration = ['name' => 'Blocked', 'email' => 'blocked@example.test', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true];
+    $blockedRegistration = ['name' => 'Blocked', 'email' => 'blocked@example.test', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha'];
     $equal('Password registration blocked by admin setting', $request('/register', 'POST', $blockedRegistration)['status'], 403);
     $equal('Blocked password registration creates no account', (int)$db->query("SELECT COUNT(*) FROM users WHERE email = 'blocked@example.test'")->fetchColumn(), 0);
     $equal('Google registration blocked by admin setting', $oauth($profile('blocked-google@example.test', 'blocked-google'), null, 'google', true, true)['location'], $base . '/?oauth=failed&reason=registration_disabled');
@@ -169,7 +226,7 @@ try {
     $equal('Invalid email rejected', $request('/account/google-email', 'PUT', array_replace($alias, ['google_login_email' => 'invalid']))['status'], 422);
     $equal('Alias saved and normalized', $request('/account/google-email', 'PUT', $alias)['data']['google_login_email'], 'extra@googlemail.com');
     $equal('Own alias returned', $request('/account/google-email')['data']['google_login_email'], 'extra@googlemail.com');
-    $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true])['status'], 409);
+    $equal('Alias cannot be registered as separate password account', $request('/register', 'POST', ['name' => 'Duplicate', 'email' => 'extra@googlemail.com', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha'])['status'], 409);
     $subscription = $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth) VALUES (?, ?, ?, ?, ?)');
     $logoutEndpoint = 'https://fcm.googleapis.com/fcm/send/current-device';
     $otherDeviceEndpoint = 'https://fcm.googleapis.com/fcm/send/other-device';
@@ -209,6 +266,7 @@ try {
     $pending = $request('/session')['data']['user'];
     $equal('Removed address gets new account', $pending['id'] !== $adminId, true);
     $equal('New Google account is active', $pending['account_status'], 'active');
+    $equal('Google registration email is verified by the provider', $db->query('SELECT email_verified_at IS NOT NULL FROM users WHERE id = ' . (int)$pending['id'])->fetchColumn(), 1);
     $equal('New Google account has normal role', $pending['role'], 'user');
     $equal('New Google account has no tenants', $request('/tenants')['data']['tenants'], []);
     $equal('New Google account has no properties', $request('/properties')['data']['properties'], []);
@@ -221,6 +279,34 @@ try {
     $hash = $db->query('SELECT password_hash FROM users WHERE id = ' . (int)$pending['id'])->fetchColumn();
     $equal('Google password is not empty', password_verify('', $hash), false);
     $equal('Google password is not the other account password', password_verify($password, $hash), false);
+    $resetRequest = ['email' => 'extra@googlemail.com', 'captcha_token' => 'valid-captcha'];
+    $equal('Password reset rejects missing CAPTCHA', $request('/password-reset', 'POST', ['email' => $resetRequest['email']])['status'], 422);
+    $equal('Password reset rejects invalid CAPTCHA', $request('/password-reset', 'POST', array_replace($resetRequest, ['captcha_token' => 'invalid']))['status'], 422);
+    $equal('Rejected CAPTCHA creates no reset token', (int)$db->query('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetchColumn(), 0);
+    $firstReset = $request('/password-reset', 'POST', $resetRequest);
+    $equal('Password reset request succeeds', $firstReset['status'], 200);
+    $resetMail = (string)file_get_contents($directory . '/mail.log');
+    $equal('Reset email uses configured sender', str_contains($resetMail, "From: dashboard@example.test\r\n"), true);
+    $equal('Reset email contains reset link', str_contains($resetMail, $base . '/?reset='), true);
+    $originalReset = $db->query('SELECT id, token_hash, used_at FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetch();
+    $equal('Password reset creates a token', is_array($originalReset), true);
+    $repeatReset = $request('/password-reset', 'POST', ['email' => ' EXTRA@GOOGLEMAIL.COM ', 'captcha_token' => 'valid-captcha']);
+    $equal('Throttled response remains generic', $repeatReset['data'], $firstReset['data']);
+    $equal('Cooldown preserves the existing token', $db->query('SELECT id, token_hash, used_at FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetchAll(), [$originalReset]);
+    $equal('Throttled request does not send an email', (string)file_get_contents($directory . '/mail.log'), $resetMail);
+    $unknownReset = $request('/password-reset', 'POST', ['email' => 'unknown@example.test', 'captcha_token' => 'valid-captcha']);
+    $equal('Unknown address response remains generic', $unknownReset['data'], $firstReset['data']);
+    $equal('Unknown address does not send an email', (string)file_get_contents($directory . '/mail.log'), $resetMail);
+    $equal('Other account can request a reset', $request('/password-reset', 'POST', ['email' => 'admin@example.test', 'captcha_token' => 'valid-captcha'])['data'], $firstReset['data']);
+    $equal('Other account has its own cooldown', (int)$db->query('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ' . $adminId)->fetchColumn(), 1);
+    $db->prepare('UPDATE password_reset_tokens SET created_at = ? WHERE id = ?')->execute([date('Y-m-d H:i:s', time() - 61), $originalReset['id']]);
+    $equal('Reset can be requested after cooldown', $request('/password-reset', 'POST', $resetRequest)['status'], 200);
+    $equal('A second token is created after cooldown', (int)$db->query('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetchColumn(), 2);
+    $db->exec('UPDATE password_reset_tokens SET created_at = ' . $db->quote(date('Y-m-d H:i:s', time() - 61)) . ' WHERE user_id = ' . (int)$pending['id']);
+    $request('/password-reset', 'POST', $resetRequest);
+    $db->exec('UPDATE password_reset_tokens SET created_at = ' . $db->quote(date('Y-m-d H:i:s', time() - 61)) . ' WHERE user_id = ' . (int)$pending['id']);
+    $request('/password-reset', 'POST', $resetRequest);
+    $equal('Existing 15-minute limit remains enforced', (int)$db->query('SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ' . (int)$pending['id'])->fetchColumn(), 3);
     $token = str_repeat('a', 43);
     $resetEndpoint = 'https://fcm.googleapis.com/fcm/send/password-reset';
     $db->prepare('INSERT INTO push_subscriptions (user_id, endpoint, endpoint_hash, p256dh, auth) VALUES (?, ?, ?, ?, ?)')
@@ -249,14 +335,16 @@ try {
     $equal('Anonymous logout remains successful', $request('/logout', 'POST', [])['status'], 200);
     $request('/session');
     $equal('Anonymous alias lookup rejected', $request('/account/google-email')['status'], 401);
-    $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true]);
-    $equal('Normal registration is active', $regular['data']['user']['account_status'], 'active');
-    $equal('Normal registration has no implicit tenant', $request('/tenants')['data']['tenants'], []);
-    $regularId = $regular['data']['user']['id'];
-    $db->exec("UPDATE users SET account_status = 'active' WHERE id = " . (int)$regularId);
+    $regular = $request('/register', 'POST', ['name' => 'Regular', 'email' => 'regular@example.test', 'password' => $password, 'password_confirmation' => $password, 'privacy_policy_accepted' => true, 'usage_notice_accepted' => true, 'captcha_token' => 'valid-captcha']);
+    $equal('Normal registration waits for email verification', $db->query("SELECT account_status FROM users WHERE email = 'regular@example.test'")->fetchColumn(), 'pending');
+    $equal('Registration does not create an authenticated session', $regular['data']['user'] ?? null, null);
+    $regularId = (int)$db->query("SELECT id FROM users WHERE email = 'regular@example.test'")->fetchColumn();
+    $db->prepare("UPDATE users SET account_status = 'active', email_verified_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$regularId]);
+    $request('/login', 'POST', ['email' => 'regular@example.test', 'password' => $password]);
     $request('/session');
     $equal('Non-admin can save own alias', $request('/account/google-email', 'PUT', ['google_login_email' => 'regular-google@example.test', 'password' => $password])['status'], 200);
     $equal('Non-admin cannot access Gemini settings', $request('/settings')['status'], 403);
+    $equal('Registration metrics are restricted to admins', $request('/admin/registration-metrics')['status'], 403);
     $equal('Non-admin cannot change registration setting', $request('/settings', 'PUT', ['registration_enabled' => false])['status'], 403);
     $equal('Non-admin alias does not change primary', $request('/account/google-email')['data']['email'], 'regular@example.test');
     $db->exec('UPDATE users SET session_version = session_version + 1 WHERE id = ' . (int)$regularId);
