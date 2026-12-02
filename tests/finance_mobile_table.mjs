@@ -7,11 +7,17 @@ const [app, styles] = await Promise.all([
 ]);
 
 const transactionTable = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
+const categoryIcons = await readFile(new URL('../src/categoryIcons.ts', import.meta.url), 'utf8');
+const documents = await readFile(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8');
+const recurringExpenses = await readFile(new URL('../src/RecurringExpenses.tsx', import.meta.url), 'utf8');
 assert.ok(transactionTable);
+assert.match(categoryIcons, /Strom: '⚡'/);
+assert.match(categoryIcons, /'Sonstige Kosten': '⋯'/);
+assert.match(categoryIcons, /categorySymbol = \(category: string\): string => transactionCategorySymbols\[category\] \?\? '•'/);
 assert.match(transactionTable, /className="transaction-table"/);
 assert.match(transactionTable, /className="transaction-category-label">\{transaction\.category\}/);
 assert.match(transactionTable, /className=\{`transaction-kind \$\{transaction\.kind\}`\}[\s\S]*?<button type="button" className="transaction-open transaction-category-open"[\s\S]*?<span className="transaction-category-symbol" role="img" aria-label=\{transaction\.category\}/);
-assert.match(transactionTable, /transactionCategorySymbols\[transaction\.category\] \?\? '•'/);
+assert.match(transactionTable, /categorySymbol\(transaction\.category\)/);
 assert.match(transactionTable, /className="transaction-amount-column"/);
 assert.match(transactionTable, /transaction\.kind === 'income' \? 'amount-income' : 'amount-expense'/);
 assert.match(transactionTable, /transaction\.kind === 'income' \? '\+' : '−'/);
@@ -21,7 +27,12 @@ assert.match(transactionTable, /\{transaction\.description && <small>\{transacti
 assert.match(transactionTable, /\{transaction\.description && <tr className="transaction-description-row" onClick=\{\(\) => onOpen\(transaction\)\}><td colSpan=\{3\}><button type="button" className="transaction-open transaction-mobile-description"[\s\S]*?\{transaction\.description\}<\/button><\/td><td \/>.*<\/tr>\}/);
 assert.match(transactionTable, /\{showActions && <td className="transaction-actions-column" \/>\}/);
 assert.doesNotMatch(transactionTable, /transaction\.description \|\|/);
-assert.match(app, /<dt>Kategorie<\/dt><dd>\{detailTransaction\.category\}<\/dd>/);
+assert.match(app, /<dt>Kategorie<\/dt><dd><span aria-hidden="true">\{categorySymbol\(detailTransaction\.category\)\}<\/span> \{detailTransaction\.category\}<\/dd>/);
+assert.match(app, /<option key=\{category\} value=\{category\}>\{categorySymbol\(category\)\} \{category\}<\/option>/);
+assert.match(documents, /<option key=\{category\} value=\{category\}>\{categorySymbol\(category\)\} \{category\}<\/option>/);
+assert.match(documents, /categorySymbol\(detailDocument\.transaction_category \?\? ''\)/);
+assert.match(recurringExpenses, /<span aria-hidden="true">\{categorySymbol\(category\)\}<\/span> \{category\}<\/label>/);
+assert.match(recurringExpenses, /categorySymbol\(expense\.category\)/);
 assert.match(app, /transaction-detail-actions[\s\S]*?Bearbeiten[\s\S]*?Löschen/);
 assert.match(app, /<LabelInput initialLabels=\{editingTransaction\?\.labels \?\? \[\]\} suggestions=\{availableLabels\}/);
 assert.match(app, /aria-label="Label filtern"/);
