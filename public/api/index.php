@@ -33,7 +33,7 @@ $path = rtrim($path, '/') ?: '/';
 if ($appBasePath !== '') {
     session_name('fewodashboard_' . substr(hash('sha256', $appBasePath), 0, 12));
 }
-$sessionLifetime = 60 * 60 * 24 * 30;
+$sessionLifetime = 60 * 60 * 24 * 90;
 ini_set('session.use_strict_mode', '1');
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');

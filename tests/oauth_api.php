@@ -190,7 +190,7 @@ try {
     $cookies = [];
     $request('/session');
     $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
-    $equal('Login session cookie persists for 30 days', preg_match('/Max-Age=2592000/i', implode("\n", array_values($setCookies))), 1);
+    $equal('Login session cookie persists for 90 days', preg_match('/Max-Age=7776000/i', implode("\n", array_values($setCookies))), 1);
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
