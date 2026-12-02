@@ -66,9 +66,10 @@ try {
         throw new RuntimeException('OAuth API server did not become ready');
     }
     $cookies = [];
+    $setCookies = [];
     $csrf = '';
     $requestCount = 0;
-    $request = static function (string $path, string $method = 'GET', ?array $body = null, bool $sendCsrf = true, ?string $clientIp = null) use ($base, &$cookies, &$csrf, &$requestCount): array {
+    $request = static function (string $path, string $method = 'GET', ?array $body = null, bool $sendCsrf = true, ?string $clientIp = null) use ($base, &$cookies, &$setCookies, &$csrf, &$requestCount): array {
         $headers = ['Content-Type: application/json'];
         $clientIp ??= '192.0.2.' . (++$requestCount);
         $headers[] = 'X-Test-Client-IP: ' . $clientIp;
@@ -95,7 +96,10 @@ try {
         $location = '';
         foreach ($http_response_header as $header) {
             if (preg_match('#^HTTP/\S+ (\d+)#', $header, $matches)) $status = (int)$matches[1];
-            if (preg_match('/^Set-Cookie: ([^=]+)=([^;]*)/i', $header, $matches)) $cookies[$matches[1]] = $matches[2];
+            if (preg_match('/^Set-Cookie: ([^=]+)=([^;]*)/i', $header, $matches)) {
+                $cookies[$matches[1]] = $matches[2];
+                $setCookies[$matches[1]] = $header;
+            }
             if (stripos($header, 'Location: ') === 0) $location = substr($header, 10);
         }
         $data = $response === '' ? [] : json_decode($response, true, 512, JSON_THROW_ON_ERROR);
@@ -186,6 +190,7 @@ try {
     $cookies = [];
     $request('/session');
     $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
+    $equal('Login session cookie persists for 30 days', preg_match('/Max-Age=2592000/i', implode("\n", array_values($setCookies))), 1);
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
