@@ -2,6 +2,7 @@ import { FormEvent, PointerEvent as ReactPointerEvent, useEffect, useRef, useSta
 import { api, apiUrl, euro, incomeCategories, Property } from '../api';
 import { categorySymbol } from '../categoryIcons';
 import CurrencyInput from '../CurrencyInput';
+import LabelInput from '../LabelInput';
 import { DocumentRecord } from './documentTypes';
 import { EmptyFeature, FeatureHeading, Modal, errorText, propertyParam, today } from './shared';
 
@@ -126,8 +127,8 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
   </section>;
 }
 
-export function FinanceDocumentDrop({ properties, selectedProperty, onError, onRefresh }: {
-  properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void;
+export function FinanceDocumentDrop({ properties, selectedProperty, availableLabels, onError, onRefresh }: {
+  properties: Property[]; selectedProperty: string; availableLabels: string[]; onError: (message: string) => void; onRefresh: () => void;
 }) {
   const editableProperties = properties.filter((property) => property.can_edit);
   const [propertyId, setPropertyId] = useState('');
@@ -200,7 +201,7 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
     try {
       const result = await api<{ duplicate?: boolean }>('/transactions', 'POST', {
         property_id: pending.document.property_id, document_id: pending.document.id, kind: transactionKind, category: form.get('category'),
-        amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
+        labels: form.getAll('labels'), amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
       });
       setPending(null);
       setSaved(result.duplicate ? 'Für dieses Dokument wurde bereits eine Buchung erzeugt.' : `${transactionKind === 'income' ? 'Einnahme' : 'Ausgabe'} wurde gespeichert.`);
@@ -241,6 +242,7 @@ export function FinanceDocumentDrop({ properties, selectedProperty, onError, onR
         <label>Betrag in €<CurrencyInput name="amount" min="0.01" defaultValue={pending.suggestion.amount} required /></label>
         <label>Datum<input name="transaction_date" type="date" defaultValue={pending.suggestion.date ?? today()} required /></label>
         <label>Beschreibung<input name="description" maxLength={500} defaultValue={pending.suggestion.description ?? ''} /></label>
+        <LabelInput initialLabels={[]} suggestions={availableLabels} />
         <button className="button button-dark full-width" disabled={busy}>Bestätigen &amp; als {transactionKind === 'income' ? 'Einnahme' : 'Ausgabe'} speichern</button>
         <p className="feature-note">Automatisch erkannt ({pending.suggestion.source === 'gemini' ? 'KI' : 'Texterkennung'}) – bitte Werte prüfen. Erst nach Bestätigung wird eine Buchung angelegt.</p>
       </form>
