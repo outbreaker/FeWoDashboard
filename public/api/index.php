@@ -33,11 +33,13 @@ $path = rtrim($path, '/') ?: '/';
 if ($appBasePath !== '') {
     session_name('fewodashboard_' . substr(hash('sha256', $appBasePath), 0, 12));
 }
+$sessionLifetime = 60 * 60 * 24 * 90;
 ini_set('session.use_strict_mode', '1');
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
+ini_set('session.gc_maxlifetime', (string)$sessionLifetime);
 session_set_cookie_params([
-    'lifetime' => 0,
+    'lifetime' => $sessionLifetime,
     'path' => $appBasePath === '' ? '/' : $appBasePath . '/',
     'secure' => getenv('APP_ENV') === 'production' || (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
     'httponly' => true,
