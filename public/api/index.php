@@ -55,7 +55,23 @@ session_set_cookie_params([
     'httponly' => true,
     'samesite' => 'Lax',
 ]);
-session_start();
+if (!@session_start()) {
+    error_log('Unable to start PHP session; check session storage configuration and permissions.');
+    respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
+}
+
+function start_authenticated_session(): void
+{
+    // Keep the old ID anonymous so late requests cannot replace the new login cookie.
+    $previous = $_SESSION;
+    $_SESSION = [];
+    if (!session_regenerate_id(false)) {
+        $_SESSION = $previous;
+        error_log('Unable to regenerate PHP session after authentication.');
+        respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
+    }
+    $_SESSION = $previous;
+}
 
 function calculate_afa(array $property, int $year): array
 {
@@ -419,7 +435,7 @@ try {
                 $failure('account_disabled');
             }
         }
-        session_regenerate_id(true);
+        start_authenticated_session();
         $oauthUser['id'] = (int)$oauthUser['id'];
         $oauthUser['can_create_properties'] = (bool)$oauthUser['can_create_properties'];
         $_SESSION['user'] = $oauthUser;
@@ -548,7 +564,7 @@ try {
         if ($user['account_status'] !== 'active') {
             respond(['error' => $user['account_status'] === 'disabled' ? 'Dieses Konto wurde durch den Administrator deaktiviert.' : 'Dieses Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
         }
-        session_regenerate_id(true);
+        start_authenticated_session();
         $sessionVersion = (int)$user['session_version'];
         unset($user['password_hash'], $user['session_version']);
         $user['id'] = (int)$user['id'];

@@ -51,6 +51,25 @@ try {
   await assert.rejects(apiModule.exports.api('/tenants'), /Bitte melden Sie sich an/);
   assert.equal(expiredEvents, 1, 'An expired authenticated session notifies the app shell');
   assert.equal(requests.filter((request) => request.url.endsWith('/tenants')).length, 1, 'Unauthorized API requests are not retried');
+
+  let releaseOldRequest;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith('/tenants')) return new Promise((resolve) => { releaseOldRequest = resolve; });
+    return new Response(JSON.stringify({ user: { id: 2 } }), { status: 200 });
+  };
+  const oldRequest = apiModule.exports.api('/tenants');
+  await apiModule.exports.api('/login', 'POST', { email: 'user@example.test' });
+  releaseOldRequest(new Response(JSON.stringify({ error: 'Bitte melden Sie sich an.' }), { status: 401 }));
+  await assert.rejects(oldRequest, /Bitte melden Sie sich an/);
+  assert.equal(expiredEvents, 1, 'An old 401 cannot expire a newer login');
+
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: 'E-Mail-Adresse oder Passwort ist nicht korrekt.' }), { status: 401 });
+  await assert.rejects(apiModule.exports.api('/login', 'POST', {}), /Passwort/);
+  assert.equal(expiredEvents, 1, 'Incorrect credentials do not expire an existing session');
+
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.' }), { status: 403 });
+  await assert.rejects(apiModule.exports.api('/documents', 'POST', {}), /Sitzung abgelaufen/);
+  assert.equal(expiredEvents, 1, 'Failed writes are not retried under a potentially different session');
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow === undefined) delete globalThis.window;

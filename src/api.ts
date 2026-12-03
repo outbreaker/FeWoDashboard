@@ -66,6 +66,7 @@ export interface DashboardData {
 
 let csrfToken = '';
 let tenantId: number | null = null;
+let sessionGeneration = 0;
 const apiBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/api`;
 
 export type TenantRole = 'owner' | 'user' | 'viewer';
@@ -87,14 +88,20 @@ export function selectTenant(id: number | null): void {
 
 export const apiUrl = (path: string) => `${apiBase}${path}${tenantId === null ? '' : `${path.includes('?') ? '&' : '?'}tenant_id=${tenantId}`}`;
 
+export const currentSessionGeneration = () => sessionGeneration;
+
 export async function initializeSession(): Promise<User | null> {
+  const generation = sessionGeneration;
   const response = await fetch(apiUrl('/session'), { credentials: 'same-origin' });
+  if (!response.ok) throw new Error('Sitzung konnte nicht geprüft werden.');
   const data = (await response.json()) as { csrf: string; user: User | null };
-  csrfToken = data.csrf;
+  if (typeof data.csrf !== 'string' || !('user' in data)) throw new Error('Ungültige Sitzungsantwort.');
+  if (generation === sessionGeneration) csrfToken = data.csrf;
   return data.user;
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const generation = sessionGeneration;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const upload = path === '/documents' && method === 'POST' && isFormData && body instanceof FormData
     ? await copyDocumentUpload(body) : null;
@@ -125,13 +132,18 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   };
   let response = await sendRequest();
   let data = await readResponse(response);
-  if (response.status === 403 && data.error === 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.') {
+  if (path === '/login' && response.status === 403 && data.error === 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.'
+    && generation === sessionGeneration) {
     await initializeSession();
-    response = await sendRequest();
-    data = await readResponse(response);
+    if (generation === sessionGeneration) {
+      response = await sendRequest();
+      data = await readResponse(response);
+    }
   }
-  if (response.status === 401 && typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('fewo-session-expired'));
+  if (response.status === 401 && generation === sessionGeneration
+    && (data.error === 'Bitte melden Sie sich an.' || data.error === 'Bitte melden Sie sich erneut an.')
+    && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('fewo-session-expired', { detail: generation }));
   }
   if (!response.ok) {
     const error = new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.') as ApiError;
@@ -139,6 +151,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     if (data.fields && typeof data.fields === 'object') error.fields = data.fields;
     throw error;
   }
+  if ((path === '/login' || path === '/logout') && method === 'POST') sessionGeneration++;
   return data;
 }
 

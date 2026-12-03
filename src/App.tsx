@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, initializeSession, selectTenant, User } from './api';
+import { api, currentSessionGeneration, initializeSession, selectTenant, User } from './api';
 import logo from './logo.svg';
 import AuthScreen from './AuthScreen';
 import Workspace from './Workspace';
@@ -29,12 +29,21 @@ function App() {
     initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
   }, []);
   useEffect(() => {
-    const handleSessionExpired = () => {
-      if (!user || sessionRecoveryInProgress.current) return;
+    const handleSessionExpired = (event: Event) => {
+      const generation = (event as CustomEvent<number>).detail;
+      if (!user || generation !== currentSessionGeneration() || sessionRecoveryInProgress.current) return;
       sessionRecoveryInProgress.current = true;
-      selectTenant(null);
-      void initializeSession().catch(() => null).finally(() => {
-        setUser(null);
+      void initializeSession().then((currentUser) => {
+        if (generation !== currentSessionGeneration()) return;
+        if (currentUser === null) {
+          selectTenant(null);
+          setUser(null);
+        } else {
+          setUser(currentUser);
+        }
+      }).catch(() => {
+        if (generation === currentSessionGeneration()) setError('Verbindung zur Anwendung nicht möglich.');
+      }).finally(() => {
         sessionRecoveryInProgress.current = false;
       });
     };
@@ -42,7 +51,7 @@ function App() {
     return () => window.removeEventListener('fewo-session-expired', handleSessionExpired);
   }, [user]);
   const handleLogin = (nextUser: User) => {
-    sessionRecoveryInProgress.current = false;
+    setError('');
     setUser(nextUser);
   };
   const logout = async () => {
