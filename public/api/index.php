@@ -38,6 +38,16 @@ ini_set('session.use_strict_mode', '1');
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.gc_maxlifetime', (string)$sessionLifetime);
+$sessionStorage = getenv('APP_STORAGE_PATH');
+if ($sessionStorage !== false && $sessionStorage !== '') {
+    if (!is_dir($sessionStorage) && !mkdir($sessionStorage, 0700, true) && !is_dir($sessionStorage)) {
+        respond(['error' => 'Der Anwendungsspeicher ist nicht verfügbar.'], 500);
+    }
+    if (!is_writable($sessionStorage)) {
+        respond(['error' => 'Der Anwendungsspeicher ist nicht beschreibbar.'], 500);
+    }
+    session_save_path($sessionStorage);
+}
 session_set_cookie_params([
     'lifetime' => $sessionLifetime,
     'path' => $appBasePath === '' ? '/' : $appBasePath . '/',
