@@ -132,16 +132,19 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   };
   let response = await sendRequest();
   let data = await readResponse(response);
-  if (path === '/login' && response.status === 403 && data.error === 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.'
+  const csrfRejected = response.status === 403 && data.error === 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.';
+  const anonymousAuthRequest = ['/login', '/register', '/password-reset', '/password-reset/confirm', '/oauth/acknowledgements'].includes(path);
+  if (anonymousAuthRequest && csrfRejected
     && generation === sessionGeneration) {
-    await initializeSession();
-    if (generation === sessionGeneration) {
+    const currentUser = await initializeSession();
+    if (currentUser === null && generation === sessionGeneration) {
       response = await sendRequest();
       data = await readResponse(response);
     }
   }
-  if (response.status === 401 && generation === sessionGeneration
-    && (data.error === 'Bitte melden Sie sich an.' || data.error === 'Bitte melden Sie sich erneut an.')
+  if (generation === sessionGeneration
+    && ((response.status === 401 && (data.error === 'Bitte melden Sie sich an.' || data.error === 'Bitte melden Sie sich erneut an.'))
+      || (!anonymousAuthRequest && csrfRejected))
     && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('fewo-session-expired', { detail: generation }));
   }

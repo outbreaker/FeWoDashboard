@@ -67,9 +67,25 @@ try {
   await assert.rejects(apiModule.exports.api('/login', 'POST', {}), /Passwort/);
   assert.equal(expiredEvents, 1, 'Incorrect credentials do not expire an existing session');
 
-  globalThis.fetch = async () => new Response(JSON.stringify({ error: 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.' }), { status: 403 });
+  let writeRequests = 0;
+  globalThis.fetch = async () => {
+    writeRequests++;
+    return new Response(JSON.stringify({ error: 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.' }), { status: 403 });
+  };
   await assert.rejects(apiModule.exports.api('/documents', 'POST', {}), /Sitzung abgelaufen/);
-  assert.equal(expiredEvents, 1, 'Failed writes are not retried under a potentially different session');
+  assert.equal(writeRequests, 1, 'Failed writes are not retried under a potentially different session');
+  assert.equal(expiredEvents, 2, 'A CSRF failure on an authenticated write triggers session verification');
+
+  let resetRequests = 0;
+  globalThis.fetch = async (url) => {
+    if (url.endsWith('/session')) return new Response(JSON.stringify({ csrf: 'new-token', user: null }), { status: 200 });
+    resetRequests++;
+    return resetRequests === 1
+      ? new Response(JSON.stringify({ error: 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.' }), { status: 403 })
+      : new Response(JSON.stringify({ message: 'ok' }), { status: 200 });
+  };
+  await apiModule.exports.api('/password-reset', 'POST', {});
+  assert.equal(resetRequests, 2, 'Anonymous password reset refreshes an expired CSRF token');
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow === undefined) delete globalThis.window;
