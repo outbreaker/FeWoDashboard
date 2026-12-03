@@ -28,6 +28,7 @@ try {
   assert.ok(prodDeploy.indexOf('mirror --reverse') < prodDeploy.indexOf('put \\"$RUNNER_TEMP/fewodashboard-config.php\\"'), 'Deploy bootstrap before configuration that calls application_root');
   const prDeploy = workflow.split('\n  deploy-pr:\n')[1];
   assert.ok(prDeploy, 'PR deploy job exists');
+  assert.match(prDeploy, /'APP_STORAGE_PATH' => dirname\(application_root\(\)\) \. '\/storage'/, 'PR previews share the persistent DEV storage directory for sessions');
   for (const [name, job, target] of [['Production', prodDeploy, 'FTP_TARGET_DIR'], ['PR fallback', prDeploy, 'PR_TARGET_DIR']]) {
     const mirror = job.match(/mirror --reverse[^;]*/)?.[0];
     assert.match(mirror, /--exclude '\^index\[\.\]html\$'/, `${name} mirror does not publish the entry HTML`);
