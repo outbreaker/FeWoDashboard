@@ -130,6 +130,9 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     response = await sendRequest();
     data = await readResponse(response);
   }
+  if (response.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('fewo-session-expired'));
+  }
   if (!response.ok) {
     const error = new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.') as ApiError;
     error.status = response.status;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, initializeSession, selectTenant, User } from './api';
 import logo from './logo.svg';
 import AuthScreen from './AuthScreen';
@@ -9,6 +9,7 @@ import { currentPushSubscriptionEndpoint, disablePushNotifications } from './pus
 function App() {
   const [user, setUser] = useState<User | null>(null);
   const [ready, setReady] = useState(false);
+  const sessionRecoveryInProgress = useRef(false);
   const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('reset') ?? '');
   const [inviteCode] = useState(() => {
     const url = new URL(window.location.href);
@@ -27,6 +28,23 @@ function App() {
     selectTenant(null);
     initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
   }, []);
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      if (!user || sessionRecoveryInProgress.current) return;
+      sessionRecoveryInProgress.current = true;
+      selectTenant(null);
+      void initializeSession().catch(() => null).finally(() => {
+        setUser(null);
+        sessionRecoveryInProgress.current = false;
+      });
+    };
+    window.addEventListener('fewo-session-expired', handleSessionExpired);
+    return () => window.removeEventListener('fewo-session-expired', handleSessionExpired);
+  }, [user]);
+  const handleLogin = (nextUser: User) => {
+    sessionRecoveryInProgress.current = false;
+    setUser(nextUser);
+  };
   const logout = async () => {
     let pushEndpoint: string | null = null;
     try { pushEndpoint = await currentPushSubscriptionEndpoint(); } catch { /* Continue logout if push state cannot be read. */ }
@@ -35,7 +53,7 @@ function App() {
     catch (issue) { setError(issue instanceof Error ? issue.message : 'Abmeldung fehlgeschlagen.'); }
   };
   if (!ready) return <div className="loading-screen"><img className="brand-logo" src={logo} alt="" /></div>;
-  if (!user) return <>{error && <p className="form-error" role="alert">{error}</p>}<AuthScreen onLogin={setUser} resetToken={resetToken} onResetComplete={() => setResetToken('')} /></>;
+  if (!user) return <>{error && <p className="form-error" role="alert">{error}</p>}<AuthScreen onLogin={handleLogin} resetToken={resetToken} onResetComplete={() => setResetToken('')} /></>;
   if (user.account_status !== 'active') return <main className="account-pending"><h1>Konto nicht freigegeben</h1><p>Bitte den Plattformadministrator kontaktieren.</p>{error && <p role="alert">{error}</p>}<button className="button button-dark" onClick={() => void logout()}>Abmelden</button><LegalLinks /></main>;
   return <Workspace key={user.id} user={user} onLogout={logout} invitationCode={inviteCode} />;
 }

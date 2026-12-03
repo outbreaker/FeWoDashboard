@@ -19,6 +19,10 @@ new Function('require', 'module', 'exports', compiled)(
 
 const requests = [];
 const originalFetch = globalThis.fetch;
+const originalWindow = globalThis.window;
+globalThis.window = new EventTarget();
+let expiredEvents = 0;
+window.addEventListener('fewo-session-expired', () => { expiredEvents++; });
 globalThis.fetch = async (url, options = {}) => {
   requests.push({ url, options });
   if (url.endsWith('/session')) {
@@ -28,6 +32,9 @@ globalThis.fetch = async (url, options = {}) => {
   }
   if (requests.filter((request) => request.url.endsWith('/login')).length === 1) {
     return new Response(JSON.stringify({ error: 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.' }), { status: 403 });
+  }
+  if (url.endsWith('/tenants')) {
+    return new Response(JSON.stringify({ error: 'Bitte melden Sie sich an.' }), { status: 401 });
   }
   return new Response(JSON.stringify({ user: { id: 1 } }), { status: 200 });
 };
@@ -41,8 +48,13 @@ try {
   assert.equal(loginRequests[0].options.headers['X-CSRF-Token'], 'old-token');
   assert.equal(loginRequests[1].options.headers['X-CSRF-Token'], 'fresh-token');
   assert.equal(requests.filter((request) => request.url.endsWith('/session')).length, 2);
+  await assert.rejects(apiModule.exports.api('/tenants'), /Bitte melden Sie sich an/);
+  assert.equal(expiredEvents, 1, 'An expired authenticated session notifies the app shell');
+  assert.equal(requests.filter((request) => request.url.endsWith('/tenants')).length, 1, 'Unauthorized API requests are not retried');
 } finally {
   globalThis.fetch = originalFetch;
+  if (originalWindow === undefined) delete globalThis.window;
+  else globalThis.window = originalWindow;
 }
 
 console.log('Expired CSRF session recovery checks passed.');
