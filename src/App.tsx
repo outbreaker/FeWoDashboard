@@ -26,7 +26,15 @@ function App() {
   const [error, setError] = useState('');
   useEffect(() => {
     selectTenant(null);
-    initializeSession().then(setUser).catch(() => setError('Verbindung zur Anwendung nicht möglich.')).finally(() => setReady(true));
+    const generation = currentSessionGeneration();
+    initializeSession()
+      .then((currentUser) => {
+        if (generation === currentSessionGeneration()) setUser(currentUser);
+      })
+      .catch(() => {
+        if (generation === currentSessionGeneration()) setError('Verbindung zur Anwendung nicht möglich.');
+      })
+      .finally(() => setReady(true));
   }, []);
   useEffect(() => {
     const handleSessionExpired = (event: Event) => {
