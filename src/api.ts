@@ -99,7 +99,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   const upload = path === '/documents' && method === 'POST' && isFormData && body instanceof FormData
     ? await copyDocumentUpload(body) : null;
   const startedAt = Date.now();
-  const response = await fetch(apiUrl(path), {
+  const sendRequest = () => fetch(apiUrl(path), {
     method,
     credentials: 'same-origin',
     headers: {
@@ -117,7 +117,19 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     }
     throw new Error('Server nicht erreichbar oder Zeitüberschreitung. Bitte erneut versuchen.');
   });
-  const data = (await response.json().catch(() => { throw new Error(`Unerwartete Serverantwort (HTTP ${response.status}).`); })) as T & { error?: string; fields?: Record<string, string> };
+  const readResponse = async (response: Response): Promise<T & { error?: string; fields?: Record<string, string> }> => {
+    const data = await response.json().catch(() => {
+      throw new Error(`Unerwartete Serverantwort (HTTP ${response.status}).`);
+    });
+    return data as T & { error?: string; fields?: Record<string, string> };
+  };
+  let response = await sendRequest();
+  let data = await readResponse(response);
+  if (response.status === 403 && data.error === 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.') {
+    await initializeSession();
+    response = await sendRequest();
+    data = await readResponse(response);
+  }
   if (!response.ok) {
     const error = new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.') as ApiError;
     error.status = response.status;
