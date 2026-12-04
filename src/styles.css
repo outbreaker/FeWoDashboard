@@ -208,7 +208,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 15px; margin: 15px 0 5px; }
 .chart-controls input { width: 125px; }
 .analytics-chart-wrap { width: 100%; overflow-x: auto; margin-top: 8px; }
-.analytics-chart { display: block; width: 100%; height: auto; min-width: 440px; aspect-ratio: 760 / 235; overflow: visible; }
+.analytics-chart { display: block; width: 100%; height: auto; aspect-ratio: 760 / 235; overflow: visible; }
 .forecast-table { margin-top: 12px; }
 .recurring-expenses { margin-top: 15px; padding: 19px; }
 .recurring-expenses .panel-heading { margin-bottom: 10px; }
@@ -674,6 +674,8 @@ input::placeholder { color: #aeb7b0; }
   .chart-head-actions { align-items: flex-end; flex-direction: column-reverse; gap: 5px; }
   .chart-head-actions > label { font-size: 8px; }
   .chart-head-actions select { min-width: 112px; max-width: 145px; }
+  .analytics-panel .panel-heading { align-items: flex-start; flex-wrap: wrap; }
+  .analytics-panel .chart-head-actions { width: 100%; }
   .chart-controls { gap: 7px; }
   .chart-controls > label { gap: 4px; font-size: 8px; }
   .chart-controls select { min-width: 82px; max-width: 130px; }
