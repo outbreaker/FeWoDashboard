@@ -43,6 +43,7 @@ try {
         array_merge(getenv(), [
             'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
             'APP_URL' => $base, 'APP_ENV' => 'local', 'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
+            'APP_STORAGE_PATH' => $directory . '/storage',
             'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
             'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
             'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
@@ -191,6 +192,16 @@ try {
     $request('/session');
     $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
     $equal('Login session cookie persists for 90 days', preg_match('/Max-Age=7776000/i', implode("\n", array_values($setCookies))), 1);
+    $equal('Session files use the configured persistent application storage', count(glob($directory . '/storage/sessions/sess_*')) > 0, true);
+    $setCookies = [];
+    $request('/session');
+    $equal('Active sessions renew their 90-day cookie lifetime', preg_match('/Max-Age=7776000/i', implode("\n", array_values($setCookies))), 1);
+    $equal('Session remains authenticated after cookie renewal', $request('/session')['data']['user']['id'], $adminId);
+    proc_terminate($server);
+    proc_close($server);
+    $server = null;
+    $startServer();
+    $equal('Login session survives a PHP server restart', $request('/session')['data']['user']['name'], 'Admin');
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
