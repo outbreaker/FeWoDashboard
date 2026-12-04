@@ -38,16 +38,6 @@ ini_set('session.use_strict_mode', '1');
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.gc_maxlifetime', (string)$sessionLifetime);
-$sessionStorage = getenv('APP_STORAGE_PATH');
-if ($sessionStorage !== false && $sessionStorage !== '') {
-    if (!is_dir($sessionStorage) && !mkdir($sessionStorage, 0700, true) && !is_dir($sessionStorage)) {
-        respond(['error' => 'Der Anwendungsspeicher ist nicht verfügbar.'], 500);
-    }
-    if (!is_writable($sessionStorage)) {
-        respond(['error' => 'Der Anwendungsspeicher ist nicht beschreibbar.'], 500);
-    }
-    session_save_path($sessionStorage);
-}
 session_set_cookie_params([
     'lifetime' => $sessionLifetime,
     'path' => $appBasePath === '' ? '/' : $appBasePath . '/',
@@ -55,23 +45,7 @@ session_set_cookie_params([
     'httponly' => true,
     'samesite' => 'Lax',
 ]);
-if (!@session_start()) {
-    error_log('Unable to start PHP session; check session storage configuration and permissions.');
-    respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
-}
-
-function start_authenticated_session(): void
-{
-    // Keep the old ID anonymous so late requests cannot replace the new login cookie.
-    $previous = $_SESSION;
-    $_SESSION = [];
-    if (!session_regenerate_id(false)) {
-        $_SESSION = $previous;
-        error_log('Unable to regenerate PHP session after authentication.');
-        respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
-    }
-    $_SESSION = $previous;
-}
+session_start();
 
 function calculate_afa(array $property, int $year): array
 {
@@ -435,7 +409,7 @@ try {
                 $failure('account_disabled');
             }
         }
-        start_authenticated_session();
+        session_regenerate_id(true);
         $oauthUser['id'] = (int)$oauthUser['id'];
         $oauthUser['can_create_properties'] = (bool)$oauthUser['can_create_properties'];
         $_SESSION['user'] = $oauthUser;
@@ -564,7 +538,7 @@ try {
         if ($user['account_status'] !== 'active') {
             respond(['error' => $user['account_status'] === 'disabled' ? 'Dieses Konto wurde durch den Administrator deaktiviert.' : 'Dieses Konto wartet noch auf die Freigabe durch den Administrator.'], 403);
         }
-        start_authenticated_session();
+        session_regenerate_id(true);
         $sessionVersion = (int)$user['session_version'];
         unset($user['password_hash'], $user['session_version']);
         $user['id'] = (int)$user['id'];
