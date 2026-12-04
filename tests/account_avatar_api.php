@@ -32,8 +32,10 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $base = 'http://' . $address . '/api';
+    $sessionDirectory = $directory . '/storage/sessions';
+    mkdir($sessionDirectory, 0700, true);
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory . '/sessions', '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $sessionDirectory, '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes,
         null,

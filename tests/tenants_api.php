@@ -582,13 +582,11 @@ try {
     }
     $db = null;
     $files = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($directory . '/documents', FilesystemIterator::SKIP_DOTS),
+        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
         RecursiveIteratorIterator::CHILD_FIRST
     );
     foreach ($files as $file) {
         $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
-    rmdir($directory . '/documents');
-    foreach (glob($directory . '/*') as $file) unlink($file);
     rmdir($directory);
 }

@@ -61,15 +61,17 @@ if (!@session_start()) {
     error_log('Unable to start PHP session; check session storage configuration and permissions.');
     respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
 }
-$sessionCookie = session_get_cookie_params();
-setcookie(session_name(), session_id(), [
-    'expires' => time() + $sessionLifetime,
-    'path' => $sessionCookie['path'],
-    'domain' => $sessionCookie['domain'],
-    'secure' => $sessionCookie['secure'],
-    'httponly' => $sessionCookie['httponly'],
-    'samesite' => $sessionCookie['samesite'],
-]);
+if (isset($_COOKIE[session_name()]) && hash_equals((string)$_COOKIE[session_name()], session_id())) {
+    $sessionCookie = session_get_cookie_params();
+    setcookie(session_name(), session_id(), [
+        'expires' => time() + $sessionLifetime,
+        'path' => $sessionCookie['path'],
+        'domain' => $sessionCookie['domain'],
+        'secure' => $sessionCookie['secure'],
+        'httponly' => $sessionCookie['httponly'],
+        'samesite' => $sessionCookie['samesite'],
+    ]);
+}
 
 function calculate_afa(array $property, int $year): array
 {

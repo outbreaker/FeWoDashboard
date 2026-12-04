@@ -35,37 +35,36 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $base = 'http://' . $address . '/pr-17';
-    $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
-        [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
-        $pipes,
-        null,
-        array_merge(getenv(), [
-            'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
-            'APP_URL' => $base, 'APP_ENV' => 'local', 'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
-            'APP_STORAGE_PATH' => $directory . '/storage',
-            'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
-            'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
-            'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
-        ])
-    );
-    if (!is_resource($server)) {
-        throw new RuntimeException('Could not start OAuth API server');
-    }
-    fclose($pipes[0]);
-    $ready = false;
-    for ($attempt = 0; $attempt < 100; $attempt++) {
-        $connection = @stream_socket_client('tcp://' . $address, $errno, $error, 0.1);
-        if ($connection !== false) {
-            fclose($connection);
-            $ready = true;
-            break;
+    $startServer = static function () use (&$server, $address, $directory, $base): void {
+        $server = proc_open(
+            [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
+            [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
+            $pipes,
+            null,
+            array_merge(getenv(), [
+                'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
+                'APP_URL' => $base, 'APP_ENV' => 'local', 'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
+                'APP_STORAGE_PATH' => $directory . '/storage',
+                'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
+                'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
+                'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
+            ])
+        );
+        if (!is_resource($server)) {
+            throw new RuntimeException('Could not start OAuth API server');
         }
-        usleep(20000);
-    }
-    if (!$ready) {
+        fclose($pipes[0]);
+        for ($attempt = 0; $attempt < 100; $attempt++) {
+            $connection = @stream_socket_client('tcp://' . $address, $errno, $error, 0.1);
+            if ($connection !== false) {
+                fclose($connection);
+                return;
+            }
+            usleep(20000);
+        }
         throw new RuntimeException('OAuth API server did not become ready');
-    }
+    };
+    $startServer();
     $cookies = [];
     $setCookies = [];
     $csrf = '';
@@ -383,8 +382,12 @@ try {
         proc_close($server);
     }
     $db = null;
-    foreach (glob($directory . '/*') as $file) {
-        unlink($file);
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
     rmdir($directory);
 }
