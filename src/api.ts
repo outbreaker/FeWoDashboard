@@ -94,7 +94,7 @@ export async function initializeSession(): Promise<User | null> {
   return data.user;
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function api<T>(path: string, method = 'GET', body?: unknown, retried = false): Promise<T> {
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const upload = path === '/documents' && method === 'POST' && isFormData && body instanceof FormData
     ? await copyDocumentUpload(body) : null;
@@ -118,6 +118,11 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
     throw new Error('Server nicht erreichbar oder Zeitüberschreitung. Bitte erneut versuchen.');
   });
   const data = (await response.json().catch(() => { throw new Error(`Unerwartete Serverantwort (HTTP ${response.status}).`); })) as T & { error?: string; fields?: Record<string, string> };
+  if (response.status === 403 && method !== 'GET' && !retried && (data as { code?: string }).code === 'csrf_invalid') {
+    // Die Sitzung wurde serverseitig per Remember-Me-Cookie wiederhergestellt: neues CSRF-Token holen und einmal wiederholen.
+    await initializeSession();
+    return api<T>(path, method, body, true);
+  }
   if (!response.ok) {
     const error = new Error(data.error ?? 'Die Anfrage ist fehlgeschlagen.') as ApiError;
     error.status = response.status;

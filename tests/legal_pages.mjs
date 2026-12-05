@@ -8,7 +8,7 @@ const [legal, entry, app] = await Promise.all([
 ]);
 const registrationAckStart = app.lastIndexOf('{isRegister && <>', app.indexOf('name="privacy_policy_accepted"'));
 const registrationAckFields = app.slice(registrationAckStart, app.indexOf('{error &&', registrationAckStart));
-const loginOauthStart = app.indexOf("{mode === 'login' && !register && oauthProviders.length > 0");
+const loginOauthStart = app.indexOf("{mode === 'login' && !register && (googleIdentity || loginProviders.length > 0)");
 const registrationOauthStart = app.indexOf('{isRegister && oauthProviders.some');
 const loginOauthFields = app.slice(loginOauthStart, registrationOauthStart);
 

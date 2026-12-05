@@ -5,6 +5,7 @@ import PasswordInput from './PasswordInput';
 import { LegalLinks } from './LegalPages';
 import DeploymentTimestamp from './DeploymentTimestamp';
 import Icon from './Icon';
+import GoogleIdentityButton, { GoogleIdentityConfig } from './GoogleIdentityButton';
 
 const oauthReturnViews = ['overview', 'properties', 'finances', 'loans', 'bookings', 'documents', 'tax', 'admin', 'settings', 'tenants'];
 
@@ -55,13 +56,15 @@ export default function AuthScreen({ onLogin, resetToken, onResetComplete }: { o
   const [oauthProviders, setOauthProviders] = useState<Array<{ id: string; name: string }>>([]);
   const [privacyAcknowledged, setPrivacyAcknowledged] = useState(false);
   const [usageNoticeAcknowledged, setUsageNoticeAcknowledged] = useState(false);
-  const [authConfig, setAuthConfig] = useState<{ admin_setup_required: boolean; admin_registration_available: boolean; registration_enabled: boolean; turnstile_site_key: string } | null>(null);
+  const [authConfig, setAuthConfig] = useState<{ admin_setup_required: boolean; admin_registration_available: boolean; registration_enabled: boolean; turnstile_site_key: string; google_identity?: GoogleIdentityConfig | null } | null>(null);
   const [captchaToken, setCaptchaToken] = useState('');
   const [captchaWidgetId, setCaptchaWidgetId] = useState<string | null>(null);
   const [verificationEmail, setVerificationEmail] = useState('');
   const captchaContainer = useRef<HTMLDivElement>(null);
   const isRegister = register && mode === 'login';
   const showCaptcha = isRegister || mode === 'forgot' || (mode === 'login' && verificationEmail !== '');
+  const googleIdentity = authConfig?.google_identity ?? null;
+  const loginProviders = googleIdentity ? oauthProviders.filter((provider) => provider.id !== 'google') : oauthProviders;
   const oauthStartUrl = (provider: string, registering = false) => {
     const params = new URLSearchParams();
     const view = new URLSearchParams(window.location.search).get('view');
@@ -71,7 +74,7 @@ export default function AuthScreen({ onLogin, resetToken, onResetComplete }: { o
     return apiUrl(`/oauth/${provider}/start${query ? `?${query}` : ''}`);
   };
   useEffect(() => {
-    api<{ admin_setup_required: boolean; admin_registration_available: boolean; registration_enabled: boolean; turnstile_site_key: string }>('/auth/config')
+    api<{ admin_setup_required: boolean; admin_registration_available: boolean; registration_enabled: boolean; turnstile_site_key: string; google_identity?: GoogleIdentityConfig | null }>('/auth/config')
       .then(setAuthConfig)
       .catch(() => setAuthConfig(null));
     api<{ providers: Array<{ id: string; name: string }> }>('/oauth/providers')
@@ -272,7 +275,7 @@ export default function AuthScreen({ onLogin, resetToken, onResetComplete }: { o
           {message && <p className="success-message" role="status">{message}</p>}
           {mode === 'login' && verificationEmail && <button className="button button-light full-width" type="button" onClick={() => void resendVerification()} disabled={busy || !captchaToken}>Bestätigungslink erneut senden</button>}
           <button className="button button-dark full-width" type="submit" disabled={busy || ((isRegister || mode === 'forgot') && !captchaToken)}>{busy ? 'Einen Moment …' : isRegister ? 'Konto erstellen' : mode === 'reset' ? 'Passwort speichern' : mode === 'forgot' ? 'Link anfordern' : 'Anmelden'} <Icon name="arrow" /></button>
-          {mode === 'login' && !register && oauthProviders.length > 0 && <div className="oauth-options"><span>ODER SICHER ANMELDEN MIT</span>{oauthProviders.map((provider) => <button type="button" className={`button ${provider.id === 'google' ? 'button-google' : 'button-light'}`} key={provider.id} onClick={() => void startOAuth(provider.id)} disabled={busy}>{provider.id === 'google' && <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.91 3.28-4.73 3.28-8.09z" /><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23z" /><path fill="#FBBC05" d="M5.84 14.04a6.6 6.6 0 0 1 0-4.08V7.12H2.15a11 11 0 0 0 0 9.76l3.69-2.84z" /><path fill="#EA4335" d="M12 4.5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.14 14.97 0 12 0A11 11 0 0 0 2.15 7.12l3.69 2.84C6.71 7.36 9.14 4.5 12 4.5z" /></svg>}{provider.id === 'google' ? `Mit ${provider.name} anmelden` : provider.name}</button>)}</div>}
+          {mode === 'login' && !register && (googleIdentity || loginProviders.length > 0) && <div className="oauth-options"><span>ODER SICHER ANMELDEN MIT</span>{googleIdentity && <GoogleIdentityButton config={googleIdentity} />}{loginProviders.map((provider) => <button type="button" className={`button ${provider.id === 'google' ? 'button-google' : 'button-light'}`} key={provider.id} onClick={() => void startOAuth(provider.id)} disabled={busy}>{provider.id === 'google' && <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.91 3.28-4.73 3.28-8.09z" /><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23z" /><path fill="#FBBC05" d="M5.84 14.04a6.6 6.6 0 0 1 0-4.08V7.12H2.15a11 11 0 0 0 0 9.76l3.69-2.84z" /><path fill="#EA4335" d="M12 4.5c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 1.14 14.97 0 12 0A11 11 0 0 0 2.15 7.12l3.69 2.84C6.71 7.36 9.14 4.5 12 4.5z" /></svg>}{provider.id === 'google' ? `Mit ${provider.name} anmelden` : provider.name}</button>)}</div>}
           {isRegister && oauthProviders.some((provider) => provider.id === 'google') && <div className="oauth-options"><span>ODER REGISTRIEREN MIT</span><button type="button" className="button button-google" onClick={() => void startOAuth('google', true)} disabled={busy}>Mit Google registrieren</button></div>}
           {mode === 'login' && !register && <p className="auth-switch"><button type="button" onClick={() => { setMode('forgot'); setMessage(''); setError(''); }}>Passwort vergessen?</button></p>}
           {mode !== 'reset' && (isRegister || authConfig?.registration_enabled !== false) && <p className="auth-switch">{isRegister ? 'Schon registriert?' : 'Noch kein Konto?'} <button type="button" onClick={() => { setRegister(!register); setMode('login'); setError(''); setMessage(''); }}>{isRegister ? 'Jetzt anmelden' : 'Konto erstellen'}</button></p>}

@@ -38,6 +38,10 @@ class TestOAuthStream
                 throw new RuntimeException('Missing access token');
             }
             $result = json_decode(base64_decode($matches[1]), true, 512, JSON_THROW_ON_ERROR);
+        } elseif (str_starts_with($path, 'https://oauth2.googleapis.com/tokeninfo?id_token=')) {
+            $parts = explode('.', rawurldecode(substr($path, strlen('https://oauth2.googleapis.com/tokeninfo?id_token='))));
+            $claims = count($parts) === 3 ? json_decode((string)base64_decode(strtr($parts[1], '-_', '+/')), true) : null;
+            $result = is_array($claims) ? $claims : ['error' => 'invalid_token'];
         } else {
             throw new RuntimeException('Unexpected outbound OAuth request');
         }
