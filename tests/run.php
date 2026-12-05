@@ -162,7 +162,8 @@ $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/036_registration_security.sqlite.sql'));
-foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations', 'tenant_tax_profiles', 'tenant_invitation_settings', 'audit_events', 'audit_event_reads', 'email_verification_tokens', 'registration_security_events'] as $tableName) {
+$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/037_user_tokens.sqlite.sql'));
+foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations', 'tenant_tax_profiles', 'tenant_invitation_settings', 'audit_events', 'audit_event_reads', 'email_verification_tokens', 'registration_security_events', 'user_tokens'] as $tableName) {
     $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
     $table->execute([$tableName]);
     $cases[] = ["SQLite schema includes {$tableName}", (int)$table->fetchColumn(), 1];

@@ -97,7 +97,7 @@ function require_csrf(): void
 {
     $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
     if (!isset($_SESSION['csrf']) || !is_string($token) || !hash_equals($_SESSION['csrf'], $token)) {
-        respond(['error' => 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.'], 403);
+        respond(['error' => 'Sitzung abgelaufen. Bitte laden Sie die Seite neu.', 'code' => 'csrf_invalid'], 403);
     }
 }
 
