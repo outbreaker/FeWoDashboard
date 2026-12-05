@@ -34,22 +34,10 @@ if ($appBasePath !== '') {
     session_name('fewodashboard_' . substr(hash('sha256', $appBasePath), 0, 12));
 }
 $sessionLifetime = 60 * 60 * 24 * 90;
-$sessionStorage = getenv('APP_STORAGE_PATH') ?: dirname(__DIR__) . '/storage';
-$sessionDirectory = rtrim($sessionStorage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'sessions';
-if (!is_dir($sessionDirectory) && !@mkdir($sessionDirectory, 0700, true) && !is_dir($sessionDirectory)) {
-    error_log('Unable to create PHP session storage directory.');
-    respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
-}
-$previousSessionPath = session_save_path($sessionDirectory);
-if (!is_writable($sessionDirectory) || $previousSessionPath === false) {
-    error_log('PHP session storage directory is not writable.');
-    respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
-}
 ini_set('session.use_strict_mode', '1');
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
 ini_set('session.gc_maxlifetime', (string)$sessionLifetime);
-ini_set('session.lazy_write', '0');
 session_set_cookie_params([
     'lifetime' => $sessionLifetime,
     'path' => $appBasePath === '' ? '/' : $appBasePath . '/',
@@ -57,21 +45,7 @@ session_set_cookie_params([
     'httponly' => true,
     'samesite' => 'Lax',
 ]);
-if (!@session_start()) {
-    error_log('Unable to start PHP session; check session storage configuration and permissions.');
-    respond(['error' => 'Die Sitzung ist derzeit nicht verfügbar. Bitte versuche es später erneut.'], 503);
-}
-if (isset($_COOKIE[session_name()]) && hash_equals((string)$_COOKIE[session_name()], session_id())) {
-    $sessionCookie = session_get_cookie_params();
-    setcookie(session_name(), session_id(), [
-        'expires' => time() + $sessionLifetime,
-        'path' => $sessionCookie['path'],
-        'domain' => $sessionCookie['domain'],
-        'secure' => $sessionCookie['secure'],
-        'httponly' => $sessionCookie['httponly'],
-        'samesite' => $sessionCookie['samesite'],
-    ]);
-}
+session_start();
 
 function calculate_afa(array $property, int $year): array
 {

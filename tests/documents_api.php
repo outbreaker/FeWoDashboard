@@ -22,9 +22,7 @@ try {
     $db->exec("INSERT INTO tenants (id, name, created_by) VALUES (1, 'Shared', 1), (2, 'Unshared', 1), (3, 'Private', 2)");
     $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 1, 'owner'), (2, 1, 'owner'), (3, 2, 'owner'), (1, 2, 'viewer')");
     $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (1, 1, 1, 'First'), (2, 1, 2, 'Second'), (3, 2, 3, 'Private')");
-    $sessionDirectory = $directory . '/sessions';
-    mkdir($sessionDirectory, 0700, true);
-    ini_set('session.save_path', $sessionDirectory);
+    ini_set('session.save_path', $directory);
     foreach (['documents-owner' => 1, 'documents-reader' => 2] as $session => $userId) {
         session_id($session);
         session_start();
@@ -37,7 +35,7 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $sessionDirectory, '-d', 'upload_tmp_dir=' . $directory, '-d', 'upload_max_filesize=11M', '-d', 'post_max_size=12M', '-S', $address, __DIR__ . '/../public/api/index.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'upload_tmp_dir=' . $directory, '-d', 'upload_max_filesize=11M', '-d', 'post_max_size=12M', '-S', $address, __DIR__ . '/../public/api/index.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes, null,
         array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'APP_STORAGE_PATH' => '', 'FEWODASHBOARD_CONFIG' => $directory . '/config.php', 'XDEBUG_MODE' => 'off'])
@@ -183,11 +181,13 @@ try {
     }
     $db = null;
     $files = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
+        new RecursiveDirectoryIterator($directory . '/documents', FilesystemIterator::SKIP_DOTS),
         RecursiveIteratorIterator::CHILD_FIRST
     );
     foreach ($files as $file) {
         $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
+    rmdir($directory . '/documents');
+    foreach (glob($directory . '/*') as $file) unlink($file);
     rmdir($directory);
 }

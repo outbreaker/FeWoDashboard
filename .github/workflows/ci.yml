@@ -287,7 +287,6 @@ jobs:
              'DB_DATABASE' => base64_decode('$(encode_secret "$DB_DATABASE")'),
              'DB_USER' => base64_decode('$(encode_secret "$DB_USER")'),
              'DB_PASSWORD' => base64_decode('$(encode_secret "$DB_PASSWORD")'),
-             'APP_STORAGE_PATH' => '/www/salzkieferdashboardtest/storage',
              'APP_URL' => base64_decode('$(encode_secret "$APP_URL")'),
              'ADMIN_REGISTRATION_CODE' => base64_decode('$(encode_secret "$ADMIN_REGISTRATION_CODE")'),
              'APP_MAIL_FROM' => base64_decode('$(encode_secret "$APP_MAIL_FROM")'),

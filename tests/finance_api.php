@@ -78,9 +78,7 @@ try {
     $db->exec("INSERT INTO recurring_expenses (user_id, property_id, category, amount, interval_months, start_date) VALUES (1, 1, 'Electricity', 50, 1, '$date')");
     $db->exec("INSERT INTO transactions (user_id, property_id, kind, category, amount, transaction_date) VALUES (1, 1, 'income', 'Rent', 1300, '$date'), (1, 1, 'expense', 'Repair', 50, '$date'), (1, 2, 'income', 'Rent', 300, '$date'), (1, 2, 'expense', 'Repair', 100, '$date'), (2, 3, 'income', 'Rent', 9999, '$date')");
 
-    $sessionDirectory = $directory . '/sessions';
-    mkdir($sessionDirectory, 0700, true);
-    ini_set('session.save_path', $sessionDirectory);
+    ini_set('session.save_path', $directory);
     session_id('finance-regression');
     session_start();
     $_SESSION['user'] = ['id' => 1];
@@ -104,11 +102,11 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $sessionDirectory, '-S', $address, __DIR__ . '/../public/api/index.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-S', $address, __DIR__ . '/../public/api/index.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes,
         null,
-        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'APP_STORAGE_PATH' => $directory, 'XDEBUG_MODE' => 'off', 'FEWODASHBOARD_CONFIG' => $directory . '/missing-config.php', 'GOOGLE_MAPS_API_KEY' => '', 'OPENROUTESERVICE_API_KEY' => '', 'VAPID_PUBLIC_KEY' => '', 'VAPID_PRIVATE_KEY' => '', 'VAPID_SUBJECT' => ''])
+        array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'XDEBUG_MODE' => 'off', 'FEWODASHBOARD_CONFIG' => $directory . '/missing-config.php', 'GOOGLE_MAPS_API_KEY' => '', 'OPENROUTESERVICE_API_KEY' => '', 'VAPID_PUBLIC_KEY' => '', 'VAPID_PRIVATE_KEY' => '', 'VAPID_SUBJECT' => ''])
     );
     if (!is_resource($server)) {
         throw new RuntimeException('Could not start API server');
@@ -910,12 +908,8 @@ try {
         proc_close($server);
     }
     $db = null;
-    $files = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
-    );
-    foreach ($files as $file) {
-        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+    foreach (glob($directory . '/*') as $file) {
+        unlink($file);
     }
     rmdir($directory);
 }

@@ -22,9 +22,7 @@ try {
     $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (1, 1, 1, 'Shared'), (2, 1, 2, 'Private')");
     $db->exec("INSERT INTO bookings (id, user_id, property_id, booking_number, arrival, departure) VALUES
         (1, 1, 1, 'BOOKING-1', '2026-11-10', '2026-11-12'), (2, 1, 2, 'BOOKING-2', '2026-11-15', '2026-11-17')");
-    $sessionDirectory = $directory . '/sessions';
-    mkdir($sessionDirectory, 0700, true);
-    ini_set('session.save_path', $sessionDirectory);
+    ini_set('session.save_path', $directory);
     foreach (['bookings-owner' => 1, 'bookings-viewer' => 2] as $session => $userId) {
         session_id($session);
         session_start();
@@ -37,7 +35,7 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $sessionDirectory, '-S', $address, __DIR__ . '/../public/api/index.php'],
+        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-S', $address, __DIR__ . '/../public/api/index.php'],
         [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
         $pipes, null,
         array_merge(getenv(), ['DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite', 'APP_STORAGE_PATH' => $directory, 'XDEBUG_MODE' => 'off'])
@@ -89,12 +87,6 @@ try {
         proc_close($server);
     }
     $db = null;
-    $files = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
-        RecursiveIteratorIterator::CHILD_FIRST
-    );
-    foreach ($files as $file) {
-        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
-    }
+    foreach (glob($directory . '/*') as $file) unlink($file);
     rmdir($directory);
 }
