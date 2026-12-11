@@ -48,7 +48,13 @@ session_set_cookie_params([
 ]);
 $sessionStorage = getenv('APP_STORAGE_PATH');
 if ($sessionStorage !== false && $sessionStorage !== '') {
-    session_save_path($sessionStorage);
+    $sessionDirectory = rtrim($sessionStorage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'sessions';
+    if ((!is_dir($sessionDirectory) && !@mkdir($sessionDirectory, 0700, true) && !is_dir($sessionDirectory))
+        || !is_writable($sessionDirectory)) {
+        error_log('Configured session storage is unavailable; using PHP default session storage.');
+    } elseif (session_save_path($sessionDirectory) === false) {
+        error_log('Could not configure the application session storage; using PHP default session storage.');
+    }
 }
 session_start();
 auth_check($appBasePath);

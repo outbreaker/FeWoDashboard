@@ -35,36 +35,43 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $base = 'http://' . $address . '/pr-17';
-    $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
-        [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
-        $pipes,
-        null,
-        array_merge(getenv(), [
-            'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
-            'APP_URL' => $base, 'APP_ENV' => 'local', 'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
-            'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
-            'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
-            'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
-        ])
-    );
-    if (!is_resource($server)) {
-        throw new RuntimeException('Could not start OAuth API server');
-    }
-    fclose($pipes[0]);
-    $ready = false;
-    for ($attempt = 0; $attempt < 100; $attempt++) {
-        $connection = @stream_socket_client('tcp://' . $address, $errno, $error, 0.1);
-        if ($connection !== false) {
-            fclose($connection);
-            $ready = true;
-            break;
+    $serverEnvironment = array_merge(getenv(), [
+        'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
+        'APP_URL' => $base, 'APP_ENV' => 'local', 'APP_STORAGE_PATH' => $directory . '/application-storage',
+        'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
+        'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
+        'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
+        'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
+    ]);
+    $serverCommand = [PHP_BINARY, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'];
+    $startServer = static function () use (&$server, $address, $directory, $serverCommand, $serverEnvironment): void {
+        $server = proc_open(
+            $serverCommand,
+            [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
+            $pipes,
+            null,
+            $serverEnvironment
+        );
+        if (!is_resource($server)) throw new RuntimeException('Could not start OAuth API server');
+        fclose($pipes[0]);
+        for ($attempt = 0; $attempt < 100; $attempt++) {
+            $connection = @stream_socket_client('tcp://' . $address, $errno, $error, 0.1);
+            if ($connection !== false) {
+                fclose($connection);
+                return;
+            }
+            usleep(20000);
         }
-        usleep(20000);
-    }
-    if (!$ready) {
         throw new RuntimeException('OAuth API server did not become ready');
-    }
+    };
+    $stopServer = static function () use (&$server): void {
+        if (is_resource($server)) {
+            proc_terminate($server);
+            proc_close($server);
+            $server = null;
+        }
+    };
+    $startServer();
     $cookies = [];
     $setCookies = [];
     $csrf = '';
@@ -202,6 +209,11 @@ try {
     $rememberToken = $cookies[$rememberCookieName];
     $equal('Only the token hash is stored', (int)$db->query('SELECT COUNT(*) FROM user_tokens WHERE token_hash = ' . $db->quote(hash('sha256', $rememberToken)) . ' AND user_id = ' . (int)$adminId)->fetchColumn(), 1);
     $equal('Plain token is not stored', (int)$db->query('SELECT COUNT(*) FROM user_tokens WHERE token_hash = ' . $db->quote($rememberToken))->fetchColumn(), 0);
+    unset($cookies[$rememberCookieName]);
+    $stopServer();
+    $startServer();
+    $equal('PHP session survives server restart in APP_STORAGE_PATH', $request('/dashboard')['status'], 200);
+    $cookies[$rememberCookieName] = $rememberToken;
     unset($cookies[$sessionCookieName]);
     $equal('Lost PHP session is restored from the remember-me cookie', $request('/session')['data']['user']['id'] ?? null, $adminId);
     $equal('Restored session issues a fresh session cookie', isset($cookies[$sessionCookieName]), true);
@@ -460,8 +472,12 @@ try {
         proc_close($server);
     }
     $db = null;
-    foreach (glob($directory . '/*') as $file) {
-        unlink($file);
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
     rmdir($directory);
 }

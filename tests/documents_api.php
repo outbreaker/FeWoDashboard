@@ -4,6 +4,7 @@ declare(strict_types=1);
 $directory = sys_get_temp_dir() . '/fewo-documents-' . bin2hex(random_bytes(8));
 mkdir($directory, 0700);
 mkdir($directory . '/documents', 0700);
+mkdir($directory . '/sessions', 0700);
 file_put_contents($directory . '/config.php', '<?php return ["APP_STORAGE_PATH" => ' . var_export($directory, true) . '];');
 $server = null;
 $db = null;
@@ -22,7 +23,7 @@ try {
     $db->exec("INSERT INTO tenants (id, name, created_by) VALUES (1, 'Shared', 1), (2, 'Unshared', 1), (3, 'Private', 2)");
     $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (1, 1, 'owner'), (2, 1, 'owner'), (3, 2, 'owner'), (1, 2, 'viewer')");
     $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (1, 1, 1, 'First'), (2, 1, 2, 'Second'), (3, 2, 3, 'Private')");
-    ini_set('session.save_path', $directory);
+    ini_set('session.save_path', $directory . '/sessions');
     foreach (['documents-owner' => 1, 'documents-reader' => 2] as $session => $userId) {
         session_id($session);
         session_start();
@@ -188,6 +189,12 @@ try {
         $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
     rmdir($directory . '/documents');
-    foreach (glob($directory . '/*') as $file) unlink($file);
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+    }
     rmdir($directory);
 }

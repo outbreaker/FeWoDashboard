@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 $directory = sys_get_temp_dir() . '/fewo-bookings-' . bin2hex(random_bytes(8));
 mkdir($directory, 0700);
+mkdir($directory . '/sessions', 0700);
 $server = null;
 $db = null;
 $checks = 0;
@@ -22,7 +23,7 @@ try {
     $db->exec("INSERT INTO properties (id, user_id, tenant_id, name) VALUES (1, 1, 1, 'Shared'), (2, 1, 2, 'Private')");
     $db->exec("INSERT INTO bookings (id, user_id, property_id, booking_number, arrival, departure) VALUES
         (1, 1, 1, 'BOOKING-1', '2026-11-10', '2026-11-12'), (2, 1, 2, 'BOOKING-2', '2026-11-15', '2026-11-17')");
-    ini_set('session.save_path', $directory);
+    ini_set('session.save_path', $directory . '/sessions');
     foreach (['bookings-owner' => 1, 'bookings-viewer' => 2] as $session => $userId) {
         session_id($session);
         session_start();
@@ -87,6 +88,12 @@ try {
         proc_close($server);
     }
     $db = null;
-    foreach (glob($directory . '/*') as $file) unlink($file);
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+    }
     rmdir($directory);
 }
