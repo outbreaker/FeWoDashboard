@@ -46,6 +46,10 @@ session_set_cookie_params([
     'httponly' => true,
     'samesite' => 'Lax',
 ]);
+$sessionStorage = getenv('APP_STORAGE_PATH');
+if ($sessionStorage !== false && $sessionStorage !== '') {
+    session_save_path($sessionStorage);
+}
 session_start();
 auth_check($appBasePath);
 
