@@ -35,36 +35,43 @@ try {
     $address = stream_socket_get_name($socket, false);
     fclose($socket);
     $base = 'http://' . $address . '/pr-17';
-    $server = proc_open(
-        [PHP_BINARY, '-d', 'session.save_path=' . $directory, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'],
-        [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
-        $pipes,
-        null,
-        array_merge(getenv(), [
-            'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
-            'APP_URL' => $base, 'APP_ENV' => 'local', 'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
-            'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
-            'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
-            'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
-        ])
-    );
-    if (!is_resource($server)) {
-        throw new RuntimeException('Could not start OAuth API server');
-    }
-    fclose($pipes[0]);
-    $ready = false;
-    for ($attempt = 0; $attempt < 100; $attempt++) {
-        $connection = @stream_socket_client('tcp://' . $address, $errno, $error, 0.1);
-        if ($connection !== false) {
-            fclose($connection);
-            $ready = true;
-            break;
+    $serverEnvironment = array_merge(getenv(), [
+        'DB_DRIVER' => 'sqlite', 'DB_DATABASE' => $directory . '/database.sqlite',
+        'APP_URL' => $base, 'APP_ENV' => 'local', 'APP_STORAGE_PATH' => $directory . '/application-storage',
+        'ADMIN_REGISTRATION_CODE' => 'test-admin-code',
+        'APP_MAIL_FROM' => 'dashboard@example.test', 'TURNSTILE_SITE_KEY' => 'test-site-key', 'TURNSTILE_SECRET_KEY' => 'test-secret-key',
+        'GOOGLE_CLIENT_ID' => 'test-client', 'GOOGLE_CLIENT_SECRET' => 'test-secret', 'XDEBUG_MODE' => 'off',
+        'MICROSOFT_CLIENT_ID' => 'test-client', 'MICROSOFT_CLIENT_SECRET' => 'test-secret',
+    ]);
+    $serverCommand = [PHP_BINARY, '-d', 'sendmail_path=/usr/bin/tee ' . escapeshellarg($directory . '/mail.log'), '-S', $address, __DIR__ . '/fixtures/oauth_router.php'];
+    $startServer = static function () use (&$server, $address, $directory, $serverCommand, $serverEnvironment): void {
+        $server = proc_open(
+            $serverCommand,
+            [0 => ['pipe', 'r'], 1 => ['file', $directory . '/server.log', 'a'], 2 => ['file', $directory . '/server.log', 'a']],
+            $pipes,
+            null,
+            $serverEnvironment
+        );
+        if (!is_resource($server)) throw new RuntimeException('Could not start OAuth API server');
+        fclose($pipes[0]);
+        for ($attempt = 0; $attempt < 100; $attempt++) {
+            $connection = @stream_socket_client('tcp://' . $address, $errno, $error, 0.1);
+            if ($connection !== false) {
+                fclose($connection);
+                return;
+            }
+            usleep(20000);
         }
-        usleep(20000);
-    }
-    if (!$ready) {
         throw new RuntimeException('OAuth API server did not become ready');
-    }
+    };
+    $stopServer = static function () use (&$server): void {
+        if (is_resource($server)) {
+            proc_terminate($server);
+            proc_close($server);
+            $server = null;
+        }
+    };
+    $startServer();
     $cookies = [];
     $setCookies = [];
     $csrf = '';
@@ -191,6 +198,99 @@ try {
     $request('/session');
     $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
     $equal('Login session cookie persists for 90 days', preg_match('/Max-Age=7776000/i', implode("\n", array_values($setCookies))), 1);
+    $sessionCookieName = 'fewodashboard_' . substr(hash('sha256', '/pr-17'), 0, 12);
+    $rememberCookieName = 'fewodashboard_remember_' . substr(hash('sha256', '/pr-17'), 0, 12);
+    $equal('Login issues a remember-me cookie', preg_match('/^[a-f0-9]{64}$/', $cookies[$rememberCookieName] ?? ''), 1);
+    $rememberHeader = $setCookies[$rememberCookieName];
+    $equal('Remember-me cookie lasts 90 days', preg_match('/Max-Age=7776000/i', $rememberHeader), 1);
+    $equal('Remember-me cookie is HttpOnly', preg_match('/;\s*HttpOnly/i', $rememberHeader), 1);
+    $equal('Remember-me cookie uses SameSite=Lax', preg_match('/;\s*SameSite=Lax/i', $rememberHeader), 1);
+    $equal('Remember-me cookie is scoped to the preview path', preg_match('#;\s*path=/pr-17/#i', $rememberHeader), 1);
+    $rememberToken = $cookies[$rememberCookieName];
+    $equal('Only the token hash is stored', (int)$db->query('SELECT COUNT(*) FROM user_tokens WHERE token_hash = ' . $db->quote(hash('sha256', $rememberToken)) . ' AND user_id = ' . (int)$adminId)->fetchColumn(), 1);
+    $equal('Plain token is not stored', (int)$db->query('SELECT COUNT(*) FROM user_tokens WHERE token_hash = ' . $db->quote($rememberToken))->fetchColumn(), 0);
+    unset($cookies[$rememberCookieName]);
+    $stopServer();
+    $startServer();
+    $equal('PHP session survives server restart in APP_STORAGE_PATH', $request('/dashboard')['status'], 200);
+    $cookies[$rememberCookieName] = $rememberToken;
+    unset($cookies[$sessionCookieName]);
+    $equal('Lost PHP session is restored from the remember-me cookie', $request('/session')['data']['user']['id'] ?? null, $adminId);
+    $equal('Restored session issues a fresh session cookie', isset($cookies[$sessionCookieName]), true);
+    $staleCsrf = $csrf;
+    unset($cookies[$sessionCookieName]);
+    $csrf = $staleCsrf;
+    $staleWrite = $request('/settings', 'PUT', ['registration_enabled' => true]);
+    $equal('Write after restore with stale CSRF asks for a new token', [$staleWrite['status'], $staleWrite['data']['code'] ?? null], [403, 'csrf_invalid']);
+    $request('/session');
+    $equal('Restored session works with the refreshed CSRF token', $request('/settings', 'PUT', ['registration_enabled' => true])['status'], 200);
+    $db->exec('UPDATE user_tokens SET expires_at = ' . $db->quote(date('Y-m-d H:i:s', time() + 3600)) . ' WHERE user_id = ' . (int)$adminId);
+    $request('/session');
+    $equal('Active remember-me token is extended to 90 days', strtotime((string)$db->query('SELECT expires_at FROM user_tokens WHERE user_id = ' . (int)$adminId)->fetchColumn()) > time() + 89 * 86400, true);
+    $equal('Extended token keeps the same cookie value', $cookies[$rememberCookieName], $rememberToken);
+    $db->exec('UPDATE user_tokens SET expires_at = ' . $db->quote(date('Y-m-d H:i:s', time() - 60)) . ' WHERE user_id = ' . (int)$adminId);
+    unset($cookies[$sessionCookieName]);
+    $equal('Expired remember-me token does not restore a session', $request('/session')['data']['user'], null);
+    $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
+    $db->exec('UPDATE users SET session_version = session_version + 1 WHERE id = ' . (int)$adminId);
+    unset($cookies[$sessionCookieName]);
+    $equal('Session-version change revokes remember-me tokens', $request('/session')['data']['user'], null);
+    $equal('Revoked remember-me token is deleted', (int)$db->query('SELECT COUNT(*) FROM user_tokens WHERE user_id = ' . (int)$adminId)->fetchColumn(), 0);
+    $db->exec('UPDATE users SET session_version = 0 WHERE id = ' . (int)$adminId);
+    $request('/session');
+    $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
+    $db->exec("UPDATE users SET account_status = 'disabled' WHERE id = " . (int)$adminId);
+    unset($cookies[$sessionCookieName]);
+    $equal('Disabled account is not restored from the remember-me cookie', $request('/session')['data']['user'], null);
+    $db->exec("UPDATE users SET account_status = 'active' WHERE id = " . (int)$adminId);
+    $request('/session');
+    $request('/login', 'POST', ['email' => 'admin@example.test', 'password' => $password]);
+    $request('/session');
+    $loggedOutToken = $cookies[$rememberCookieName];
+    $equal('Logout succeeds', $request('/logout', 'POST', [])['status'], 200);
+    $equal('Logout deletes the remember-me token', (int)$db->query('SELECT COUNT(*) FROM user_tokens WHERE token_hash = ' . $db->quote(hash('sha256', $loggedOutToken)))->fetchColumn(), 0);
+    $equal('Logout clears the remember-me cookie', preg_match('/expires=Thu, 01[- ]Jan[- ]1970|Max-Age=0/i', $setCookies[$rememberCookieName]), 1);
+    $cookies = [$rememberCookieName => $loggedOutToken];
+    $equal('Logged-out token cannot restore a session', $request('/session')['data']['user'], null);
+    $cookies = [];
+    $request('/session');
+    $googleCredential = static fn(array $claims): string => 'aGVhZGVy.' . rtrim(strtr(base64_encode(json_encode($claims, JSON_THROW_ON_ERROR)), '+/', '-_'), '=') . '.c2lnbmF0dXJl';
+    $gisPost = static function (array $fields, ?string $csrfCookie) use ($base, &$cookies, &$setCookies): array {
+        $jar = $cookies + ($csrfCookie === null ? [] : ['g_csrf_token' => $csrfCookie]);
+        $pairs = [];
+        foreach ($jar as $name => $value) $pairs[] = $name . '=' . $value;
+        $context = stream_context_create(['http' => [
+            'method' => 'POST', 'header' => "Content-Type: application/x-www-form-urlencoded\r\nCookie: " . implode('; ', $pairs),
+            'content' => http_build_query($fields), 'follow_location' => 0, 'ignore_errors' => true, 'timeout' => 5,
+        ]]);
+        file_get_contents($base . '/api/login_callback.php', false, $context);
+        $status = 0;
+        $location = '';
+        foreach ($http_response_header as $header) {
+            if (preg_match('#^HTTP/\S+ (\d+)#', $header, $matches)) $status = (int)$matches[1];
+            if (preg_match('/^Set-Cookie: ([^=]+)=([^;]*)/i', $header, $matches)) {
+                $cookies[$matches[1]] = $matches[2];
+                $setCookies[$matches[1]] = $header;
+            }
+            if (stripos($header, 'Location: ') === 0) $location = substr($header, 10);
+        }
+        return ['status' => $status, 'location' => $location];
+    };
+    $gisClaims = ['iss' => 'https://accounts.google.com', 'aud' => 'test-client', 'exp' => time() + 300, 'sub' => 'gis-admin', 'email' => 'admin@example.test', 'email_verified' => 'true', 'name' => 'Admin'];
+    $equal('Auth config exposes the GIS redirect login URI', $request('/auth/config')['data']['google_identity'], ['client_id' => 'test-client', 'login_uri' => $base . '/api/login_callback.php']);
+    $equal('GIS callback requires the Google CSRF double-submit cookie', $gisPost(['credential' => $googleCredential($gisClaims), 'g_csrf_token' => 'gis-csrf'], null)['location'], $base . '/?oauth=failed&reason=session_invalid');
+    $equal('GIS callback rejects a mismatching Google CSRF value', $gisPost(['credential' => $googleCredential($gisClaims), 'g_csrf_token' => 'gis-csrf'], 'other')['location'], $base . '/?oauth=failed&reason=session_invalid');
+    $equal('GIS callback rejects tokens for another client', $gisPost(['credential' => $googleCredential(array_replace($gisClaims, ['aud' => 'other-client'])), 'g_csrf_token' => 'gis-csrf'], 'gis-csrf')['location'], $base . '/?oauth=failed&reason=profile_invalid');
+    $equal('GIS callback rejects expired tokens', $gisPost(['credential' => $googleCredential(array_replace($gisClaims, ['exp' => time() - 1])), 'g_csrf_token' => 'gis-csrf'], 'gis-csrf')['location'], $base . '/?oauth=failed&reason=profile_invalid');
+    $equal('GIS callback rejects unverified email addresses', $gisPost(['credential' => $googleCredential(array_replace($gisClaims, ['email_verified' => 'false'])), 'g_csrf_token' => 'gis-csrf'], 'gis-csrf')['location'], $base . '/?oauth=failed&reason=profile_invalid');
+    $equal('GIS callback does not create unknown accounts', $gisPost(['credential' => $googleCredential(array_replace($gisClaims, ['sub' => 'gis-new', 'email' => 'gis-new@example.test'])), 'g_csrf_token' => 'gis-csrf'], 'gis-csrf')['location'], $base . '/?oauth=failed&reason=registration_required');
+    $gisLogin = $gisPost(['credential' => $googleCredential($gisClaims), 'g_csrf_token' => 'gis-csrf'], 'gis-csrf');
+    $equal('GIS callback redirects into the app', [$gisLogin['status'], $gisLogin['location']], [303, $base . '/']);
+    $equal('GIS login links the Google subject', (int)$db->query("SELECT user_id FROM oauth_accounts WHERE provider = 'google' AND subject = 'gis-admin'")->fetchColumn(), $adminId);
+    $equal('GIS login issues a remember-me token', (int)$db->query('SELECT COUNT(*) FROM user_tokens WHERE token_hash = ' . $db->quote(hash('sha256', $cookies[$rememberCookieName] ?? '')))->fetchColumn(), 1);
+    $equal('GIS login starts an authenticated session', $request('/session')['data']['user']['id'] ?? null, $adminId);
+    unset($cookies[$sessionCookieName]);
+    $equal('GIS login survives PHP session loss', $request('/session')['data']['user']['id'] ?? null, $adminId);
     $acknowledgements = $db->query('SELECT privacy_policy_accepted_at, usage_notice_accepted_at FROM users WHERE id = ' . (int)$adminId)->fetch();
     $equal('Privacy acknowledgement timestamp stored', $acknowledgements['privacy_policy_accepted_at'] !== null, true);
     $equal('Usage notice acknowledgement timestamp stored', $acknowledgements['usage_notice_accepted_at'] !== null, true);
@@ -372,8 +472,12 @@ try {
         proc_close($server);
     }
     $db = null;
-    foreach (glob($directory . '/*') as $file) {
-        unlink($file);
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($files as $file) {
+        $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
     }
     rmdir($directory);
 }

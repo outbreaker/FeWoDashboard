@@ -18,6 +18,7 @@ require __DIR__ . '/document_routes.php';
 require __DIR__ . '/tax_routes.php';
 require __DIR__ . '/analytics_routes.php';
 require __DIR__ . '/dashboard_routes.php';
+require __DIR__ . '/auth_check.php';
 
 header_remove('X-Powered-By');
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
@@ -45,7 +46,18 @@ session_set_cookie_params([
     'httponly' => true,
     'samesite' => 'Lax',
 ]);
+$sessionStorage = getenv('APP_STORAGE_PATH');
+if ($sessionStorage !== false && $sessionStorage !== '') {
+    $sessionDirectory = rtrim($sessionStorage, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . 'sessions';
+    if ((!is_dir($sessionDirectory) && !@mkdir($sessionDirectory, 0700, true) && !is_dir($sessionDirectory))
+        || !is_writable($sessionDirectory)) {
+        error_log('Configured session storage is unavailable; using PHP default session storage.');
+    } elseif (session_save_path($sessionDirectory) === false) {
+        error_log('Could not configure the application session storage; using PHP default session storage.');
+    }
+}
 session_start();
+auth_check($appBasePath);
 
 function calculate_afa(array $property, int $year): array
 {
@@ -111,6 +123,9 @@ if ($path === '/session' && $method === 'GET') {
             unset($sessionUser['session_version']);
             $_SESSION['user'] = $sessionUser;
             $_SESSION['user']['session_version'] = $sessionVersion;
+            if (remember_cookie_token($appBasePath) === null) {
+                remember_issue(database(), $sessionUser['id'], $sessionVersion, $appBasePath);
+            }
         } else {
             if ($sessionUser && (int)$sessionUser['session_version'] !== $storedSessionVersion) {
                 session_regenerate_id(true);
@@ -122,7 +137,8 @@ if ($path === '/session' && $method === 'GET') {
     respond(['csrf' => $_SESSION['csrf'], 'user' => $sessionUser]);
 }
 
-if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true)) {
+// Der Google-Callback kommt als Formular-POST von accounts.google.com und nutzt stattdessen g_csrf_token.
+if (in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true) && $path !== '/login_callback.php') {
     require_csrf();
 }
 
@@ -214,6 +230,10 @@ try {
             'admin_registration_available' => (getenv('ADMIN_REGISTRATION_CODE') ?: '') !== '',
             'registration_enabled' => $admins === 0 || registration_enabled($db),
             'turnstile_site_key' => getenv('TURNSTILE_SITE_KEY') ?: '',
+            'google_identity' => getenv('GOOGLE_CLIENT_ID') && getenv('APP_URL') ? [
+                'client_id' => getenv('GOOGLE_CLIENT_ID'),
+                'login_uri' => rtrim((string)getenv('APP_URL'), '/') . '/api/login_callback.php',
+            ] : null,
         ]);
     }
 
@@ -413,6 +433,7 @@ try {
         $oauthUser['id'] = (int)$oauthUser['id'];
         $oauthUser['can_create_properties'] = (bool)$oauthUser['can_create_properties'];
         $_SESSION['user'] = $oauthUser;
+        remember_issue($db, $oauthUser['id'], (int)$oauthUser['session_version'], $appBasePath);
         header('Location: ' . $appUrl . '/' . ($returnView !== '' ? '?view=' . rawurlencode($returnView) : ''), true, 302);
         exit;
     }
@@ -545,21 +566,16 @@ try {
         $user['can_create_properties'] = (bool)$user['can_create_properties'];
         $_SESSION['user'] = $user;
         $_SESSION['user']['session_version'] = $sessionVersion;
+        remember_issue($db, $user['id'], $sessionVersion, $appBasePath);
         respond(['user' => $user]);
     }
 
     if ($path === '/logout' && $method === 'POST') {
-        $sessionUserId = filter_var($_SESSION['user']['id'] ?? null, FILTER_VALIDATE_INT);
-        $input = request_data();
-        $pushEndpoint = $input['push_endpoint'] ?? null;
-        if ($sessionUserId !== false && $sessionUserId > 0 && is_string($pushEndpoint)
-            && $pushEndpoint !== '' && strlen($pushEndpoint) <= 2048) {
-            $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint_hash = ?')
-                ->execute([$sessionUserId, hash('sha256', $pushEndpoint)]);
-        }
-        $_SESSION = [];
-        session_destroy();
-        respond(['ok' => true]);
+        require __DIR__ . '/logout.php';
+    }
+
+    if ($path === '/login_callback.php' && $method === 'POST') {
+        require __DIR__ . '/login_callback.php';
     }
 
     if ($path === '/password-reset' && $method === 'POST') {
@@ -641,6 +657,7 @@ try {
             $update = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $update->execute([password_hash($password, PASSWORD_DEFAULT), (int)$reset['user_id']]);
             $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([(int)$reset['user_id']]);
+            remember_revoke_user($db, (int)$reset['user_id']);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([(new DateTimeImmutable())->format('Y-m-d H:i:s'), (int)$reset['user_id']]);
             $db->commit();
@@ -844,6 +861,7 @@ try {
             $updatePassword = $db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?');
             $updatePassword->execute([password_hash($newPassword, PASSWORD_DEFAULT), $userId]);
             $db->prepare('DELETE FROM push_subscriptions WHERE user_id = ?')->execute([$userId]);
+            remember_revoke_user($db, $userId);
             $invalidate = $db->prepare('UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL');
             $invalidate->execute([$now, $userId]);
             $versionQuery = $db->prepare('SELECT session_version FROM users WHERE id = ?');
@@ -856,6 +874,7 @@ try {
         }
         $_SESSION['user']['session_version'] = $newSessionVersion;
         session_regenerate_id(true);
+        remember_issue($db, $userId, $newSessionVersion, $appBasePath);
         respond(['message' => 'Dein Passwort wurde geändert.']);
     }
 
