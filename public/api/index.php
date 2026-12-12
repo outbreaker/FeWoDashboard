@@ -1219,7 +1219,23 @@ try {
                 $block = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
                 $block->execute([$propertyId, $departure, $arrival]);
                 if ($block->fetchColumn()) {
-                    throw new InvalidArgumentException('Eine Buchung im Import überschneidet sich mit einer Kalendersperrung.');
+                    throw new DomainException('Eine Buchung im Import überschneidet sich mit einer Kalendersperrung.', 409);
+                }
+                // Halboffenes Intervall [Anreise, Abreise): Abreise = nächste Anreise ist kein Konflikt.
+                // Die Property-Zeile ist oben gesperrt, daher ist die Prüfung auch gegen
+                // gleichzeitig importierte Buchungen derselben Wohnung konsistent; Zeilen
+                // desselben Imports sind durch die laufende Transaktion bereits sichtbar.
+                $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
+                $overlap->execute([$propertyId, $departure, $arrival]);
+                $conflict = $overlap->fetch();
+                if ($conflict) {
+                    $formatDate = static fn(string $date): string => (new DateTimeImmutable($date))->format('d.m.Y');
+                    throw new DomainException(sprintf(
+                        'Die Buchung überschneidet sich mit der bestehenden Buchung „%s“ (%s bis %s) für diese Ferienwohnung.',
+                        $conflict['booking_number'],
+                        $formatDate($conflict['arrival']),
+                        $formatDate($conflict['departure'])
+                    ), 409);
                 }
                 $insert = $db->prepare('INSERT INTO bookings (user_id, property_id, booking_number, guest_name, platform, arrival, departure, amount, fees, payout) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
                 $insert->execute([$userId, $propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout]);

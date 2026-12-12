@@ -74,12 +74,26 @@ try {
     $equal('Manual booking can be saved through import API', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$manualBooking]]), ['inserted' => 1, 'duplicates' => 0]);
     $equal('Manually saved booking appears in list', count($request('/bookings?property_id=1')['bookings']), 2);
     $equal('Duplicate manual booking is not inserted twice', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$manualBooking]]), ['inserted' => 0, 'duplicates' => 1]);
-    $equal('Viewer can see shared bookings', count($request('/bookings?property_id=1', session: 'bookings-viewer')['bookings']), 2);
+    $overlappingBooking = ['property_id' => 1, 'booking_number' => 'OVERLAP-1', 'arrival' => '2026-12-11', 'departure' => '2026-12-13', 'guest_name' => 'Overlap guest', 'platform' => 'Direktbuchung', 'amount' => 200, 'fees' => 0, 'payout' => 200];
+    $overlapError = $request('/bookings/import', 409, 'POST', body: ['bookings' => [$overlappingBooking]]);
+    $equal('Overlapping booking is rejected with the conflicting booking in the message', str_contains($overlapError['error'] ?? '', 'MANUAL-1'), true);
+    $equal('Rejected overlapping booking is not inserted', count($request('/bookings?property_id=1')['bookings']), 2);
+    $adjacentBooking = ['property_id' => 1, 'booking_number' => 'ADJACENT-1', 'arrival' => '2026-12-12', 'departure' => '2026-12-14', 'guest_name' => 'Next guest', 'platform' => 'Direktbuchung', 'amount' => 200, 'fees' => 0, 'payout' => 200];
+    $equal('Arrival on the previous departure day is allowed', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$adjacentBooking]]), ['inserted' => 1, 'duplicates' => 0]);
+    $batchConflict = [
+        ['property_id' => 1, 'booking_number' => 'BATCH-1', 'arrival' => '2027-01-10', 'departure' => '2027-01-12', 'amount' => 100, 'fees' => 0, 'payout' => 100],
+        ['property_id' => 1, 'booking_number' => 'BATCH-2', 'arrival' => '2027-01-11', 'departure' => '2027-01-13', 'amount' => 100, 'fees' => 0, 'payout' => 100],
+    ];
+    $request('/bookings/import', 409, 'POST', body: ['bookings' => $batchConflict]);
+    $equal('Conflicting rows inside one import roll back the whole import', count($request('/bookings?property_id=1')['bookings']), 3);
+    $otherPropertyBooking = ['property_id' => 2, 'booking_number' => 'OTHER-1', 'arrival' => '2026-12-10', 'departure' => '2026-12-12', 'amount' => 100, 'fees' => 0, 'payout' => 100];
+    $equal('Same period on another property is allowed', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$otherPropertyBooking]]), ['inserted' => 1, 'duplicates' => 0]);
+    $equal('Viewer can see shared bookings', count($request('/bookings?property_id=1', session: 'bookings-viewer')['bookings']), 3);
     $request('/bookings/1', 403, 'DELETE', 'bookings-viewer');
     $request('/bookings/2', 403, 'DELETE', 'bookings-viewer');
     $request('/bookings/1', 403, 'DELETE', csrf: 'invalid');
     $equal('Delete removes booking', $request('/bookings/1', 200, 'DELETE'), ['ok' => true]);
-    $equal('Removed booking no longer appears in list', count($request('/bookings')['bookings']), 2);
+    $equal('Removed booking no longer appears in list', count($request('/bookings')['bookings']), 4);
     $request('/bookings/1', 404, 'DELETE');
     fwrite(STDOUT, "$checks booking API regression checks passed.\n");
 } finally {
