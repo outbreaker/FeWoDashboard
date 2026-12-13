@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
@@ -63,6 +64,10 @@ try {
   }));
   assert.doesNotMatch(readonlyLoans, /Kredit erfassen/);
   assert.match(writableLoans, /Kredit erfassen/);
+  // Issue #159: Erfolge in der Buchungsansicht melden ans Workspace zurück,
+  // damit loadData ein veraltetes globales Fehlerbanner löscht.
+  const bookingsSource = await readFile(new URL('../src/features/BookingsView.tsx', import.meta.url), 'utf8');
+  assert.ok((bookingsSource.match(/onRefresh\(\);/g) ?? []).length >= 5, 'booking successes refresh the workspace and clear stale errors');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();
