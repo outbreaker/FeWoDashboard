@@ -43,6 +43,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
       await api(`/bookings/${booking.id}`, 'DELETE');
       setMessage(`Buchung ${booking.booking_number} wurde entfernt.`);
       setRefresh((value) => value + 1);
+      onRefresh();
     } catch (error) { onError(errorText(error)); }
   };
   const saveBooking = async (values: { property_id: number; booking_number: string; arrival: string; departure: string; guest_name: string; platform: string; amount: number; fees: number; payout: number }): Promise<string | null> => {
@@ -54,6 +55,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
       if (result.inserted) {
         setShowForm(false);
         setRefresh((value) => value + 1);
+        onRefresh();
         return null;
       }
       return 'Diese Buchungsnummer ist bereits vorhanden.';
@@ -95,12 +97,13 @@ export default function BookingsView({ properties, selectedProperty, month, year
       const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: bookingsToImport });
       setMessage(`${result.inserted} Buchungen importiert, ${result.duplicates} Dubletten übersprungen.`);
       setRefresh((value) => value + 1);
+      onRefresh();
     } catch (error) { onError(errorText(error)); }
     finally { setLoading(false); event.target.value = ''; }
   };
   return <>
     <div className="bookings-layout">
-      <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} refreshKey={refresh} onPeriodChange={onPeriodChange} onError={onError} />
+      <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} refreshKey={refresh} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} />
       <section className="feature-stack bookings-column">
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren." />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
@@ -234,9 +237,9 @@ function nightsBetween(arrival: string, departure: string): number {
 type CalendarBlock = { id: number; start_date: string; end_date: string; description: string; usage_type: 'own_use' | 'unavailable' };
 type PropertyCalendarData = { property: Property; bookings: Booking[]; blocks: CalendarBlock[]; occupied_nights: number; days_in_month: number; occupancy_rate: number };
 
-function CalendarView({ properties, selectedProperty, month: selectedMonth, year: selectedYear, refreshKey, onPeriodChange, onError }: {
+function CalendarView({ properties, selectedProperty, month: selectedMonth, year: selectedYear, refreshKey, onPeriodChange, onError, onRefresh }: {
   properties: Property[]; selectedProperty: string; month: string; year: string; refreshKey: number;
-  onPeriodChange: (month: string, year: string) => void; onError: (message: string) => void;
+  onPeriodChange: (month: string, year: string) => void; onError: (message: string) => void; onRefresh: () => void;
 }) {
   const month = Number(selectedMonth);
   const year = Number(selectedYear);
@@ -277,11 +280,12 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
       await api('/calendar/blocks', 'POST', { property_id: Number(selectedProperty), start_date: form.get('start_date'), end_date: form.get('end_date'), description: form.get('description'), usage_type: form.get('usage_type') });
       formElement.reset();
       setRefresh((value) => value + 1);
+      onRefresh();
     } catch (error) { onError(errorText(error)); }
   };
   const occupiedNights = selectedData?.occupied_nights ?? 0;
   const changeBlock = async (id: number, method: 'PUT' | 'DELETE', usageType?: string) => {
-    try { await api(`/calendar/blocks/${id}`, method, method === 'PUT' ? { usage_type: usageType } : undefined); setRefresh((value) => value + 1); }
+    try { await api(`/calendar/blocks/${id}`, method, method === 'PUT' ? { usage_type: usageType } : undefined); setRefresh((value) => value + 1); onRefresh(); }
     catch (error) { onError(errorText(error)); }
   };
   const avgNightlyRate = occupiedNights ? selectedData!.bookings.reduce((sum, booking) => sum + Number(booking.payout || booking.amount), 0) / occupiedNights : 0;
