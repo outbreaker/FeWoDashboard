@@ -100,7 +100,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
   };
   return <>
     <div className="bookings-layout">
-      <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} onPeriodChange={onPeriodChange} onError={onError} />
+      <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} refreshKey={refresh} onPeriodChange={onPeriodChange} onError={onError} />
       <section className="feature-stack bookings-column">
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren." />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
@@ -236,8 +236,8 @@ function nightsBetween(arrival: string, departure: string): number {
 type CalendarBlock = { id: number; start_date: string; end_date: string; description: string; usage_type: 'own_use' | 'unavailable' };
 type PropertyCalendarData = { property: Property; bookings: Booking[]; blocks: CalendarBlock[]; occupied_nights: number; days_in_month: number; occupancy_rate: number };
 
-function CalendarView({ properties, selectedProperty, month: selectedMonth, year: selectedYear, onPeriodChange, onError }: {
-  properties: Property[]; selectedProperty: string; month: string; year: string;
+function CalendarView({ properties, selectedProperty, month: selectedMonth, year: selectedYear, refreshKey, onPeriodChange, onError }: {
+  properties: Property[]; selectedProperty: string; month: string; year: string; refreshKey: number;
   onPeriodChange: (month: string, year: string) => void; onError: (message: string) => void;
 }) {
   const month = Number(selectedMonth);
@@ -246,7 +246,6 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
-    setCalendarData(null);
     const selectedProperties = selectedProperty === 'all'
       ? properties
       : properties.filter((property) => String(property.id) === selectedProperty);
@@ -257,7 +256,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
       .then((result) => { if (active) setCalendarData(result); })
       .catch((error: unknown) => { if (active) onError(errorText(error)); });
     return () => { active = false; };
-  }, [month, onError, properties, refresh, selectedProperty, year]);
+  }, [month, onError, properties, refresh, refreshKey, selectedProperty, year]);
   const firstDay = new Date(year, month - 1, 1);
   const selectedData = calendarData?.[0];
   const canEditSelected = selectedProperty !== 'all' && !!selectedData?.property.can_edit;
