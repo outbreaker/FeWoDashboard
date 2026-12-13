@@ -480,6 +480,16 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .tax-report-table td:not(:first-child), .tax-report-table th:not(:first-child) { font-variant-numeric: tabular-nums; }
 .tax-report .tax-report-table table { min-width: 1300px; }
 .tax-report .tax-report-table td:first-child, .tax-report .tax-report-table th:first-child { min-width: 220px; white-space: normal; }
+/* Zeilenbeschriftung bleibt beim horizontalen Scrollen sichtbar (mobil wichtig).
+   border-collapse: separate und display: table-cell sind dafür nötig, sonst
+   greift position: sticky in der Tabelle nicht. */
+.tax-report-table table { border-collapse: separate; border-spacing: 0; }
+.tax-report-table td:first-child, .tax-report-table th:first-child { position: sticky; left: 0; z-index: 1; display: table-cell; background: var(--surface); }
+@media (max-width: 760px) {
+  .tax-report .tax-report-table table { min-width: 1020px; }
+  .tax-report .tax-report-table td:first-child, .tax-report .tax-report-table th:first-child { min-width: 132px; max-width: 150px; }
+  .tax-report-table td, .tax-report-table th { padding: 9px 6px; }
+}
 .tax-report .tax-report-table td:last-child, .tax-report .tax-report-table th:last-child { font-weight: 700; }
 .tax-export-options { display: grid; gap: 14px; margin-top: 20px; }
 .tax-export-options fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
