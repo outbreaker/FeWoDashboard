@@ -1182,7 +1182,14 @@ try {
         if (!is_array($rows) || count($rows) < 1 || count($rows) > 5000) {
             respond(['error' => 'Der Import muss zwischen 1 und 5000 Buchungen enthalten.'], 422);
         }
-        $db->beginTransaction();
+        // SQLite kennt kein SELECT ... FOR UPDATE: BEGIN IMMEDIATE serialisiert
+        // parallele Importe, damit die Überschneidungsprüfung konsistent bleibt.
+        $sqliteImmediate = getenv('DB_DRIVER') === 'sqlite';
+        if ($sqliteImmediate) {
+            $db->exec('BEGIN IMMEDIATE');
+        } else {
+            $db->beginTransaction();
+        }
         $inserted = 0;
         $duplicates = 0;
         try {
@@ -1241,9 +1248,17 @@ try {
                 $insert->execute([$userId, $propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout]);
                 $inserted++;
             }
-            $db->commit();
+            if ($sqliteImmediate) {
+                $db->exec('COMMIT');
+            } else {
+                $db->commit();
+            }
         } catch (Throwable $error) {
-            $db->rollBack();
+            if ($sqliteImmediate) {
+                $db->exec('ROLLBACK');
+            } else {
+                $db->rollBack();
+            }
             if ($error instanceof InvalidArgumentException) {
                 respond(['error' => $error->getMessage()], 422);
             }

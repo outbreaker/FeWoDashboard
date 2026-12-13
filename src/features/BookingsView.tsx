@@ -129,24 +129,22 @@ function BookingForm({ editableProperties, initialPropertyId, loading, onSave }:
   const [pickerMonth, setPickerMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   useEffect(() => {
     setArrival(''); setDeparture(''); setFormError(''); setOccupied([]);
-    if (!formPropertyId) return;
-    let active = true;
-    api<{ bookings: Booking[] }>(`/bookings?property_id=${formPropertyId}`)
-      .then((data) => { if (active) setOccupied((current) => [...current, ...data.bookings.map((booking) => ({ start: booking.arrival, end: booking.departure, label: `Buchung „${booking.booking_number}“` }))]); })
-      .catch(() => { /* Serverseitige Prüfung bleibt maßgeblich. */ });
-    return () => { active = false; };
   }, [formPropertyId]);
   useEffect(() => {
     if (!formPropertyId) return;
     let active = true;
-    api<{ blocks: CalendarBlock[] }>(`/calendar?property_id=${formPropertyId}&year=${pickerMonth.getFullYear()}&month=${pickerMonth.getMonth() + 1}`)
+    // Monatsweise aus dem Kalender-Endpunkt: liefert alle Buchungen und
+    // Sperrungen des Monats ohne das 1000er-Limit der Buchungsliste.
+    api<{ bookings: Booking[]; blocks: CalendarBlock[] }>(`/calendar?property_id=${formPropertyId}&year=${pickerMonth.getFullYear()}&month=${pickerMonth.getMonth() + 1}`)
       .then((data) => {
         if (!active) return;
+        const ranges: OccupiedRange[] = [
+          ...data.bookings.map((booking) => ({ start: booking.arrival, end: booking.departure, label: `Buchung „${booking.booking_number}“` })),
+          ...data.blocks.map((block) => ({ start: block.start_date, end: block.end_date, label: block.usage_type === 'own_use' ? 'Eigennutzung' : 'Sperrung' })),
+        ];
         setOccupied((current) => {
           const known = new Set(current.map((range) => `${range.start}|${range.end}|${range.label}`));
-          const blocks = data.blocks.map((block) => ({ start: block.start_date, end: block.end_date, label: block.usage_type === 'own_use' ? 'Eigennutzung' : 'Sperrung' }))
-            .filter((range) => !known.has(`${range.start}|${range.end}|${range.label}`));
-          return [...current, ...blocks];
+          return [...current, ...ranges.filter((range) => !known.has(`${range.start}|${range.end}|${range.label}`))];
         });
       })
       .catch(() => { /* Serverseitige Prüfung bleibt maßgeblich. */ });
