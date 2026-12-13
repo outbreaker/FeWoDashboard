@@ -76,6 +76,6 @@ console.log('Tax navigation source and state wiring checks passed.');
 
 // Issue #157: Detailansichten wählen ihre Blätter per Name, nicht per Index,
 // damit eine geänderte Reihenfolge in taxReportSheets nichts vertauscht.
-assert.doesNotMatch(taxView, /sheets\[\d+\]/, 'tax detail views must not select sheets by index');
+assert.doesNotMatch(taxView, /sheets\[/, 'tax detail views must not select sheets by index');
 assert.match(taxView, /page === 'occupancy'[\s\S]*?sheetRows\('Belegung'\)/, 'occupancy view shows the Belegung sheet');
 assert.doesNotMatch(taxView, /sheetRows\('Fahrtbelege'\)/, 'trip receipts are export-only, not a detail view');
