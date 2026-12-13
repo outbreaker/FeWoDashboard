@@ -45,28 +45,19 @@ export default function BookingsView({ properties, selectedProperty, month, year
       setRefresh((value) => value + 1);
     } catch (error) { onError(errorText(error)); }
   };
-  const saveBooking = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  const saveBooking = async (values: { property_id: number; booking_number: string; arrival: string; departure: string; guest_name: string; platform: string; amount: number; fees: number; payout: number }): Promise<string | null> => {
     setLoading(true); setMessage('');
     try {
-      const amount = Number(form.get('amount'));
-      const fees = Number(form.get('fees') || 0);
-      const payout = form.get('payout') === '' ? amount - fees : Number(form.get('payout'));
-      const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', {
-        bookings: [{
-          property_id: Number(form.get('property_id')), booking_number: form.get('booking_number'),
-          arrival: form.get('arrival'), departure: form.get('departure'), guest_name: form.get('guest_name'),
-          platform: form.get('platform'), amount, fees, payout,
-        }],
-      });
+      const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: [values] });
       setMessage(result.inserted ? 'Buchung wurde gespeichert.' : 'Diese Buchungsnummer ist bereits vorhanden.');
-      setPropertyId(String(form.get('property_id')));
+      setPropertyId(String(values.property_id));
       if (result.inserted) {
         setShowForm(false);
         setRefresh((value) => value + 1);
+        return null;
       }
-    } catch (error) { onError(errorText(error)); }
+      return 'Diese Buchungsnummer ist bereits vorhanden.';
+    } catch (error) { return errorText(error); }
     finally { setLoading(false); }
   };
   const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -99,36 +90,152 @@ export default function BookingsView({ properties, selectedProperty, month, year
           amount: parseMoney(get(columns.amount)), fees: parseMoney(get(columns.fees)), payout: parseMoney(get(columns.payout)),
         };
       });
-      let inserted = 0; let duplicates = 0;
-      for (let index = 0; index < bookingsToImport.length; index += 500) {
-        const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: bookingsToImport.slice(index, index + 500) });
-        inserted += result.inserted; duplicates += result.duplicates;
-      }
-      setMessage(`${inserted} Buchungen importiert, ${duplicates} Dubletten übersprungen.`);
+      // Eine Anfrage für die ganze Datei, damit der Import serverseitig atomar
+      // bleibt: Bei einem Konflikt wird nichts aus der Datei gespeichert.
+      const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: bookingsToImport });
+      setMessage(`${result.inserted} Buchungen importiert, ${result.duplicates} Dubletten übersprungen.`);
       setRefresh((value) => value + 1);
     } catch (error) { onError(errorText(error)); }
     finally { setLoading(false); event.target.value = ''; }
   };
   return <>
     <div className="bookings-layout">
-      <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} onPeriodChange={onPeriodChange} onError={onError} />
+      <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} refreshKey={refresh} onPeriodChange={onPeriodChange} onError={onError} />
       <section className="feature-stack bookings-column">
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren." />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
     <p className="feature-note">Hinweis: Diese Liste erfasst Reservierungen und Belegung. Bezahlte Mieteinnahmen bitte zusätzlich unter „Einnahmen &amp; Ausgaben“ als Finanzbuchung erfassen.</p>
     <article className="panel feature-card"><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookings.length} Buchungen</h2></div></div><BookingTable bookings={bookings} canDelete={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onDelete={deleteBooking} /></article>
-    {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><form className="modal-form" onSubmit={saveBooking}><label>Ferienwohnung<select name="property_id" required defaultValue={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Buchungsnummer / Referenz<input name="booking_number" required maxLength={160} /></label><div className="form-row"><label>Anreise<input name="arrival" type="date" required /></label><label>Abreise<input name="departure" type="date" required /></label></div><div className="form-row"><label>Gastname<input name="guest_name" maxLength={160} /></label><label>Plattform<input name="platform" defaultValue="Direktbuchung" maxLength={80} /></label></div><div className="form-row"><label>Gesamtbetrag (€)<CurrencyInput name="amount" min="0.01" required /></label><label>Gebühren (€)<CurrencyInput name="fees" min="0" defaultValue="0" /></label></div><label>Auszahlung (€), optional<CurrencyInput name="payout" min="0" /></label><p className="feature-note">Die Buchung wird in der Reservierungsliste erfasst. Eine bezahlte Einnahme muss separat unter „Einnahmen &amp; Ausgaben“ gebucht werden.</p><button className="button button-dark full-width" disabled={loading}>{loading ? 'Speichern …' : 'Buchung speichern'}</button></form></Modal>}
+    {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><BookingForm editableProperties={editableProperties} initialPropertyId={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} loading={loading} onSave={saveBooking} /></Modal>}
       </section>
     </div>
     <TravelPanel openTripRequest={tripFormRequest} properties={properties} selectedProperty={selectedProperty} year={Number(year)} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />
   </>;
 }
 
+type OccupiedRange = { start: string; end: string; label: string };
+type BookingFormValues = { property_id: number; booking_number: string; arrival: string; departure: string; guest_name: string; platform: string; amount: number; fees: number; payout: number };
+
+function BookingForm({ editableProperties, initialPropertyId, loading, onSave }: {
+  editableProperties: Property[]; initialPropertyId: string; loading: boolean;
+  onSave: (values: BookingFormValues) => Promise<string | null>;
+}) {
+  const [formPropertyId, setFormPropertyId] = useState(initialPropertyId);
+  const [arrival, setArrival] = useState('');
+  const [departure, setDeparture] = useState('');
+  const [occupied, setOccupied] = useState<OccupiedRange[]>([]);
+  const [formError, setFormError] = useState('');
+  const today = new Date();
+  const [pickerMonth, setPickerMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  useEffect(() => {
+    setArrival(''); setDeparture(''); setFormError(''); setOccupied([]);
+  }, [formPropertyId]);
+  useEffect(() => {
+    if (!formPropertyId) return;
+    let active = true;
+    // Monatsweise aus dem Kalender-Endpunkt: liefert alle Buchungen und
+    // Sperrungen des Monats ohne das 1000er-Limit der Buchungsliste.
+    api<{ bookings: Booking[]; blocks: CalendarBlock[] }>(`/calendar?property_id=${formPropertyId}&year=${pickerMonth.getFullYear()}&month=${pickerMonth.getMonth() + 1}`)
+      .then((data) => {
+        if (!active) return;
+        const ranges: OccupiedRange[] = [
+          ...data.bookings.map((booking) => ({ start: booking.arrival, end: booking.departure, label: `Buchung „${booking.booking_number}“` })),
+          ...data.blocks.map((block) => ({ start: block.start_date, end: block.end_date, label: block.usage_type === 'own_use' ? 'Eigennutzung' : 'Sperrung' })),
+        ];
+        setOccupied((current) => {
+          const known = new Set(current.map((range) => `${range.start}|${range.end}|${range.label}`));
+          return [...current, ...ranges.filter((range) => !known.has(`${range.start}|${range.end}|${range.label}`))];
+        });
+      })
+      .catch(() => { /* Serverseitige Prüfung bleibt maßgeblich. */ });
+    return () => { active = false; };
+  }, [formPropertyId, pickerMonth]);
+  const nightOccupiedBy = (date: string) => occupied.find((range) => range.start <= date && range.end > date);
+  const conflict = arrival && departure
+    ? occupied.find((range) => range.start < departure && range.end > arrival)
+    : undefined;
+  const firstOccupiedNightFromArrival = arrival
+    ? occupied.filter((range) => range.end > arrival).map((range) => range.start > arrival ? range.start : arrival).sort()[0]
+    : undefined;
+  const selectingDeparture = Boolean(arrival && !departure);
+  const dayDisabled = (date: string) => {
+    if (!formPropertyId) return true;
+    if (selectingDeparture) {
+      if (date <= arrival) return true;
+      return Boolean(firstOccupiedNightFromArrival && date > firstOccupiedNightFromArrival);
+    }
+    return Boolean(nightOccupiedBy(date));
+  };
+  const pickDay = (date: string) => {
+    setFormError('');
+    if (selectingDeparture && date > arrival) setDeparture(date);
+    else { setArrival(date); setDeparture(''); }
+  };
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!arrival || !departure) { setFormError('Bitte Anreise und Abreise im Kalender auswählen.'); return; }
+    if (conflict) { setFormError(`Der Zeitraum überschneidet sich mit ${conflict.label} (${formatDate(conflict.start)} bis ${formatDate(conflict.end)}).`); return; }
+    const form = new FormData(event.currentTarget);
+    const amount = Number(form.get('amount'));
+    const fees = Number(form.get('fees') || 0);
+    const payout = form.get('payout') === '' ? amount - fees : Number(form.get('payout'));
+    const error = await onSave({
+      property_id: Number(formPropertyId), booking_number: String(form.get('booking_number') ?? ''),
+      arrival, departure, guest_name: String(form.get('guest_name') ?? ''), platform: String(form.get('platform') ?? ''),
+      amount, fees, payout,
+    });
+    if (error) setFormError(error);
+  };
+  const pickerYear = pickerMonth.getFullYear();
+  const pickerMonthIndex = pickerMonth.getMonth();
+  const offset = (new Date(pickerYear, pickerMonthIndex, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(pickerYear, pickerMonthIndex + 1, 0).getDate();
+  const cells = [...Array(offset).fill(null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
+  const dateAt = (day: number) => `${pickerYear}-${String(pickerMonthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return <form className="modal-form" onSubmit={submit}>
+    <label>Ferienwohnung<select name="property_id" required value={formPropertyId} onChange={(event) => setFormPropertyId(event.target.value)}><option value="" disabled>Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>
+    <label>Buchungsnummer / Referenz<input name="booking_number" required maxLength={160} /></label>
+    <div className="booking-date-picker">
+      <div className="calendar-month"><button type="button" className="icon-button" aria-label="Vorheriger Monat" onClick={() => setPickerMonth(new Date(pickerYear, pickerMonthIndex - 1, 1))}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(pickerMonth)}</strong><button type="button" className="icon-button" aria-label="Nächster Monat" onClick={() => setPickerMonth(new Date(pickerYear, pickerMonthIndex + 1, 1))}>›</button></div>
+      <div className="booking-date-grid">{['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => {
+        if (!day) return <span key={`blank-${index}`} />;
+        const date = dateAt(day);
+        const occupiedBy = nightOccupiedBy(date);
+        const selected = date === arrival || date === departure;
+        const inRange = Boolean(arrival && departure && date > arrival && date < departure);
+        return <button type="button" key={date} disabled={dayDisabled(date)} onClick={() => pickDay(date)}
+          className={`booking-date-day${occupiedBy ? ' occupied' : ''}${selected ? ' selected' : ''}${inRange ? ' in-range' : ''}`}
+          title={occupiedBy ? `Belegt: ${occupiedBy.label}` : undefined}
+          aria-label={`${formatDate(date)}${occupiedBy ? `, belegt (${occupiedBy.label})` : ''}`}>{day}</button>;
+      })}</div>
+      <p className="feature-note">{!formPropertyId ? 'Bitte zuerst eine Ferienwohnung wählen, dann sind belegte Tage deaktiviert.'
+        : !arrival ? 'Anreisetag wählen – belegte Tage sind deaktiviert.'
+        : !departure ? `Anreise ${formatDate(arrival)} – jetzt Abreisetag wählen.`
+        : `${formatDate(arrival)} bis ${formatDate(departure)} (${nightsBetween(arrival, departure)} Nächte)`}</p>
+    </div>
+    <div className="form-row"><label>Gastname<input name="guest_name" maxLength={160} /></label><label>Plattform<input name="platform" defaultValue="Direktbuchung" maxLength={80} /></label></div>
+    <div className="form-row"><label>Gesamtbetrag (€)<CurrencyInput name="amount" min="0.01" required /></label><label>Gebühren (€)<CurrencyInput name="fees" min="0" defaultValue="0" /></label></div>
+    <label>Auszahlung (€), optional<CurrencyInput name="payout" min="0" /></label>
+    <p className="feature-note">Die Buchung wird in der Reservierungsliste erfasst. Eine bezahlte Einnahme muss separat unter „Einnahmen &amp; Ausgaben“ gebucht werden.</p>
+    {(formError || conflict) && <p className="form-error booking-form-error" role="alert">{formError || `Der Zeitraum überschneidet sich mit ${conflict!.label} (${formatDate(conflict!.start)} bis ${formatDate(conflict!.end)}).`}</p>}
+    <button className="button button-dark full-width" disabled={loading || !arrival || !departure || Boolean(conflict)}>{loading ? 'Speichern …' : 'Buchung speichern'}</button>
+  </form>;
+}
+
+function formatDate(date: string): string {
+  const [year, month, day] = date.split('-');
+  return `${day}.${month}.${year}`;
+}
+
+function nightsBetween(arrival: string, departure: string): number {
+  return Math.round((Date.parse(departure) - Date.parse(arrival)) / 86400000);
+}
+
 type CalendarBlock = { id: number; start_date: string; end_date: string; description: string; usage_type: 'own_use' | 'unavailable' };
 type PropertyCalendarData = { property: Property; bookings: Booking[]; blocks: CalendarBlock[]; occupied_nights: number; days_in_month: number; occupancy_rate: number };
 
-function CalendarView({ properties, selectedProperty, month: selectedMonth, year: selectedYear, onPeriodChange, onError }: {
-  properties: Property[]; selectedProperty: string; month: string; year: string;
+function CalendarView({ properties, selectedProperty, month: selectedMonth, year: selectedYear, refreshKey, onPeriodChange, onError }: {
+  properties: Property[]; selectedProperty: string; month: string; year: string; refreshKey: number;
   onPeriodChange: (month: string, year: string) => void; onError: (message: string) => void;
 }) {
   const month = Number(selectedMonth);
@@ -137,7 +244,6 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
-    setCalendarData(null);
     const selectedProperties = selectedProperty === 'all'
       ? properties
       : properties.filter((property) => String(property.id) === selectedProperty);
@@ -148,7 +254,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
       .then((result) => { if (active) setCalendarData(result); })
       .catch((error: unknown) => { if (active) onError(errorText(error)); });
     return () => { active = false; };
-  }, [month, onError, properties, refresh, selectedProperty, year]);
+  }, [month, onError, properties, refresh, refreshKey, selectedProperty, year]);
   const firstDay = new Date(year, month - 1, 1);
   const selectedData = calendarData?.[0];
   const canEditSelected = selectedProperty !== 'all' && !!selectedData?.property.can_edit;

@@ -257,7 +257,7 @@ blocked_booking_status="$(curl --silent --output "$temp_dir/blocked-booking.json
   --cookie "$temp_dir/cookies" --cookie-jar "$temp_dir/cookies" \
   --header "X-CSRF-Token: $csrf" --header 'Content-Type: application/json' \
   --data "{\"bookings\":[$blocked_booking]}" "$base_url/api/bookings/import")"
-if [[ "$blocked_booking_status" != 422 ]]; then
+if [[ "$blocked_booking_status" != 409 ]]; then
   echo "Ein Buchungsimport konnte eine gesperrte Zeit belegen." >&2
   exit 1
 fi
