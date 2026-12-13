@@ -67,7 +67,15 @@ try {
   // Issue #159: Erfolge in der Buchungsansicht melden ans Workspace zurück,
   // damit loadData ein veraltetes globales Fehlerbanner löscht.
   const bookingsSource = await readFile(new URL('../src/features/BookingsView.tsx', import.meta.url), 'utf8');
-  assert.ok((bookingsSource.match(/onRefresh\(\);/g) ?? []).length >= 5, 'booking successes refresh the workspace and clear stale errors');
+  for (const [path, pattern] of [
+    ['booking delete', /wurde entfernt\.[\s\S]{0,200}?onRefresh\(\);/],
+    ['booking save', /if \(result\.inserted\) \{[\s\S]{0,200}?onRefresh\(\);/],
+    ['booking import', /Dubletten übersprungen\.[\s\S]{0,200}?onRefresh\(\);/],
+    ['calendar block create', /formElement\.reset\(\);[\s\S]{0,200}?onRefresh\(\);/],
+    ['calendar block change', /calendar\/blocks\/[\s\S]{0,200}?onRefresh\(\);/],
+  ]) assert.match(bookingsSource, pattern, `${path} refreshes the workspace and clears stale errors`);
+  const workspaceSource = await readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspaceSource, /const loadData = useCallback\(async \(\) => \{[\s\S]{0,300}?setError\(''\);/, 'workspace refresh clears the global error banner');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();
