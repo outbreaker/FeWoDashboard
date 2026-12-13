@@ -1179,8 +1179,8 @@ try {
     if ($path === '/bookings/import' && $method === 'POST') {
         $input = request_data();
         $rows = $input['bookings'] ?? null;
-        if (!is_array($rows) || count($rows) < 1 || count($rows) > 500) {
-            respond(['error' => 'Der Import muss zwischen 1 und 500 Buchungen enthalten.'], 422);
+        if (!is_array($rows) || count($rows) < 1 || count($rows) > 5000) {
+            respond(['error' => 'Der Import muss zwischen 1 und 5000 Buchungen enthalten.'], 422);
         }
         $db->beginTransaction();
         $inserted = 0;

@@ -99,12 +99,10 @@ export default function BookingsView({ properties, selectedProperty, month, year
           amount: parseMoney(get(columns.amount)), fees: parseMoney(get(columns.fees)), payout: parseMoney(get(columns.payout)),
         };
       });
-      let inserted = 0; let duplicates = 0;
-      for (let index = 0; index < bookingsToImport.length; index += 500) {
-        const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: bookingsToImport.slice(index, index + 500) });
-        inserted += result.inserted; duplicates += result.duplicates;
-      }
-      setMessage(`${inserted} Buchungen importiert, ${duplicates} Dubletten übersprungen.`);
+      // Eine Anfrage für die ganze Datei, damit der Import serverseitig atomar
+      // bleibt: Bei einem Konflikt wird nichts aus der Datei gespeichert.
+      const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: bookingsToImport });
+      setMessage(`${result.inserted} Buchungen importiert, ${result.duplicates} Dubletten übersprungen.`);
       setRefresh((value) => value + 1);
     } catch (error) { onError(errorText(error)); }
     finally { setLoading(false); event.target.value = ''; }

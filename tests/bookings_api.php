@@ -88,12 +88,26 @@ try {
     $equal('Conflicting rows inside one import roll back the whole import', count($request('/bookings?property_id=1')['bookings']), 3);
     $otherPropertyBooking = ['property_id' => 2, 'booking_number' => 'OTHER-1', 'arrival' => '2026-12-10', 'departure' => '2026-12-12', 'amount' => 100, 'fees' => 0, 'payout' => 100];
     $equal('Same period on another property is allowed', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$otherPropertyBooking]]), ['inserted' => 1, 'duplicates' => 0]);
-    $equal('Viewer can see shared bookings', count($request('/bookings?property_id=1', session: 'bookings-viewer')['bookings']), 3);
+    $largeImport = [];
+    for ($index = 0; $index < 501; $index++) {
+        $arrival = (new DateTimeImmutable('2030-01-01'))->modify("+{$index} days");
+        $largeImport[] = ['property_id' => 1, 'booking_number' => 'LARGE-' . $index, 'arrival' => $arrival->format('Y-m-d'), 'departure' => $arrival->modify('+1 day')->format('Y-m-d'), 'amount' => 100, 'fees' => 0, 'payout' => 100];
+    }
+    $equal('Import with more than 500 rows works in one request', $request('/bookings/import', 200, 'POST', body: ['bookings' => $largeImport]), ['inserted' => 501, 'duplicates' => 0]);
+    $largeConflictImport = [];
+    for ($index = 0; $index < 500; $index++) {
+        $arrival = (new DateTimeImmutable('2035-01-01'))->modify("+{$index} days");
+        $largeConflictImport[] = ['property_id' => 1, 'booking_number' => 'LARGE-CONFLICT-' . $index, 'arrival' => $arrival->format('Y-m-d'), 'departure' => $arrival->modify('+1 day')->format('Y-m-d'), 'amount' => 100, 'fees' => 0, 'payout' => 100];
+    }
+    $largeConflictImport[] = $overlappingBooking;
+    $request('/bookings/import', 409, 'POST', body: ['bookings' => $largeConflictImport]);
+    $equal('Conflict in a large import rolls back the whole file', count($request('/bookings?property_id=1')['bookings']), 504);
+    $equal('Viewer can see shared bookings', count($request('/bookings?property_id=1', session: 'bookings-viewer')['bookings']), 504);
     $request('/bookings/1', 403, 'DELETE', 'bookings-viewer');
     $request('/bookings/2', 403, 'DELETE', 'bookings-viewer');
     $request('/bookings/1', 403, 'DELETE', csrf: 'invalid');
     $equal('Delete removes booking', $request('/bookings/1', 200, 'DELETE'), ['ok' => true]);
-    $equal('Removed booking no longer appears in list', count($request('/bookings')['bookings']), 4);
+    $equal('Removed booking no longer appears in list', count($request('/bookings')['bookings']), 505);
     $request('/bookings/1', 404, 'DELETE');
     fwrite(STDOUT, "$checks booking API regression checks passed.\n");
 } finally {
