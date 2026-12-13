@@ -498,7 +498,7 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .tax-export-options label { display: flex; align-items: center; min-width: 0; gap: 7px; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
 .tax-export-options input[type='checkbox'] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; padding: 0; accent-color: var(--green); }
 
-.modal-backdrop { position: fixed; z-index: 5; inset: 0; display: grid; place-items: center; padding: 18px; overflow-y: auto; align-items: start; background: #1d2b2580; }
+.modal-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 18px; overflow-y: auto; align-items: start; background: #1d2b2580; }
 .modal { position: relative; width: min(460px, 100%); padding: 30px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: auto; box-shadow: 0 20px 70px #12231d30; }
 .tenant-label-modal { width: min(620px, 100%); max-height: calc(100vh - 36px); overflow-y: auto; }
 .tenant-label-modal table { table-layout: fixed; }
@@ -806,4 +806,12 @@ input::placeholder { color: #aeb7b0; }
   .admin-grant-row .button { grid-column: 1 / -1; }
   .recurring-expense-form { grid-template-columns: 1fr; }
   .recurring-expense-form .recurring-description { grid-column: auto; }
+}
+
+/* Issue #160: Tabellen auf schmalen Bildschirmen horizontal scrollbar,
+   erste Spalte bleibt als Beschriftung sichtbar. */
+@media (max-width: 760px) {
+  .table-scroll { overflow-x: auto; }
+  .table-scroll table { border-collapse: separate; border-spacing: 0; min-width: 560px; }
+  .table-scroll th:first-child, .table-scroll td:first-child { position: sticky; left: 0; z-index: 1; display: table-cell; background: var(--surface); }
 }

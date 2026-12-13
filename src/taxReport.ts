@@ -142,7 +142,7 @@ export const taxReportNotes = [
   'Kreditplanwerte einschließlich Sondertilgungen sind separat ausgewiesen und nicht in Steuer- oder Zahlungssummen enthalten.',
   'Vereinfachte Auswertung, keine Steuerberatung. Abziehbarkeit und AfA (insbesondere Inventar, Eigennutzung und Kaufnebenkosten) fachlich prüfen lassen.',
   'Mieteinnahmen und Reinigungspauschalen getrennt buchen. Alte Airbnb-/Booking.com-/Direktbuchungsbeträge bleiben unaufgeteilt. Buchungsimporte erzeugen keine Zahlung; Provisionen und Bruttoerlöse zusätzlich korrekt buchen, Nettoauszahlungen nicht doppelt zählen.',
-  'Belegung zählt Kalendertage/Nächte: Anreise inklusive, Abreise exklusiv, überlappende Buchungen pro Wohnung nur einmal. Leap Years und Jahresgrenzen werden berücksichtigt. Summen über mehrere Wohnungen sind Wohnungstage.',
+  'Belegung zählt Kalendertage/Nächte: Anreise inklusive, Abreise exklusiv, überlappende Buchungen pro Wohnung nur einmal. Schaltjahre und Jahresgrenzen werden berücksichtigt. Summen über mehrere Wohnungen sind Wohnungstage.',
   'Eigennutzung muss im Kalender ausdrücklich erfasst werden. Alte/sonstige Sperrungen werden als ungeklärt ausgewiesen, nicht als Eigennutzung geraten. Leerstand sind freie Tage. Kalender umfasst das ganze Jahr; Erwerbs-/Verkaufs- und Vermietungsbereitschaft fachlich prüfen.',
   'Konflikttage weisen Überschneidungen von Vermietung, Eigennutzung oder Sperrung aus. Für die Tagespartition hat Vermietung Vorrang. Bei Konflikten oder unvollständigen Kalenderdaten keine steuerliche Aufteilung ableiten.',
   'Fahrten enthalten Hin- und Rückfahrtdatum, Zweck, Kilometer und zugeordnete Belege/Nachweise. Die Belegbeträge werden nicht automatisch als bezahlte Ausgaben oder Kilometerpauschale gebucht.',

@@ -22,7 +22,7 @@ function transaction_input_labels(array $input, array $existingLabels = []): ?ar
         if ($value !== '' && preg_match('/[\s\p{Z}]/u', $value) && !in_array($value, $existingLabels, true)) {
             throw new DomainException('Neue Labels dürfen keine Leerzeichen enthalten.', 422);
         }
-        if ($value !== '' && !in_array($value, $labels, true)) {
+        if ($value !== '' && !in_array(mb_strtolower($value), array_map('mb_strtolower', $labels), true)) {
             $labels[] = $value;
         }
     }

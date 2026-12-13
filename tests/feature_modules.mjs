@@ -76,6 +76,15 @@ try {
   ]) assert.match(bookingsSource, pattern, `${path} refreshes the workspace and clears stale errors`);
   const workspaceSource = await readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspaceSource, /const loadData = useCallback\(async \(\) => \{[\s\S]{0,300}?setError\(''\);/, 'workspace refresh clears the global error banner');
+  // Issue #160 Sammel-Fixes
+  const loansSource = await readFile(new URL('../src/features/LoansView.tsx', import.meta.url), 'utf8');
+  assert.match(loansSource, /percent\(loan\.interest_rate\)/, 'loan percent is formatted de-DE');
+  const stylesSource = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  assert.match(stylesSource, /\.modal-backdrop \{ position: fixed; z-index: 20;/, 'modal above sticky header');
+  const travelSource = await readFile(new URL('../src/TravelPanel.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(travelSource, /disabled=\{busy \|\| \(!tripTemplate && !ready\)/, 'manual km does not require addresses');
+  const documentsSource = await readFile(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8');
+  assert.match(documentsSource, /Dokumente durchsuchen/, 'document search exists');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();

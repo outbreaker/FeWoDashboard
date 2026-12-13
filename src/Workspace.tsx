@@ -93,6 +93,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const notificationsRef = useRef<HTMLDivElement>(null);
   const notificationRevision = useRef(0);
   const [helpQuery, setHelpQuery] = useState('');
+  const [contentHits, setContentHits] = useState<{ label: string; detail: string; destination: HelpDestination }[]>([]);
   const [helpSearchOpen, setHelpSearchOpen] = useState(false);
   const [taxPageRequest, setTaxPageRequest] = useState<{ page: 'overview' | 'travel'; revision: number }>({ page: 'overview', revision: 0 });
   const [avatarKey, setAvatarKey] = useState(user.avatar_key);
@@ -506,6 +507,31 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     if (tripReturnView === 'tax') setTaxTripReturnRevision((revision) => revision + 1);
     setView(tripReturnView);
   };
+  useEffect(() => {
+    const query = helpQuery.trim().toLowerCase();
+    if (!helpSearchOpen || query.length < 2) { setContentHits([]); return; }
+    let active = true;
+    const local: { label: string; detail: string; destination: HelpDestination }[] = [
+      ...transactions.filter((t) => `${t.description} ${t.category} ${(t.labels ?? []).join(' ')}`.toLowerCase().includes(query)).slice(0, 4)
+        .map((t) => ({ label: t.description || t.category, detail: `Finanzeintrag · ${t.category}`, destination: 'finances' as HelpDestination })),
+      ...properties.filter((property) => property.name.toLowerCase().includes(query)).slice(0, 3)
+        .map((property) => ({ label: property.name, detail: 'Ferienwohnung', destination: 'properties' as HelpDestination })),
+    ];
+    setContentHits(local);
+    Promise.all([
+      api<{ bookings: { guest_name: string; booking_number: string; property_name: string }[] }>('/bookings').catch(() => ({ bookings: [] })),
+      api<{ documents: { original_name: string; description: string | null }[] }>('/documents').catch(() => ({ documents: [] })),
+    ]).then(([bookingData, documentData]) => {
+      if (!active) return;
+      setContentHits([...local,
+        ...bookingData.bookings.filter((b) => `${b.guest_name} ${b.booking_number}`.toLowerCase().includes(query)).slice(0, 4)
+          .map((b) => ({ label: b.guest_name || b.booking_number, detail: `Buchung · ${b.booking_number} · ${b.property_name}`, destination: 'bookings' as HelpDestination })),
+        ...documentData.documents.filter((d) => `${d.original_name} ${d.description ?? ''}`.toLowerCase().includes(query)).slice(0, 4)
+          .map((d) => ({ label: d.original_name, detail: 'Dokument', destination: 'documents' as HelpDestination })),
+      ]);
+    });
+    return () => { active = false; };
+  }, [helpQuery, helpSearchOpen, properties, transactions]);
   const navigateFromHelp = (destination: HelpDestination) => {
     if (destination === 'tax' || destination === 'tax-travel') {
       setTaxPageRequest((current) => ({ page: destination === 'tax-travel' ? 'travel' : 'overview', revision: current.revision + 1 }));
@@ -554,7 +580,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
             {helpSearchOpen && <div className="help-search-panel" id="help-search-panel">
               <input autoFocus type="search" aria-label="Hilfe und Seiten suchen" placeholder="z. B. Buchung, Fahrt, Rechnung" value={helpQuery} onChange={(event) => setHelpQuery(event.target.value)} />
               {helpQuery.trim() && <div className="help-search-results" role="group" aria-label="Passende Seiten">
-                {findHelpPages(helpQuery).length > 0 ? findHelpPages(helpQuery).map((page) => <button key={page.destination} type="button" onClick={() => navigateFromHelp(page.destination)}><strong>{page.label}</strong><small>{page.description}</small></button>) : <p>Keine passende Seite gefunden.</p>}
+                {contentHits.map((hit, index) => <button key={`${hit.destination}-${index}`} type="button" onClick={() => navigateFromHelp(hit.destination)}><strong>{hit.label}</strong><small>{hit.detail}</small></button>)}{findHelpPages(helpQuery).map((page) => <button key={page.destination} type="button" onClick={() => navigateFromHelp(page.destination)}><strong>{page.label}</strong><small>{page.description}</small></button>)}{contentHits.length === 0 && findHelpPages(helpQuery).length === 0 && <p>Keine passende Seite oder Inhalt gefunden.</p>}
               </div>}
             </div>}
           </div>
@@ -565,7 +591,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           {(tenantReady && canAccessTenantData) || ['settings', 'admin', 'tenants'].includes(view) ? <>
           <section className="page-heading">
-            <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>
+            {!['loans', 'bookings', 'documents', 'tax'].includes(view) && <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>}
             {!managementView && <div className="heading-actions">
               {view === 'finances' && canWriteSelectedProperty && <button className="button button-dark" onClick={() => { setEditingTransaction(null); setTransactionKind('income'); setShowTransactionForm(true); }}><Icon name="plus" /> Eintrag hinzufügen</button>}
               {view === 'bookings' && editableProperties.length > 0 && <>

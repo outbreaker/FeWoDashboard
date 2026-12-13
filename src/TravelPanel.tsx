@@ -392,8 +392,8 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
           <div className="form-row">{tripType !== 'return' && <label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.outbound_km ?? ''} required /></label>}{tripType !== 'outbound' && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.return_km ?? ''} required /></label>}</div>
           <label>Quelle / Begründung<input name="distance_note" required maxLength={500} defaultValue={tripTemplate?.distance_note ?? ''} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label>
         </>}
-        {!ready && !tripTemplate && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
-        <button className="button button-dark" disabled={busy || (!tripTemplate && !ready) || (source === 'route' && !tripTemplate && !validRoute)}>Fahrt speichern</button>
+        {source === 'route' && !ready && !tripTemplate && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
+        <button className="button button-dark" disabled={busy || (source === 'route' && !tripTemplate && !validRoute)}>Fahrt speichern</button>
       </form>}
         </>}
         {!property?.can_edit && <p className="feature-note">Für diese Wohnung hast du keine Bearbeitungsrechte.</p>}
