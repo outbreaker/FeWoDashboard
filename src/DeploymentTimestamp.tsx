@@ -8,5 +8,5 @@ export default function DeploymentTimestamp() {
     timeZone: 'Europe/Berlin',
   }).format(new Date(timestamp));
 
-  return <p className="deployment-timestamp">Deployed am <time dateTime={timestamp}>{formatted}</time></p>;
+  return <p className="deployment-timestamp">Bereitgestellt am <time dateTime={timestamp}>{formatted}</time></p>;
 }
