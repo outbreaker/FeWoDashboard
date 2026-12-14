@@ -102,6 +102,27 @@ try {
     $largeConflictImport[] = $overlappingBooking;
     $request('/bookings/import', 409, 'POST', body: ['bookings' => $largeConflictImport]);
     $equal('Conflict in a large import rolls back the whole file', count($request('/bookings?property_id=1')['bookings']), 504);
+    $manualId = null;
+    foreach ($request('/bookings?property_id=1')['bookings'] as $row) {
+        if ($row['booking_number'] === 'MANUAL-1') $manualId = (int)$row['id'];
+    }
+    $edit = ['property_id' => 1, 'booking_number' => 'MANUAL-1', 'arrival' => '2026-12-10', 'departure' => '2026-12-12', 'guest_name' => 'Edited guest', 'platform' => 'Direktbuchung', 'amount' => 275, 'fees' => 5, 'payout' => 270];
+    $edited = $request('/bookings/' . $manualId, 200, 'PUT', body: $edit);
+    $equal('Booking edit keeps its own period and updates fields', [$edited['booking']['guest_name'], (float)$edited['booking']['amount']], ['Edited guest', 275.0]);
+    $request('/bookings/' . $manualId, 409, 'PUT', body: [...$edit, 'departure' => '2026-12-13']);
+    $unchanged = null;
+    foreach ($request('/bookings?property_id=1')['bookings'] as $row) {
+        if ((int)$row['id'] === $manualId) $unchanged = $row;
+    }
+    $equal('Overlapping edit is rejected and leaves the booking unchanged', $unchanged['departure'] ?? null, '2026-12-12');
+    $request('/bookings/' . $manualId, 409, 'PUT', body: [...$edit, 'booking_number' => 'ADJACENT-1']);
+    $request('/bookings/' . $manualId, 422, 'PUT', body: [...$edit, 'departure' => '2026-12-10']);
+    $request('/bookings/' . $manualId, 403, 'PUT', 'bookings-viewer', body: $edit);
+    $request('/bookings/999999999', 404, 'PUT', body: $edit);
+    $request('/bookings/' . $manualId, 409, 'PUT', body: [...$edit, 'property_id' => 2]);
+    $moved = $request('/bookings/' . $manualId, 200, 'PUT', body: [...$edit, 'property_id' => 2, 'arrival' => '2027-02-01', 'departure' => '2027-02-03']);
+    $equal('Booking can move to another editable property', (int)$moved['booking']['property_id'], 2);
+    $request('/bookings/' . $manualId, 200, 'PUT', body: $edit);
     $equal('Viewer can see shared bookings', count($request('/bookings?property_id=1', session: 'bookings-viewer')['bookings']), 504);
     $request('/bookings/1', 403, 'DELETE', 'bookings-viewer');
     $request('/bookings/2', 403, 'DELETE', 'bookings-viewer');

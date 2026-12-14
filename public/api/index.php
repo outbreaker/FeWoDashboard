@@ -1176,6 +1176,105 @@ try {
         respond(['ok' => true]);
     }
 
+    if (preg_match('#^/bookings/(\d+)$#', $path, $bookingMatches) === 1 && $method === 'PUT') {
+        $bookingId = (int)$bookingMatches[1];
+        $lookup = $db->prepare('SELECT property_id FROM bookings WHERE id = ?');
+        $lookup->execute([$bookingId]);
+        $currentPropertyId = $lookup->fetchColumn();
+        if ($currentPropertyId === false) {
+            respond(['error' => 'Buchung nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$currentPropertyId, 'edit');
+        $input = request_data();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $number = trim((string)($input['booking_number'] ?? ''));
+        $arrival = $input['arrival'] ?? '';
+        $departure = $input['departure'] ?? '';
+        $platform = trim((string)($input['platform'] ?? ''));
+        $guest = trim((string)($input['guest_name'] ?? ''));
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $fees = filter_var($input['fees'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $payout = filter_var($input['payout'] ?? 0, FILTER_VALIDATE_FLOAT);
+        if (!$propertyId || $number === '' || mb_strlen($number) > 160 || !valid_date($arrival) || !valid_date($departure)
+            || $departure <= $arrival || mb_strlen($platform) > 80 || mb_strlen($guest) > 160
+            || $amount === false || $amount < 0 || $fees === false || $fees < 0 || $payout === false || $payout < 0) {
+            respond(['error' => 'Bitte prüfen Sie die Buchungsdaten.'], 422);
+        }
+        if ((int)$propertyId !== (int)$currentPropertyId) {
+            require_property_access($db, $user, (int)$propertyId, 'edit');
+        }
+        // Wie beim Import: Property-Zeile sperren (MySQL FOR UPDATE, SQLite
+        // BEGIN IMMEDIATE), damit Überschneidungsprüfung und Update atomar sind.
+        $sqliteImmediate = getenv('DB_DRIVER') === 'sqlite';
+        if ($sqliteImmediate) {
+            $db->exec('BEGIN IMMEDIATE');
+        } else {
+            $db->beginTransaction();
+        }
+        try {
+            $lockIds = array_values(array_unique([(int)$currentPropertyId, (int)$propertyId]));
+            sort($lockIds);
+            foreach ($lockIds as $lockId) {
+                $lock = $db->prepare('SELECT id FROM properties WHERE id = ?' . ($sqliteImmediate ? '' : ' FOR UPDATE'));
+                $lock->execute([$lockId]);
+                if (!$lock->fetchColumn()) {
+                    throw new DomainException('Ferienwohnung nicht gefunden.', 404);
+                }
+            }
+            $current = $db->prepare('SELECT property_id FROM bookings WHERE id = ?');
+            $current->execute([$bookingId]);
+            $lockedPropertyId = $current->fetchColumn();
+            if ($lockedPropertyId === false) {
+                throw new DomainException('Buchung nicht gefunden.', 404);
+            }
+            if ((int)$lockedPropertyId !== (int)$currentPropertyId) {
+                throw new DomainException('Die Buchung wurde zwischenzeitlich geändert. Bitte erneut laden.', 409);
+            }
+            $exists = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND booking_number = ? AND id <> ?');
+            $exists->execute([$propertyId, $number, $bookingId]);
+            if ($exists->fetchColumn()) {
+                throw new DomainException('Diese Buchungsnummer ist für diese Ferienwohnung bereits vorhanden.', 409);
+            }
+            $block = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
+            $block->execute([$propertyId, $departure, $arrival]);
+            if ($block->fetchColumn()) {
+                throw new DomainException('Der Zeitraum überschneidet sich mit einer Kalendersperrung.', 409);
+            }
+            // Halboffenes Intervall [Anreise, Abreise) wie beim Import; die
+            // eigene Buchung wird ausgeschlossen, sonst wäre sie uneditierbar.
+            $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND id <> ? AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
+            $overlap->execute([$propertyId, $bookingId, $departure, $arrival]);
+            $conflict = $overlap->fetch();
+            if ($conflict) {
+                $formatDate = static fn(string $date): string => (new DateTimeImmutable($date))->format('d.m.Y');
+                throw new DomainException(sprintf(
+                    'Der Zeitraum überschneidet sich mit der bestehenden Buchung „%s“ (%s bis %s) für diese Ferienwohnung.',
+                    $conflict['booking_number'],
+                    $formatDate($conflict['arrival']),
+                    $formatDate($conflict['departure'])
+                ), 409);
+            }
+            $update = $db->prepare('UPDATE bookings SET property_id = ?, booking_number = ?, guest_name = ?, platform = ?, arrival = ?, departure = ?, amount = ?, fees = ?, payout = ? WHERE id = ?');
+            $update->execute([$propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout, $bookingId]);
+            $saved = $db->prepare('SELECT b.id, b.property_id, p.name AS property_name, b.booking_number, b.guest_name, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.id = ?');
+            $saved->execute([$bookingId]);
+            $booking = $saved->fetch();
+            if ($sqliteImmediate) {
+                $db->exec('COMMIT');
+            } else {
+                $db->commit();
+            }
+        } catch (Throwable $error) {
+            if ($sqliteImmediate) {
+                $db->exec('ROLLBACK');
+            } elseif ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+        respond(['ok' => true, 'booking' => $booking]);
+    }
+
     if ($path === '/bookings/import' && $method === 'POST') {
         $input = request_data();
         $rows = $input['bookings'] ?? null;
