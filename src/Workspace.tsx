@@ -509,21 +509,22 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   };
   useEffect(() => {
     const query = helpQuery.trim().toLowerCase();
-    if (!helpSearchOpen || query.length < 2) { setContentHits([]); return; }
+    if (!helpSearchOpen || selectedTenant === null || query.length < 2) { setContentHits([]); return; }
     let active = true;
     const local: { label: string; detail: string; destination: HelpDestination }[] = [
-      ...transactions.filter((t) => `${t.description} ${t.category} ${(t.labels ?? []).join(' ')}`.toLowerCase().includes(query)).slice(0, 4)
-        .map((t) => ({ label: t.description || t.category, detail: `Finanzeintrag · ${t.category}`, destination: 'finances' as HelpDestination })),
       ...properties.filter((property) => property.name.toLowerCase().includes(query)).slice(0, 3)
         .map((property) => ({ label: property.name, detail: 'Ferienwohnung', destination: 'properties' as HelpDestination })),
     ];
     setContentHits(local);
     Promise.all([
+      api<{ transactions: { description: string; category: string; labels?: string[] }[] }>('/transactions?export=1').catch(() => ({ transactions: [] })),
       api<{ bookings: { guest_name: string; booking_number: string; property_name: string }[] }>('/bookings').catch(() => ({ bookings: [] })),
       api<{ documents: { original_name: string; description: string | null }[] }>('/documents').catch(() => ({ documents: [] })),
-    ]).then(([bookingData, documentData]) => {
+    ]).then(([transactionData, bookingData, documentData]) => {
       if (!active) return;
       setContentHits([...local,
+        ...transactionData.transactions.filter((t) => `${t.description} ${t.category} ${(t.labels ?? []).join(' ')}`.toLowerCase().includes(query)).slice(0, 4)
+          .map((t) => ({ label: t.description || t.category, detail: `Finanzeintrag · ${t.category}`, destination: 'finances' as HelpDestination })),
         ...bookingData.bookings.filter((b) => `${b.guest_name} ${b.booking_number}`.toLowerCase().includes(query)).slice(0, 4)
           .map((b) => ({ label: b.guest_name || b.booking_number, detail: `Buchung · ${b.booking_number} · ${b.property_name}`, destination: 'bookings' as HelpDestination })),
         ...documentData.documents.filter((d) => `${d.original_name} ${d.description ?? ''}`.toLowerCase().includes(query)).slice(0, 4)
@@ -531,7 +532,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
       ]);
     });
     return () => { active = false; };
-  }, [helpQuery, helpSearchOpen, properties, transactions]);
+  }, [helpQuery, helpSearchOpen, properties, selectedTenant]);
   const navigateFromHelp = (destination: HelpDestination) => {
     if (destination === 'tax' || destination === 'tax-travel') {
       setTaxPageRequest((current) => ({ page: destination === 'tax-travel' ? 'travel' : 'overview', revision: current.revision + 1 }));

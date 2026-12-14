@@ -37,7 +37,10 @@ if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($m
     if ($method === 'GET') {
         $query = $db->prepare('SELECT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ?');
         $query->execute([$tenantId]);
-        $labels = array_values(array_unique($query->fetchAll(PDO::FETCH_COLUMN), SORT_STRING));
+        $labels = [];
+        foreach ($query->fetchAll(PDO::FETCH_COLUMN) as $tenantLabel) {
+            if (!in_array(mb_strtolower($tenantLabel), array_map('mb_strtolower', $labels), true)) $labels[] = $tenantLabel;
+        }
         sort($labels, SORT_STRING);
         respond(['labels' => $labels]);
     }
@@ -87,7 +90,10 @@ if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($m
         }
         $query = $db->prepare('SELECT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? ORDER BY tl.label');
         $query->execute([$tenantId]);
-        $labels = array_values(array_unique($query->fetchAll(PDO::FETCH_COLUMN), SORT_STRING));
+        $labels = [];
+        foreach ($query->fetchAll(PDO::FETCH_COLUMN) as $tenantLabel) {
+            if (!in_array(mb_strtolower($tenantLabel), array_map('mb_strtolower', $labels), true)) $labels[] = $tenantLabel;
+        }
         sort($labels, SORT_STRING);
         respond(['ok' => true, 'labels' => $labels]);
     }

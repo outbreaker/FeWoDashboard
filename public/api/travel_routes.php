@@ -135,7 +135,8 @@ if ($path === '/trips' && $method === 'POST') {
         $query = $db->prepare('SELECT p.address, o.origin_address FROM properties p LEFT JOIN property_travel_origins o ON o.property_id = p.id AND o.user_id = ? WHERE p.id = ?');
         $query->execute([$userId, $propertyId]);
         $addresses = $query->fetch();
-        if (!$addresses['address'] || !$addresses['origin_address']) respond(['error' => 'Wohnungsadresse und persönliche Startadresse fehlen.'], 422);
+        if ($source === 'route' && (!$addresses['address'] || !$addresses['origin_address'])) respond(['error' => 'Wohnungsadresse und persönliche Startadresse fehlen.'], 422);
+        $addresses = ['origin_address' => $addresses['origin_address'] ?? '', 'address' => $addresses['address'] ?? ''];
     }
     if ($source === 'route') {
         if ($sourceTrip !== null) {

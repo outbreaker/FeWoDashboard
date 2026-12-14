@@ -29,6 +29,21 @@ function transaction_input_labels(array $input, array $existingLabels = []): ?ar
     return $labels;
 }
 
+function canonical_tenant_labels(PDO $db, int $propertyId, array $labels): array
+{
+    if ($labels === []) return $labels;
+    $query = $db->prepare('SELECT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = (SELECT tenant_id FROM properties WHERE id = ?) ORDER BY tl.label');
+    $query->execute([$propertyId]);
+    $existing = [];
+    foreach ($query->fetchAll(PDO::FETCH_COLUMN) as $label) $existing[mb_strtolower($label)] ??= $label;
+    $canonical = [];
+    foreach ($labels as $label) {
+        $mapped = $existing[mb_strtolower($label)] ?? $label;
+        if (!in_array(mb_strtolower($mapped), array_map('mb_strtolower', $canonical), true)) $canonical[] = $mapped;
+    }
+    return $canonical;
+}
+
 function replace_transaction_labels(PDO $db, int $transactionId, array $labels): void
 {
     $db->prepare('DELETE FROM transaction_labels WHERE transaction_id = ?')->execute([$transactionId]);
@@ -111,7 +126,10 @@ function handle_transaction_list_routes(string $path, string $method, PDO $db, a
         $labelQuery .= ' GROUP BY tl.label, year ORDER BY tl.label, year';
         $labelStatement = $db->prepare($labelQuery);
         $labelStatement->execute($labelParams);
-        $availableLabels = $db->query("SELECT DISTINCT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY tl.label")->fetchAll(PDO::FETCH_COLUMN);
+        $availableLabels = [];
+        foreach ($db->query("SELECT DISTINCT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id WHERE t.property_id IN ({$visiblePropertySql}) ORDER BY tl.label")->fetchAll(PDO::FETCH_COLUMN) as $availableLabel) {
+            if (!in_array(mb_strtolower($availableLabel), array_map('mb_strtolower', $availableLabels), true)) $availableLabels[] = $availableLabel;
+        }
         respond(['transactions' => $transactions, 'label_totals' => $labelStatement->fetchAll(), 'available_labels' => $availableLabels]);
     }
 }
@@ -133,6 +151,8 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             respond(['error' => 'Bitte prüfen Sie Datum, Betrag, Kategorie und Label.'], 422);
         }
         require_property_access($db, $user, (int)$propertyId, 'edit');
+        $labels = canonical_tenant_labels($db, (int)$propertyId, $labels);
+        $label = $labels[0] ?? '';
         $documentId = null;
         if (array_key_exists('document_id', $input)) {
             $documentId = filter_var($input['document_id'], FILTER_VALIDATE_INT);
@@ -203,6 +223,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         $existingLabelsQuery->execute([$transactionId]);
         $existingLabels = $existingLabelsQuery->fetchAll(PDO::FETCH_COLUMN);
         $labels = transaction_input_labels($input, $existingLabels);
+        if ($labels !== null) $labels = canonical_tenant_labels($db, (int)$propertyId, $labels);
         $label = $labels === null ? null : ($labels[0] ?? '');
         if ((int)$existingPropertyId !== (int)$propertyId) {
             $documentLink = $db->prepare('SELECT 1 FROM document_transactions WHERE transaction_id = ?');
