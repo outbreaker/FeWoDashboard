@@ -60,25 +60,25 @@ if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($m
         if ($label === $newLabel) {
             respond(['ok' => true]);
         }
-        $exact = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY tl.label = BINARY ?' : 'tl.label = ? COLLATE BINARY';
         $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $db->beginTransaction();
         try {
-            $query = $db->prepare("SELECT t.id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? AND EXISTS (SELECT 1 FROM transaction_labels tl WHERE tl.transaction_id = t.id AND $exact)$lock");
+            $query = $db->prepare("SELECT t.id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? AND EXISTS (SELECT 1 FROM transaction_labels tl WHERE tl.transaction_id = t.id AND LOWER(tl.label) = LOWER(?))$lock");
             $query->execute([$tenantId, $label]);
             $ids = $query->fetchAll(PDO::FETCH_COLUMN);
-            $destination = $db->prepare('SELECT 1 FROM transaction_labels WHERE transaction_id = ? AND label = ?');
-            $rename = $db->prepare('UPDATE transaction_labels SET label = ? WHERE transaction_id = ? AND ' . ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY label = BINARY ?' : 'label = ? COLLATE BINARY'));
-            $delete = $db->prepare('DELETE FROM transaction_labels WHERE transaction_id = ? AND ' . ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY label = BINARY ?' : 'label = ? COLLATE BINARY'));
+            $variants = $db->prepare('SELECT MIN(position) FROM transaction_labels WHERE transaction_id = ? AND LOWER(label) = LOWER(?)');
+            $destination = $db->prepare('SELECT 1 FROM transaction_labels WHERE transaction_id = ? AND LOWER(label) = LOWER(?) AND LOWER(label) <> LOWER(?)');
+            $delete = $db->prepare('DELETE FROM transaction_labels WHERE transaction_id = ? AND LOWER(label) = LOWER(?)');
+            $insert = $db->prepare('INSERT INTO transaction_labels (transaction_id, label, position) VALUES (?, ?, ?)');
             $first = $db->prepare('SELECT label FROM transaction_labels WHERE transaction_id = ? ORDER BY position, label LIMIT 1');
             $update = $db->prepare('UPDATE transactions SET label = ? WHERE id = ?');
             foreach ($ids as $id) {
-                $destination->execute([$id, $newLabel]);
-                if ($destination->fetchColumn() !== false) {
-                    $delete->execute([$id, $label]);
-                } elseif ($label !== $newLabel) {
-                    $rename->execute([$newLabel, $id, $label]);
-                }
+                $variants->execute([$id, $label]);
+                $position = $variants->fetchColumn();
+                $destination->execute([$id, $newLabel, $label]);
+                $exists = $destination->fetchColumn() !== false;
+                $delete->execute([$id, $label]);
+                if (!$exists) $insert->execute([$id, $newLabel, $position === false || $position === null ? 0 : (int)$position]);
                 $first->execute([$id]);
                 $remaining = $first->fetchColumn();
                 $update->execute([$remaining === false ? '' : $remaining, $id]);
@@ -97,14 +97,13 @@ if (preg_match('#^/tenants/(\d+)/labels$#', $path, $labelMatches) && in_array($m
         sort($labels, SORT_STRING);
         respond(['ok' => true, 'labels' => $labels]);
     }
-    $exact = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY tl.label = BINARY ?' : 'tl.label = ? COLLATE BINARY';
     $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $db->beginTransaction();
     try {
-        $query = $db->prepare("SELECT t.id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? AND EXISTS (SELECT 1 FROM transaction_labels tl WHERE tl.transaction_id = t.id AND $exact)$lock");
+        $query = $db->prepare("SELECT t.id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE p.tenant_id = ? AND EXISTS (SELECT 1 FROM transaction_labels tl WHERE tl.transaction_id = t.id AND LOWER(tl.label) = LOWER(?))$lock");
         $query->execute([$tenantId, $label]);
         $ids = $query->fetchAll(PDO::FETCH_COLUMN);
-        $delete = $db->prepare("DELETE FROM transaction_labels WHERE transaction_id = ? AND " . ($db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? 'BINARY label = BINARY ?' : 'label = ? COLLATE BINARY'));
+        $delete = $db->prepare('DELETE FROM transaction_labels WHERE transaction_id = ? AND LOWER(label) = LOWER(?)');
         $first = $db->prepare('SELECT label FROM transaction_labels WHERE transaction_id = ? ORDER BY position, label LIMIT 1');
         $update = $db->prepare('UPDATE transactions SET label = ? WHERE id = ?');
         foreach ($ids as $id) {
