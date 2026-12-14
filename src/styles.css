@@ -812,6 +812,7 @@ input::placeholder { color: #aeb7b0; }
    erste Spalte bleibt als Beschriftung sichtbar. */
 @media (max-width: 760px) {
   .table-scroll { overflow-x: auto; }
-  .table-scroll table { border-collapse: separate; border-spacing: 0; min-width: 560px; }
-  .table-scroll th:first-child, .table-scroll td:first-child { position: sticky; left: 0; z-index: 1; display: table-cell; background: var(--surface); }
+  .table-scroll table:not(.transaction-table) { border-collapse: separate; border-spacing: 0; min-width: 560px; }
+  .table-scroll .transaction-table { min-width: 0; width: 100%; }
+  .table-scroll table:not(.transaction-table) th:first-child, .table-scroll table:not(.transaction-table) td:first-child { position: sticky; left: 0; z-index: 1; display: table-cell; background: var(--surface); }
 }
