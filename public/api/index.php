@@ -1425,13 +1425,20 @@ try {
             || mb_strlen($description) > 255 || !in_array($usageType, ['own_use', 'unavailable'], true)) {
             respond(['error' => 'Bitte prüfen Sie Zeitraum und Beschreibung der Sperrung.'], 422);
         }
-        $db->beginTransaction();
+        // Gleiches Lock-Protokoll wie Buchungs-Import/-Edit: SQLite BEGIN
+        // IMMEDIATE, sonst Property-Zeile FOR UPDATE, damit Prüfung und
+        // Insert gegen parallele Buchungsänderungen atomar sind.
+        $sqliteImmediate = getenv('DB_DRIVER') === 'sqlite';
+        if ($sqliteImmediate) {
+            $db->exec('BEGIN IMMEDIATE');
+        } else {
+            $db->beginTransaction();
+        }
         try {
-            $lock = $db->prepare('SELECT id FROM properties WHERE id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
+            $lock = $db->prepare('SELECT id FROM properties WHERE id = ?' . ($sqliteImmediate ? '' : ' FOR UPDATE'));
             $lock->execute([$propertyId]);
             if (!$lock->fetch()) {
-                $db->rollBack();
-                respond(['error' => 'Ferienwohnung nicht gefunden.'], 404);
+                throw new DomainException('Ferienwohnung nicht gefunden.', 404);
             }
             require_property_access($db, $user, (int)$propertyId, 'edit');
             $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? LIMIT 1');
@@ -1439,15 +1446,20 @@ try {
             $blockConflict = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
             $blockConflict->execute([$propertyId, $endDate, $startDate]);
             if ($bookingConflict->fetchColumn() || $blockConflict->fetchColumn()) {
-                $db->rollBack();
-                respond(['error' => 'Der Zeitraum überschneidet sich mit einer Buchung oder bestehenden Sperrung.'], 409);
+                throw new DomainException('Der Zeitraum überschneidet sich mit einer Buchung oder bestehenden Sperrung.', 409);
             }
             $insert = $db->prepare('INSERT INTO calendar_blocks (user_id, property_id, start_date, end_date, description, usage_type) VALUES (?, ?, ?, ?, ?, ?)');
             $insert->execute([$userId, $propertyId, $startDate, $endDate, $description, $usageType]);
             $id = (int)$db->lastInsertId();
-            $db->commit();
+            if ($sqliteImmediate) {
+                $db->exec('COMMIT');
+            } else {
+                $db->commit();
+            }
         } catch (Throwable $error) {
-            if ($db->inTransaction()) {
+            if ($sqliteImmediate) {
+                $db->exec('ROLLBACK');
+            } elseif ($db->inTransaction()) {
                 $db->rollBack();
             }
             throw $error;

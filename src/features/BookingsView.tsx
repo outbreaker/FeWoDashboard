@@ -240,7 +240,7 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
     </div>
     <div className="form-row"><label>Gastname<input name="guest_name" maxLength={160} defaultValue={initialBooking?.guest_name ?? ''} /></label><label>Plattform<input name="platform" defaultValue={initialBooking?.platform ?? 'Direktbuchung'} maxLength={80} /></label></div>
     <div className="form-row"><label>Gesamtbetrag (€)<CurrencyInput name="amount" min="0" required defaultValue={initialBooking?.amount} /></label><label>Gebühren (€)<CurrencyInput name="fees" min="0" defaultValue={initialBooking?.fees ?? '0'} /></label></div>
-    <label>Auszahlung (€), optional<CurrencyInput name="payout" min="0" defaultValue={initialBooking && Number(initialBooking.payout) > 0 ? initialBooking.payout : undefined} /></label>
+    <label>Auszahlung (€), optional<CurrencyInput name="payout" min="0" defaultValue={initialBooking ? initialBooking.payout : undefined} /></label>
     <p className="feature-note">Die Buchung wird in der Reservierungsliste erfasst. Eine bezahlte Einnahme muss separat unter „Einnahmen &amp; Ausgaben“ gebucht werden.</p>
     {(formError || conflict) && <p className="form-error booking-form-error" role="alert">{formError || `Der Zeitraum überschneidet sich mit ${conflict!.label} (${formatDate(conflict!.start)} bis ${formatDate(conflict!.end)}).`}</p>}
     <button className="button button-dark full-width" disabled={loading || !arrival || !departure || Boolean(conflict)}>{loading ? 'Speichern …' : initialBooking ? 'Änderungen speichern' : 'Buchung speichern'}</button>
