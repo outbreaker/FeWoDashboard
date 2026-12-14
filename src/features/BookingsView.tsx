@@ -67,7 +67,8 @@ export default function BookingsView({ properties, selectedProperty, month, year
     if (!editingBooking) return 'Keine Buchung ausgewählt.';
     setLoading(true); setMessage('');
     try {
-      await api(`/bookings/${editingBooking.id}`, 'PUT', values);
+      const updated = await api<{ booking: Booking }>(`/bookings/${editingBooking.id}`, 'PUT', values);
+      setBookings((current) => current.map((booking) => booking.id === updated.booking.id ? updated.booking : booking));
       setMessage(`Buchung ${values.booking_number} wurde aktualisiert.`);
       setPropertyId(String(values.property_id));
       setEditingBooking(null);
