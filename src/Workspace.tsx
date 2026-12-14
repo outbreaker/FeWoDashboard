@@ -511,6 +511,8 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     const query = helpQuery.trim().toLowerCase();
     if (!helpSearchOpen || selectedTenant === null || query.length < 2) { setContentHits([]); return; }
     let active = true;
+    const timer = window.setTimeout(() => { if (active) void loadContentHits(); }, 300);
+    const loadContentHits = async () => {
     const local: { label: string; detail: string; destination: HelpDestination }[] = [
       ...properties.filter((property) => property.name.toLowerCase().includes(query)).slice(0, 3)
         .map((property) => ({ label: property.name, detail: 'Ferienwohnung', destination: 'properties' as HelpDestination })),
@@ -531,7 +533,8 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
           .map((d) => ({ label: d.original_name, detail: 'Dokument', destination: 'documents' as HelpDestination })),
       ]);
     });
-    return () => { active = false; };
+    };
+    return () => { active = false; window.clearTimeout(timer); };
   }, [helpQuery, helpSearchOpen, properties, selectedTenant]);
   const navigateFromHelp = (destination: HelpDestination) => {
     if (destination === 'tax' || destination === 'tax-travel') {
