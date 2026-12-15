@@ -1281,6 +1281,34 @@ try {
         if (!is_array($rows) || count($rows) < 1 || count($rows) > 5000) {
             respond(['error' => 'Der Import muss zwischen 1 und 5000 Buchungen enthalten.'], 422);
         }
+        // Erst alle Zeilen validieren und Wohnungen autorisieren, bevor Locks
+        // genommen werden: Sonst könnte ein Nutzer ohne Schreibrecht fremde
+        // Property-Zeilen sperren und legitime Schreibzugriffe blockieren.
+        $authorizedPropertyIds = [];
+        foreach ($rows as $booking) {
+            if (!is_array($booking)) {
+                respond(['error' => 'Ungültige Buchungszeile.'], 422);
+            }
+            $candidateId = filter_var($booking['property_id'] ?? null, FILTER_VALIDATE_INT);
+            $candidateNumber = trim((string)($booking['booking_number'] ?? ''));
+            $candidateArrival = $booking['arrival'] ?? '';
+            $candidateDeparture = $booking['departure'] ?? '';
+            $candidateAmount = filter_var($booking['amount'] ?? 0, FILTER_VALIDATE_FLOAT);
+            $candidateFees = filter_var($booking['fees'] ?? 0, FILTER_VALIDATE_FLOAT);
+            $candidatePayout = filter_var($booking['payout'] ?? 0, FILTER_VALIDATE_FLOAT);
+            if (!$candidateId || $candidateNumber === '' || mb_strlen($candidateNumber) > 160
+                || !valid_date($candidateArrival) || !valid_date($candidateDeparture) || $candidateDeparture <= $candidateArrival
+                || mb_strlen(trim((string)($booking['platform'] ?? ''))) > 80
+                || mb_strlen(trim((string)($booking['guest_name'] ?? ''))) > 160
+                || $candidateAmount === false || $candidateAmount < 0 || $candidateFees === false || $candidateFees < 0
+                || $candidatePayout === false || $candidatePayout < 0) {
+                respond(['error' => 'Eine Buchungszeile enthält ungültige Werte.'], 422);
+            }
+            $authorizedPropertyIds[(int)$candidateId] = true;
+        }
+        foreach (array_keys($authorizedPropertyIds) as $authorizedPropertyId) {
+            require_property_access($db, $user, $authorizedPropertyId, 'edit');
+        }
         // SQLite kennt kein SELECT ... FOR UPDATE: BEGIN IMMEDIATE serialisiert
         // parallele Importe, damit die Überschneidungsprüfung konsistent bleibt.
         $sqliteImmediate = getenv('DB_DRIVER') === 'sqlite';
@@ -1295,14 +1323,7 @@ try {
             // Alle betroffenen Wohnungen vorab in sortierter Reihenfolge sperren
             // (wie beim Buchungs-Edit), damit parallele Mehr-Wohnungs-Schreibzugriffe
             // keine Deadlocks durch unterschiedliche Lock-Reihenfolge erzeugen.
-            $importPropertyIds = [];
-            foreach ($rows as $booking) {
-                if (is_array($booking)) {
-                    $candidate = filter_var($booking['property_id'] ?? null, FILTER_VALIDATE_INT);
-                    if ($candidate) $importPropertyIds[] = (int)$candidate;
-                }
-            }
-            $importPropertyIds = array_values(array_unique($importPropertyIds));
+            $importPropertyIds = array_keys($authorizedPropertyIds);
             sort($importPropertyIds);
             foreach ($importPropertyIds as $importPropertyId) {
                 $preLock = $db->prepare('SELECT id FROM properties WHERE id = ?' . ($sqliteImmediate ? '' : ' FOR UPDATE'));
