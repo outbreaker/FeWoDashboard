@@ -74,6 +74,11 @@ try {
     ['calendar block create', /formElement\.reset\(\);[\s\S]{0,200}?onRefresh\(\);/],
     ['calendar block change', /calendar\/blocks\/[\s\S]{0,200}?onRefresh\(\);/],
   ]) assert.match(bookingsSource, pattern, `${path} refreshes the workspace and clears stale errors`);
+  // Issue #165: Buchung bearbeiten (Dialog vorbefüllt, eigene Nächte frei).
+  assert.match(bookingsSource, /Buchung bearbeiten/, 'booking edit dialog exists');
+  assert.match(bookingsSource, /api<\{ booking: Booking \}>\(`\/bookings\/\$\{editingBooking\.id\}`, 'PUT', values\)/, 'booking edit uses PUT endpoint');
+  assert.match(bookingsSource, /booking\.id !== initialBooking\?\.id/, 'picker excludes the booking being edited');
+  assert.match(bookingsSource, /wurde aktualisiert\.[\s\S]{0,200}?onRefresh\(\);/, 'booking edit refreshes the workspace');
   const workspaceSource = await readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspaceSource, /const loadData = useCallback\(async \(\) => \{[\s\S]{0,300}?setError\(''\);/, 'workspace refresh clears the global error banner');
   // Issue #160 Sammel-Fixes

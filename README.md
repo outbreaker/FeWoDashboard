@@ -75,7 +75,7 @@ Beim Schließen eines Repository-PRs – unabhängig davon, ob er gemergt wurde 
 - Optional konfigurierter OAuth-Login via Google und Microsoft; Redirect-URLs: `/api/oauth/google/callback` und `/api/oauth/microsoft/callback`
 - Mandantenbezogene Ferienwohnungen sowie Einnahmen- und Ausgabenerfassung mit mehreren optionalen Labels; ein ausgewähltes Label filtert die Buchungen und die Jahreswerte direkt in der Finanzübersicht, mit zusätzlicher Summe aller zugehörigen Buchungsbeträge über alle Jahre. Bestehende Labels werden beim Tippen vorgeschlagen und können als Chips mit × entfernt werden
 - Kreditverwaltung mit Tilgungsplan und Sondertilgungen; regelmäßige Ausgaben mit monatlichem, vierteljährlichem, halbjährlichem oder jährlichem Intervall
-- Buchungsimport aus CSV/XLSX mit Dublettenerkennung und Belegungskalender; überschneidende Buchungen derselben Ferienwohnung werden abgelehnt (Abreise = nächste Anreise ist erlaubt)
+- Buchungsimport aus CSV/XLSX mit Dublettenerkennung und Belegungskalender; überschneidende Buchungen derselben Ferienwohnung werden abgelehnt (Abreise = nächste Anreise ist erlaubt); bestehende Buchungen lassen sich in der Buchungsliste bearbeiten (Gast, Zeitraum, Beträge, auch Wechsel der Ferienwohnung) mit derselben Überschneidungsprüfung
 - Geschützte Dokumentablage außerhalb des Web-Roots (PDF/JPG/PNG/XLSX/DOCX), Dublettenerkennung pro Ferienwohnung und Löschen mit Bearbeitungsrechten
 - AfA-, Grundsteuer- und EÜR-Übersicht
 - Flexible Diagramme für Tages-/Wochen-/Monats-/Quartals-/Jahresgruppen, Balken/Linie sowie historische und saisonale Prognosen mit Jahresübersicht für das laufende und bis zu vier Folgejahre
