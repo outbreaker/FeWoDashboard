@@ -90,6 +90,19 @@ try {
   assert.doesNotMatch(travelSource, /disabled=\{busy \|\| \(!tripTemplate && !ready\)/, 'manual km does not require addresses');
   const documentsSource = await readFile(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8');
   assert.match(documentsSource, /Dokumente durchsuchen/, 'document search exists');
+  // Issue #166: Ladezustände, Escape, Suche, Scroll, Texte, mobile Tabellen.
+  assert.match(documentsSource, /documentsLoaded \?/, 'documents show loading instead of empty');
+  assert.match(loansSource, /loansLoaded \?/, 'loans show loading instead of empty');
+  assert.match(bookingsSource, /bookingsLoaded \?/, 'bookings show loading instead of empty');
+  assert.match(bookingsSource, /syncPayout/, 'payout follows amount minus fees');
+  assert.match(bookingsSource, /scrollToOverview/, 'booking save scrolls to overview');
+  const sharedSource = await readFile(new URL('../src/features/shared.tsx', import.meta.url), 'utf8');
+  assert.match(sharedSource, /event\.key === 'Escape'/, 'modal closes on Escape');
+  assert.match(travelSource, /tripFormValid/, 'trip save disabled until valid');
+  assert.match(travelSource, /bei manuellen Kilometern optional/, 'origin optional for manual km');
+  assert.match(workspaceSource, /contentSearching/, 'search shows searching state');
+  assert.match(workspaceSource, /window\.scrollTo\(\{ top: 0 \}\)/, 'view change scrolls to top');
+  assert.match(stylesSource, /tenant-label-modal table \{ min-width: 0/, 'label dialog fits mobile');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();

@@ -4,7 +4,7 @@ import { categorySymbol } from '../categoryIcons';
 import CurrencyInput from '../CurrencyInput';
 import LabelInput from '../LabelInput';
 import { DocumentRecord } from './documentTypes';
-import { EmptyFeature, FeatureHeading, Modal, errorText, propertyParam, today } from './shared';
+import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propertyParam, today } from './shared';
 
 const invoiceCategories = ['Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Sonstige Kosten'];
 interface InvoiceSuggestion { amount: number; date: string | null; description: string | null; source: string }
@@ -12,6 +12,7 @@ interface InvoiceSuggestion { amount: number; date: string | null; description: 
 export default function DocumentsView({ properties, selectedProperty, onError, onRefresh, notificationDocumentId, onNotificationDocumentOpened }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void; onRefresh: () => void; notificationDocumentId: number | null; onNotificationDocumentOpened: () => void }) {
   const editableProperties = properties.filter((property) => property.can_edit);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [documentsLoaded, setDocumentsLoaded] = useState(false);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -25,17 +26,19 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
   const visibleDocuments = documents.filter((document) => !documentQuery.trim() || `${document.original_name} ${document.document_type} ${document.description ?? ''}`.toLowerCase().includes(documentQuery.trim().toLowerCase()));
   useEffect(() => {
     let active = true;
+    setDocumentsLoaded(false);
     api<{ documents: DocumentRecord[] }>(`/documents${propertyParam(selectedProperty)}`)
       .then((result) => {
         if (!active) return;
         setDocuments(result.documents);
+        setDocumentsLoaded(true);
         if (notificationDocumentId !== null) {
           const target = result.documents.find((document) => document.id === notificationDocumentId);
           if (target) setDetailDocument(target);
           onNotificationDocumentOpened();
         }
       })
-      .catch((error: unknown) => { if (active) onError(errorText(error)); });
+      .catch((error: unknown) => { if (active) { setDocumentsLoaded(true); onError(errorText(error)); } });
     return () => { active = false; };
   }, [notificationDocumentId, onError, onNotificationDocumentOpened, refresh, selectedProperty]);
   const upload = async (event: FormEvent<HTMLFormElement>) => {
@@ -102,19 +105,19 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
     <FeatureHeading eyebrow="ARCHIV" title="Dokumente" description="Belege und Unterlagen privat je Ferienwohnung ablegen. Der Monatsfilter oben gilt hier nicht – angezeigt werden alle Dokumente der gewählten Wohnung." />
     <article className="panel feature-card">{editableProperties.length > 0 ? <form className="document-upload-form" onSubmit={upload}><label>Ferienwohnung<select name="property_id" required value={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} onChange={(event) => setPropertyId(event.target.value)}><option value="">Bitte wählen</option>{editableProperties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label><label>Dokumenttyp<select name="document_type"><option>Rechnung</option><option>Kreditvertrag</option><option>Versicherung</option><option>Nebenkosten</option><option>Kaufvertrag</option><option>Steuerunterlage</option><option>Sonstiges</option></select></label><label>Datum<input name="document_date" type="date" /></label><label>Beschreibung<input name="description" maxLength={500} placeholder="Optional" /></label><label>Datei (PDF, JPG, PNG, XLSX, DOCX)<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" required /></label><button className="button button-dark" disabled={busy}>{busy ? 'Lädt hoch …' : 'Dokument hochladen'}</button></form> : <p className="feature-note">Zum Hochladen benötigst du Bearbeitungsrechte für eine Ferienwohnung.</p>}<p className="feature-note">Maximale Dateigröße: 10 MB. Dateien werden geschützt gespeichert und können nur mit entsprechender Berechtigung geladen werden.</p></article>
     <article className="panel feature-card">
-      <div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{visibleDocuments.length} {visibleDocuments.length === 1 ? 'Dokument' : 'Dokumente'}</h2></div><input type="search" aria-label="Dokumente durchsuchen" placeholder="Dokumente durchsuchen …" value={documentQuery} onChange={(event) => setDocumentQuery(event.target.value)} /></div>
-      {visibleDocuments.length === 0 ? <EmptyFeature text={documents.length === 0 ? 'Noch keine Dokumente hochgeladen.' : 'Kein Dokument passt zur Suche.'} /> : <div className="document-list">{visibleDocuments.map((document) => <div className="document-row" key={document.id}>
+      <div className="panel-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documentsLoaded ? `${visibleDocuments.length} ${visibleDocuments.length === 1 ? 'Dokument' : 'Dokumente'}` : 'Dokumente'}</h2></div><input type="search" aria-label="Dokumente durchsuchen" placeholder="Dokumente durchsuchen …" value={documentQuery} onChange={(event) => setDocumentQuery(event.target.value)} /></div>
+      {!documentsLoaded ? <LoadingFeature text="Dokumente werden geladen …" /> : visibleDocuments.length === 0 ? <EmptyFeature text={documents.length === 0 ? 'Noch keine Dokumente hochgeladen.' : 'Kein Dokument passt zur Suche.'} /> : <div className="document-list">{visibleDocuments.map((document) => <div className="document-row" key={document.id}>
         <button type="button" className="document-open" onClick={() => setDetailDocument(document)}>
           <span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span>
-          <span className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date || 'ohne Datum'}</small>{document.transaction_kind && <small>{document.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · <span aria-hidden="true">{categorySymbol(document.transaction_category ?? '')}</span> {document.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(document.transaction_amount))}</small>}</span>
+          <span className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${document.document_date}T12:00:00`)) : 'ohne Datum'}</small>{document.transaction_kind && <small>{document.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · <span aria-hidden="true">{categorySymbol(document.transaction_category ?? '')}</span> {document.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(document.transaction_amount))}</small>}</span>
           {document.transaction_kind && <span className="document-booked" role="img" title={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'} aria-label={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'}>✓ €</span>}
         </button>
         {canRead(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void readInvoice(document)}>{reading === document.id ? 'Liest …' : 'Betrag erkennen'}</button>}
-        <a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Download ↓</a>
+        <a className="text-button" href={apiUrl(`/documents/${document.id}/download`)}>Herunterladen ↓</a>
         {canEdit(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void deleteDocument(document)}>Löschen</button>}
       </div>)}</div>}
       {saved && <p className="success-message" role="status">{saved}</p>}
-      {detailDocument && <Modal title="Dokumentdetails" onClose={() => setDetailDocument(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{properties.find((property) => property.id === detailDocument.property_id)?.name ?? 'Unbekannt'}</dd><dt>Dokument</dt><dd>{detailDocument.original_name}</dd><dt>Dokumenttyp</dt><dd>{detailDocument.document_type}</dd><dt>Datum</dt><dd>{detailDocument.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${detailDocument.document_date}T12:00:00`)) : 'Kein Datum hinterlegt'}</dd><dt>Beschreibung</dt><dd>{detailDocument.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailDocument.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailDocument.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailDocument.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailDocument.created_by_name}</span></dd>{detailDocument.transaction_kind && <><dt>Buchung</dt><dd>{detailDocument.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · <span aria-hidden="true">{categorySymbol(detailDocument.transaction_category ?? '')}</span> {detailDocument.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailDocument.transaction_amount))}</dd></>}</dl><div className="feature-actions transaction-detail-actions"><a className="button button-dark" href={apiUrl(`/documents/${detailDocument.id}/download`)}>Download</a><button type="button" className="button button-light" onClick={() => setDetailDocument(null)}>Schließen</button></div></Modal>}
+      {detailDocument && <Modal title="Dokumentdetails" onClose={() => setDetailDocument(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{properties.find((property) => property.id === detailDocument.property_id)?.name ?? 'Unbekannt'}</dd><dt>Dokument</dt><dd>{detailDocument.original_name}</dd><dt>Dokumenttyp</dt><dd>{detailDocument.document_type}</dd><dt>Datum</dt><dd>{detailDocument.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${detailDocument.document_date}T12:00:00`)) : 'Kein Datum hinterlegt'}</dd><dt>Beschreibung</dt><dd>{detailDocument.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailDocument.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailDocument.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailDocument.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailDocument.created_by_name}</span></dd>{detailDocument.transaction_kind && <><dt>Buchung</dt><dd>{detailDocument.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · <span aria-hidden="true">{categorySymbol(detailDocument.transaction_category ?? '')}</span> {detailDocument.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailDocument.transaction_amount))}</dd></>}</dl><div className="feature-actions transaction-detail-actions"><a className="button button-dark" href={apiUrl(`/documents/${detailDocument.id}/download`)}>Herunterladen</a><button type="button" className="button button-light" onClick={() => setDetailDocument(null)}>Schließen</button></div></Modal>}
       {pending && <form key={pending.document.id} className="document-upload-form" onSubmit={confirmExpense}>
         <strong>Erkannten Betrag prüfen: {pending.document.original_name}</strong>
         <label>Buchungsart<select value={transactionKind} onChange={(event) => setTransactionKind(event.target.value === 'income' ? 'income' : 'expense')}><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label>

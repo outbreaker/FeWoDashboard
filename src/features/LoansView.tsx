@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError, euro, Property } from '../api';
 import CurrencyInput from '../CurrencyInput';
-import { EmptyFeature, FeatureHeading, Modal, errorText, propertyParam, today } from './shared';
+import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propertyParam, today } from './shared';
 
 interface LoanExtraPayment { id: number; payment_date: string; amount: string; }
 interface Loan {
@@ -33,6 +33,7 @@ function summarizeLoanSchedule(schedule: LoanScheduleRow[]) {
 export default function LoansView({ properties, selectedProperty, onError }: { properties: Property[]; selectedProperty: string; onError: (message: string) => void }) {
   const editableProperties = properties.filter((property) => property.can_edit);
   const [loans, setLoans] = useState<Loan[]>([]);
+  const [loansLoaded, setLoansLoaded] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [addExtra, setAddExtra] = useState<number | null>(null);
   const [editExtra, setEditExtra] = useState<{ loanId: number; payment: LoanExtraPayment } | null>(null);
@@ -45,7 +46,10 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
   const [scheduleYears, setScheduleYears] = useState<Record<number, string>>({});
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    api<{ loans: Loan[] }>(`/loans${propertyParam(selectedProperty)}`).then((data) => setLoans(data.loans)).catch((error: unknown) => onError(errorText(error)));
+    let active = true;
+    setLoansLoaded(false);
+    api<{ loans: Loan[] }>(`/loans${propertyParam(selectedProperty)}`).then((data) => { if (active) { setLoans(data.loans); setLoansLoaded(true); } }).catch((error: unknown) => { if (active) { setLoansLoaded(true); onError(errorText(error)); } });
+    return () => { active = false; };
   }, [onError, refresh, selectedProperty]);
   const saveLoan = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -104,7 +108,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
   };
   return <section className="feature-stack">
     <FeatureHeading eyebrow="FINANZIERUNG" title="Kredite" description="Tilgungsplan, Zinsanteil und Sondertilgungen je Ferienwohnung." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => { setEditLoan(null); setPaymentMode('repayment'); setShowForm(true); }}>＋ Kredit erfassen</button> : undefined} />
-    {loans.length === 0 ? <EmptyFeature text="Noch keine Kredite erfasst." /> : loans.map((loan) => <article className="panel feature-card" key={loan.id}>
+    {!loansLoaded ? <LoadingFeature text="Kredite werden geladen …" /> : loans.length === 0 ? <EmptyFeature text="Noch keine Kredite erfasst." /> : loans.map((loan) => <article className="panel feature-card" key={loan.id}>
       <div className="feature-card-heading"><div><span className="eyebrow">{loan.property_name}</span><h2>{loan.bank}</h2>{loan.closed_on && <span className="eyebrow">Beendet am {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.closed_on}T12:00:00`))} · {loan.close_reason === 'refinancing' ? 'Umschuldung' : 'Sonderkündigung'}</span>}</div><button className="text-button" onClick={() => setExpanded(expanded === loan.id ? null : loan.id)}>{expanded === loan.id ? 'Plan schließen' : 'Tilgungsplan'} ↓</button></div>
       <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Laufzeitende</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
       <p className="feature-note">{percent(loan.interest_rate)} Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${percent(loan.repayment_rate)} anfängliche Tilgung`} · {loan.term_months ? `Laufzeit ${loan.term_months} Monate` : 'Laufzeit nicht festgelegt'} · {loan.start_date ? `Ratenbeginn ${new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}` : 'Ratenbeginn noch nicht festgelegt'}</p>

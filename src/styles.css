@@ -816,3 +816,25 @@ input::placeholder { color: #aeb7b0; }
   .table-scroll .transaction-table { min-width: 0; width: 100%; }
   .table-scroll table:not(.transaction-table) th:first-child, .table-scroll table:not(.transaction-table) td:first-child { position: sticky; left: 0; z-index: 1; display: table-cell; background: var(--surface); }
 }
+
+/* Issue #166: mobile Tabellen/Dialoge erreichbar, keine Überlagerung. */
+@media (max-width: 760px) {
+  .table-scroll table:not(.transaction-table) th:first-child { z-index: 2; }
+  .table-scroll table:not(.transaction-table) th:first-child,
+  .table-scroll table:not(.transaction-table) td:first-child { box-shadow: 6px 0 8px -6px rgb(0 0 0 / 35%); max-width: 150px; }
+  .admin-section .table-scroll table, .tenant-label-modal table { min-width: 0; width: 100%; }
+  .admin-section .table-scroll th:first-child, .admin-section .table-scroll td:first-child,
+  .tenant-label-modal th:first-child, .tenant-label-modal td:first-child { position: static; box-shadow: none; max-width: none; }
+  .tenant-table-actions { flex-wrap: wrap; justify-content: flex-end; }
+  .tenant-label-modal { width: min(620px, calc(100vw - 24px)); }
+  .modal-backdrop { padding: 12px; }
+  .panel-heading { flex-wrap: wrap; gap: 8px; }
+  .panel-heading h2 { white-space: nowrap; }
+  .panel-heading input[type='search'] { flex: 1 1 160px; min-width: 0; }
+  .help-search-panel { width: min(340px, calc(100vw - 24px)); right: 12px; max-height: calc(100vh - 90px); overflow-y: auto; }
+  .help-search input { box-sizing: border-box; text-overflow: ellipsis; }
+  .main-nav button { min-width: 0; flex: 1 1 0; }
+  .transaction-table th:first-child { width: 96px; }
+  .transaction-copy .transaction-category-label { display: block; font-size: 8px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .table-scroll table td .text-button { white-space: nowrap; }
+}

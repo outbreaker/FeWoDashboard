@@ -31,6 +31,8 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [origin, setOrigin] = useState('');
   const [savedOrigin, setSavedOrigin] = useState('');
   const [trips, setTrips] = useState<Trip[]>([]);
+  const [tripsLoaded, setTripsLoaded] = useState(false);
+  const [tripFormValid, setTripFormValid] = useState(false);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [calculatingRoute, setCalculatingRoute] = useState(false);
@@ -80,10 +82,10 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   }, [openTripRequest]);
   useLayoutEffect(() => {
     let active = true;
-    setPage(0); setTrips([]);
+    setPage(0); setTrips([]); setTripsLoaded(false);
     const query = new URLSearchParams({ year: String(year) });
     if (propertyId) query.set('property_id', propertyId);
-    api<{ trips: Trip[] }>(`/trips?${query}`).then((result) => { if (active) setTrips(result.trips); }).catch((error: unknown) => { if (active) onError(message(error)); });
+    api<{ trips: Trip[] }>(`/trips?${query}`).then((result) => { if (active) { setTrips(result.trips); setTripsLoaded(true); } }).catch((error: unknown) => { if (active) { setTripsLoaded(true); onError(message(error)); } });
     return () => { active = false; };
   }, [onError, propertyId, revision, year, dataRevision, returnRevision]);
   useEffect(() => {
@@ -310,6 +312,15 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     if (tripTemplate) { setSource('auto'); setTripType('round_trip'); }
     setTripTemplate(null);
   };
+  useEffect(() => {
+    if (!showTripForm && !evidenceFor) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (evidenceFor) closeEvidence(); else closeTripForm();
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  });
   const ready = originReady && origin.trim() === savedOrigin && savedOrigin !== '' && property?.address;
   const validRoute = source === 'route' && route && route.propertyId === propertyId && route.address === property?.address && route.provider === routeProvider ? route : null;
   return <>
@@ -326,7 +337,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         <div className="panel-heading"><div><span className="eyebrow">REISEUNTERLAGEN</span><h3>{selectedTrip.evidence.length} Belege / Nachweise</h3></div>{canEditTrip(selectedTrip) && <button className="button button-dark" disabled={busy} onClick={() => openEvidence(selectedTrip)}>+ Beleg/Nachweis</button>}</div>
         {selectedTrip.evidence.length === 0 ? <p className="feature-note">Zu dieser Verwaltungsreise gibt es noch keine Belege oder Nachweise.</p> : <div className="document-list">{selectedTrip.evidence.map((item) => <div className="document-row" key={item.id}>
           <span className="document-icon">{item.evidence_type === 'receipt' ? 'EUR' : 'INFO'}</span>
-          <div className="document-copy"><strong>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {item.description}</strong><small>{item.evidence_date}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name ? ` · ${item.document_name}` : ''}</small></div>
+          <div className="document-copy"><strong>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {item.description}</strong><small>{germanDate(item.evidence_date)}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name ? ` · ${item.document_name}` : ''}</small></div>
           {item.document_id && <a className="text-button" href={apiUrl(`/documents/${item.document_id}/download`)}>Datei öffnen</a>}
           {canEditTrip(selectedTrip) && <button className="text-button" disabled={busy} onClick={() => openEvidence(selectedTrip, item)}>Bearbeiten</button>}
           {canEditTrip(selectedTrip) && <button className="text-button" disabled={busy} onClick={() => void removeEvidence(selectedTrip, item)}>Löschen</button>}
@@ -349,7 +360,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       {property && <p className="feature-note">Ziel: {property.address || 'Bitte Wohnungsadresse unter Ferienwohnungen → Bearbeiten ergänzen.'}</p>}
       <p className="feature-note">Zum Erfassen einer Fahrt oben „Fahrt erfassen“ wählen. Startadressen werden je Benutzer und Wohnung privat gespeichert; Fahrten dienen als Nachweis, nicht als automatisch gebuchte Ausgabe.</p>
       <p className="feature-note">Im Jahresreport stehen alle Fahrten und die Monats-/Jahressummen.</p>
-      <div className="table-scroll travel-table-scroll" role="region" aria-label="Fahrtenliste" tabIndex={0}><table className="travel-table"><thead><tr><th>Hinfahrt</th><th>Rückfahrt</th><th>Wohnung</th><th>Zweck</th><th>Hin (km)</th><th>Zurück (km)</th><th>Gesamt (km)</th><th>Quelle</th><th>Belege / Nachweise</th><th /></tr></thead><tbody>{trips.slice(page * 50, page * 50 + 50).map((trip) => <tr key={trip.id}><td>{germanDate(trip.trip_date)}</td><td>{trip.return_date ? germanDate(trip.return_date) : '—'}</td><td>{trip.property_name}</td><td><button className="text-button" onClick={() => onOpenTrip ? onOpenTrip(trip) : setSelectedTripId(trip.id)}>{trip.purpose} · Verwalten</button></td><td>{taxMoney(Number(trip.outbound_km))}</td><td>{taxMoney(Number(trip.return_km))}</td><td>{taxMoney(Number(trip.outbound_km) + Number(trip.return_km))}</td><td>{trip.distance_source === 'route' ? routeProviderName(trip.route_provider) : trip.distance_note}</td><td>{trip.evidence.length > 0 && <ul>{trip.evidence.map((item) => <li key={item.id}>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {item.evidence_date} · {item.description}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name && item.document_id ? <> · <a className="travel-file-link" href={apiUrl(`/documents/${item.document_id}/download`)} title={item.document_name} aria-label={`Datei öffnen: ${item.document_name}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6" /></svg></a></> : ''} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(item); }}>Bearbeiten</button>} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeEvidence(trip, item)}>Löschen</button>}</li>)}</ul>}{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(null); }}>+ Beleg/Nachweis</button>}</td><td>{canCopyTrip(trip) && <button disabled={busy} className="text-button" onClick={() => createTripFrom(trip)}>Duplizieren</button>}{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeTrip(trip)}>Fahrt löschen</button>}</td></tr>)}{trips.length === 0 && <tr><td colSpan={10}>Keine Fahrten in diesem Jahr erfasst.</td></tr>}</tbody></table></div>
+      <div className="table-scroll travel-table-scroll" role="region" aria-label="Fahrtenliste" tabIndex={0}><table className="travel-table"><thead><tr><th>Hinfahrt</th><th>Rückfahrt</th><th>Wohnung</th><th>Zweck</th><th>Hin (km)</th><th>Zurück (km)</th><th>Gesamt (km)</th><th>Quelle</th><th>Belege / Nachweise</th><th /></tr></thead><tbody>{trips.slice(page * 50, page * 50 + 50).map((trip) => <tr key={trip.id}><td>{germanDate(trip.trip_date)}</td><td>{trip.return_date ? germanDate(trip.return_date) : '—'}</td><td>{trip.property_name}</td><td><button className="text-button" onClick={() => onOpenTrip ? onOpenTrip(trip) : setSelectedTripId(trip.id)}>{trip.purpose} · Verwalten</button></td><td>{taxMoney(Number(trip.outbound_km))}</td><td>{taxMoney(Number(trip.return_km))}</td><td>{taxMoney(Number(trip.outbound_km) + Number(trip.return_km))}</td><td>{trip.distance_source === 'route' ? routeProviderName(trip.route_provider) : trip.distance_note}</td><td>{trip.evidence.length > 0 && <ul>{trip.evidence.map((item) => <li key={item.id}>{item.evidence_type === 'receipt' ? 'Rechnung' : 'Nachweis'} · {germanDate(item.evidence_date)} · {item.description}{item.amount !== null ? ` · ${taxMoney(item.amount)} €` : ''}{item.document_name && item.document_id ? <> · <a className="travel-file-link" href={apiUrl(`/documents/${item.document_id}/download`)} title={item.document_name} aria-label={`Datei öffnen: ${item.document_name}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 13h6 M9 17h6" /></svg></a></> : ''} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(item); }}>Bearbeiten</button>} {canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeEvidence(trip, item)}>Löschen</button>}</li>)}</ul>}{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => { setEvidenceFor(trip); setEditingEvidence(null); }}>+ Beleg/Nachweis</button>}</td><td>{canCopyTrip(trip) && <button disabled={busy} className="text-button" onClick={() => createTripFrom(trip)}>Duplizieren</button>}{canEditTrip(trip) && <button disabled={busy} className="text-button" onClick={() => void removeTrip(trip)}>Fahrt löschen</button>}</td></tr>)}{!tripsLoaded ? <tr><td colSpan={10}>Fahrten werden geladen …</td></tr> : trips.length === 0 && <tr><td colSpan={10}>Keine Fahrten in diesem Jahr erfasst.</td></tr>}</tbody></table></div>
       {trips.length > 50 && <div className="feature-actions"><button disabled={!page} onClick={() => setPage((value) => value - 1)}>Zurück</button><span>Seite {page + 1} / {Math.ceil(trips.length / 50)}</span><button disabled={(page + 1) * 50 >= trips.length} onClick={() => setPage((value) => value + 1)}>Weiter</button></div>}
     </>}
     </article>
@@ -362,11 +373,11 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       {tripTemplate && <p className="feature-note">Startadresse: {tripTemplate.origin_address} · Zieladresse: {tripTemplate.destination_address}</p>}
       {property?.can_edit && <>
         <form className="modal-form" onSubmit={saveOrigin}>
-          <label>Meine Startadresse für diese Wohnung<input name="origin_address" required maxLength={255} value={origin} disabled={busy || !originReady} onChange={(event) => { setOrigin(event.target.value); setRoute(null); setRouteError(''); }} placeholder="Straße, Hausnummer, PLZ, Ort" /></label>
+          <label>Meine Startadresse für diese Wohnung{source === 'manual' ? ' (bei manuellen Kilometern optional)' : '' }<input name="origin_address" required={source !== 'manual'} maxLength={255} value={origin} disabled={busy || !originReady} onChange={(event) => { setOrigin(event.target.value); setRoute(null); setRouteError(''); }} placeholder="Straße, Hausnummer, PLZ, Ort" /></label>
           <button type="submit" className="button button-light" disabled={busy || !originReady}>Startadresse speichern</button>
         </form>
         <p className="feature-note">Die Startadresse wird je Benutzer und Wohnung gespeichert. Für eine Straßenstrecke werden Start- und Zieladresse an den gewählten Routenanbieter übermittelt. Routen sind Vorschläge; abweichende tatsächliche Kilometer bitte manuell belegen.</p>
-      {!providersReady ? <p className="feature-note" role="status">Routenanbieter werden geladen …</p> : <form key={`${propertyId}-${year}-${tripTemplate?.id ?? ''}`} className="modal-form" onSubmit={saveTrip}>
+      {!providersReady ? <p className="feature-note" role="status">Routenanbieter werden geladen …</p> : <form key={`${propertyId}-${year}-${tripTemplate?.id ?? ''}`} className="modal-form" onSubmit={saveTrip} onInput={(event) => setTripFormValid(event.currentTarget.checkValidity())}>
         <div className="form-row"><label>Datum Hinfahrt<input name="trip_date" type="date" min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>{tripType !== 'outbound' && <label>Datum Rückfahrt<input name="return_date" type="date" min={`${year}-01-01`} max={`${Math.min(year + 1, 2100)}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>}<label>Zweck<input name="purpose" required maxLength={500} defaultValue={tripTemplate?.purpose ?? ''} placeholder="z. B. Reparatur, Übergabe, Kontrolle" /></label></div>
         <label>Strecke<select value={source === 'manual' ? 'manual' : routeProvider} disabled={busy || !!tripTemplate} onChange={(event) => {
           const value = event.target.value;
@@ -393,7 +404,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
           <label>Quelle / Begründung<input name="distance_note" required maxLength={500} defaultValue={tripTemplate?.distance_note ?? ''} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label>
         </>}
         {source === 'route' && !ready && !tripTemplate && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
-        <button className="button button-dark" disabled={busy || (source === 'route' && !tripTemplate && !validRoute)}>Fahrt speichern</button>
+        <button className="button button-dark" disabled={busy || (!tripFormValid && !tripTemplate) || (source === 'route' && !tripTemplate && !validRoute)}>Fahrt speichern</button>
       </form>}
         </>}
         {!property?.can_edit && <p className="feature-note">Für diese Wohnung hast du keine Bearbeitungsrechte.</p>}
@@ -403,7 +414,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="evidence-modal-title">
         <button type="button" className="modal-close" onClick={closeEvidence} disabled={busy} aria-label="Schließen">×</button>
         <span className="eyebrow">FAHRTBELEGE</span><h2 id="evidence-modal-title">{editingEvidence ? 'Beleg/Nachweis bearbeiten' : 'Beleg/Nachweis hinzufügen'}</h2>
-        <p className="feature-note">{evidenceFor.trip_date}{evidenceFor.return_date ? ` – ${evidenceFor.return_date}` : ''} · {evidenceFor.purpose}</p>
+        <p className="feature-note">{germanDate(evidenceFor.trip_date)}{evidenceFor.return_date ? ` – ${germanDate(evidenceFor.return_date)}` : ''} · {evidenceFor.purpose}</p>
         {droppedEvidenceFile && <p className="success-message" role="status">Datei ausgewählt: {droppedEvidenceFile.name}</p>}
         {droppedEvidenceFile && <div className="feature-actions"><button type="button" className="button button-light" onClick={() => void analyzeDroppedEvidence()} disabled={busy || !/\.(pdf|jpe?g|png)$/i.test(droppedEvidenceFile.name)}>{analyzingEvidence ? 'Analysiert …' : 'Mit KI analysieren & Felder ausfüllen'}</button></div>}
         <form key={evidenceFormRevision} className="modal-form" onSubmit={saveEvidence}>

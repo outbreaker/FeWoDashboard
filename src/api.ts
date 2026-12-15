@@ -73,7 +73,7 @@ export interface ApiError extends Error {
   fields?: Record<string, string>;
   status?: number;
 }
-export const tenantRoleLabels: Record<TenantRole, string> = { viewer: 'Viewer', user: 'Editor', owner: 'Owner' };
+export const tenantRoleLabels: Record<TenantRole, string> = { viewer: 'Betrachter', user: 'Bearbeiter', owner: 'Eigentümer' };
 export interface Tenant {
   id: number;
   name: string;
