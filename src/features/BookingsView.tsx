@@ -52,7 +52,6 @@ export default function BookingsView({ properties, selectedProperty, month, year
     try {
       const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: [values] });
       setMessage(result.inserted ? 'Buchung wurde gespeichert.' : 'Diese Buchungsnummer ist bereits vorhanden.');
-      setPropertyId(String(values.property_id));
       if (result.inserted) {
         setShowForm(false);
         setRefresh((value) => value + 1);
@@ -70,7 +69,6 @@ export default function BookingsView({ properties, selectedProperty, month, year
       const updated = await api<{ booking: Booking }>(`/bookings/${editingBooking.id}`, 'PUT', values);
       setBookings((current) => current.map((booking) => booking.id === updated.booking.id ? updated.booking : booking));
       setMessage(`Buchung ${values.booking_number} wurde aktualisiert.`);
-      setPropertyId(String(values.property_id));
       setEditingBooking(null);
       setRefresh((value) => value + 1);
       onRefresh();
