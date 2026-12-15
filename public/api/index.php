@@ -1221,7 +1221,7 @@ try {
                     throw new DomainException('Ferienwohnung nicht gefunden.', 404);
                 }
             }
-            $current = $db->prepare('SELECT property_id FROM bookings WHERE id = ?');
+            $current = $db->prepare('SELECT property_id FROM bookings WHERE id = ?' . ($sqliteImmediate ? '' : ' FOR UPDATE'));
             $current->execute([$bookingId]);
             $lockedPropertyId = $current->fetchColumn();
             if ($lockedPropertyId === false) {
@@ -1292,6 +1292,23 @@ try {
         $inserted = 0;
         $duplicates = 0;
         try {
+            // Alle betroffenen Wohnungen vorab in sortierter Reihenfolge sperren
+            // (wie beim Buchungs-Edit), damit parallele Mehr-Wohnungs-Schreibzugriffe
+            // keine Deadlocks durch unterschiedliche Lock-Reihenfolge erzeugen.
+            $importPropertyIds = [];
+            foreach ($rows as $booking) {
+                if (is_array($booking)) {
+                    $candidate = filter_var($booking['property_id'] ?? null, FILTER_VALIDATE_INT);
+                    if ($candidate) $importPropertyIds[] = (int)$candidate;
+                }
+            }
+            $importPropertyIds = array_values(array_unique($importPropertyIds));
+            sort($importPropertyIds);
+            foreach ($importPropertyIds as $importPropertyId) {
+                $preLock = $db->prepare('SELECT id FROM properties WHERE id = ?' . ($sqliteImmediate ? '' : ' FOR UPDATE'));
+                $preLock->execute([$importPropertyId]);
+                $preLock->fetchColumn();
+            }
             foreach ($rows as $booking) {
                 if (!is_array($booking)) {
                     throw new InvalidArgumentException('Ungültige Buchungszeile.');
