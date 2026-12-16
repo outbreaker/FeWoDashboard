@@ -249,6 +249,12 @@ function TenantLabels({ tenant, onClose, onChanged }: {
   }, []);
 
   useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
+
+  useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
