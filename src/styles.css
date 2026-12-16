@@ -838,3 +838,11 @@ input::placeholder { color: #aeb7b0; }
   .transaction-copy .transaction-category-label { display: block; font-size: 8px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .table-scroll table td .text-button { white-space: nowrap; }
 }
+
+/* Issue #166 Nachtest: Spezifität der generischen Tabellenregel schlagen. */
+@media (max-width: 760px) {
+  .tenant-label-modal .table-scroll table { min-width: 0; width: 100%; }
+  .main-nav { overflow-x: visible; }
+  .main-nav button { font-size: 7px; padding: 5px 1px; overflow-wrap: anywhere; }
+  .transaction-copy .transaction-category-label { white-space: normal; overflow-wrap: anywhere; }
+}
