@@ -3,6 +3,7 @@ import { api, euro, Property } from '../api';
 import { parseFirstWorksheet } from '../xlsx';
 import TravelPanel from '../TravelPanel';
 import CurrencyInput from '../CurrencyInput';
+import { parseCurrencyInput } from '../currency';
 import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propertyParam } from './shared';
 
 interface Booking {
@@ -155,7 +156,7 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
   const [departure, setDeparture] = useState(initialBooking?.departure ?? '');
   const [occupied, setOccupied] = useState<OccupiedRange[]>([]);
   const [formError, setFormError] = useState('');
-  const money = (value: string) => { const parsed = Number(value.replace(/\./g, '').replace(',', '.')); return Number.isFinite(parsed) ? parsed : null; };
+  const money = (value: string) => parseCurrencyInput(value);
   const [amountValue, setAmountValue] = useState(initialBooking ? String(initialBooking.amount).replace('.', ',') : '');
   const [feesValue, setFeesValue] = useState(initialBooking ? String(initialBooking.fees).replace('.', ',') : '0');
   const [payoutValue, setPayoutValue] = useState(initialBooking ? String(initialBooking.payout).replace('.', ',') : '');

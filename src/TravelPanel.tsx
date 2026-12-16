@@ -1,4 +1,4 @@
-import { DragEvent, FormEvent, useEffect, useLayoutEffect, useState } from 'react';
+import { DragEvent, FormEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, apiUrl, Property } from './api';
 import { taxMoney } from './taxReport';
 import CurrencyInput from './CurrencyInput';
@@ -33,6 +33,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   const [trips, setTrips] = useState<Trip[]>([]);
   const [tripsLoaded, setTripsLoaded] = useState(false);
   const [tripFormValid, setTripFormValid] = useState(false);
+  const tripFormRef = useRef<HTMLFormElement | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [calculatingRoute, setCalculatingRoute] = useState(false);
@@ -73,11 +74,12 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       .catch((error: unknown) => { if (active) { setProvidersReady(true); onError(message(error)); } });
     return () => { active = false; };
   }, [onError]);
+  useEffect(() => { if (tripFormRef.current) setTripFormValid(tripFormRef.current.checkValidity()); });
   useEffect(() => {
     if (openTripRequest == null) return;
     const editableSelectedProperty = editableProperties.find((item) => String(item.id) === selectedProperty);
     setPropertyId(String(editableSelectedProperty?.id ?? editableProperties[0]?.id ?? ''));
-    setTripTemplate(null); setSource('auto'); setTripType('round_trip'); setRoute(null); setRouteError('');
+    setTripTemplate(null); setSource('auto'); setTripType('round_trip'); setRoute(null); setRouteError(''); setTripFormValid(false);
     setShowTripForm(true);
   }, [openTripRequest]);
   useLayoutEffect(() => {
@@ -378,7 +380,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
           <button type="submit" className="button button-light" disabled={busy || !originReady}>Startadresse speichern</button>
         </form>
         <p className="feature-note">Die Startadresse wird je Benutzer und Wohnung gespeichert. Für eine Straßenstrecke werden Start- und Zieladresse an den gewählten Routenanbieter übermittelt. Routen sind Vorschläge; abweichende tatsächliche Kilometer bitte manuell belegen.</p>
-      {!providersReady ? <p className="feature-note" role="status">Routenanbieter werden geladen …</p> : <form key={`${propertyId}-${year}-${tripTemplate?.id ?? ''}`} className="modal-form" onSubmit={saveTrip} onInput={(event) => setTripFormValid(event.currentTarget.checkValidity())}>
+      {!providersReady ? <p className="feature-note" role="status">Routenanbieter werden geladen …</p> : <form ref={tripFormRef} key={`${propertyId}-${year}-${tripTemplate?.id ?? ''}`} className="modal-form" onSubmit={saveTrip} onInput={(event) => setTripFormValid(event.currentTarget.checkValidity())}>
         <div className="form-row"><label>Datum Hinfahrt<input name="trip_date" type="date" min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>{tripType !== 'outbound' && <label>Datum Rückfahrt<input name="return_date" type="date" min={`${year}-01-01`} max={`${Math.min(year + 1, 2100)}-12-31`} defaultValue={new Date().getFullYear() === year ? new Date().toISOString().slice(0, 10) : `${year}-01-01`} required /></label>}<label>Zweck<input name="purpose" required maxLength={500} defaultValue={tripTemplate?.purpose ?? ''} placeholder="z. B. Reparatur, Übergabe, Kontrolle" /></label></div>
         <label>Strecke<select value={source === 'manual' ? 'manual' : routeProvider} disabled={busy || !!tripTemplate} onChange={(event) => {
           const value = event.target.value;

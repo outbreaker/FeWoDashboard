@@ -28,6 +28,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, dataRe
   const validYear = /^\d{4}$/.test(yearInput) && year >= 2000 && year <= 2100;
   const [loadedData, setLoadedData] = useState<TaxData | null>(null);
   const [loadedScope, setLoadedScope] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [detailPage, setDetailPage] = useState(0);
   const [summaryView, setSummaryView] = useState<'monthly' | 'annual'>('monthly');
@@ -51,6 +52,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, dataRe
     let active = true;
     setLoadedData(null);
     setLoadedScope('');
+    setLoadFailed(false);
     setDetailPage(0);
     setTaxProfile(emptyTaxAdvisorProfile);
     setTaxDocuments([]);
@@ -72,7 +74,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, dataRe
         setTaxSettings(taxes.settings); setTaxPayments(taxes.payments);
         setTaxDocuments(documents.documents);
       } })
-      .catch((error: unknown) => { if (active) onError(errorText(error)); });
+      .catch((error: unknown) => { if (active) { setLoadFailed(true); onError(errorText(error)); } });
     return () => { active = false; };
   }, [dataRevision, onError, refresh, selectedProperty, tenantId, validYear, year]);
   const saveTaxSetting = async (event: FormEvent<HTMLFormElement>) => {
@@ -129,7 +131,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, dataRe
     <FeatureHeading eyebrow="STEUERÜBERSICHT" title="Steuern &amp; EÜR" description="Grundlage für den Steuerberater: Zahlungen, Kostenarten, Fahrten und Belegung. Die Steueransicht zeigt immer das ganze gewählte Jahr, der Monatsfilter oben gilt hier nicht." action={<div className="feature-actions"><button className="button button-light" disabled={!data || exporting} onClick={() => { setPdfExportError(''); setShowPdfOptions(true); }}>PDF exportieren ↓</button><button className="button button-dark" disabled={!data || exporting} onClick={() => void downloadReport('xlsx')}>Excel exportieren ↓</button><button className="button button-light" disabled={!data || exporting} onClick={() => void downloadReport('csv')}>CSV exportieren ↓</button></div>} />
     <div className="tax-toolbar"><label>Steuerjahr<input aria-label="Steuerjahr" aria-invalid={!validYear} type="number" min="2000" max="2100" value={yearInput} onChange={(event) => setYearInput(event.target.value)} /></label></div>
     {!validYear && <p className="form-error" role="alert">Bitte ein Steuerjahr zwischen 2000 und 2100 eingeben.</p>}
-    <p className="feature-note">{data ? `${data.properties.map((property) => property.name).join(', ') || 'Keine Ferienwohnungen'} · Januar bis Dezember ${data.year} · alle Beträge in EUR` : validYear ? 'Steuerübersicht wird geladen …' : 'Bitte ein gültiges Steuerjahr wählen.'}</p>
+    <p className="feature-note">{data ? `${data.properties.map((property) => property.name).join(', ') || 'Keine Ferienwohnungen'} · Januar bis Dezember ${data.year} · alle Beträge in EUR` : validYear ? (loadFailed ? 'Steuerübersicht konnte nicht geladen werden.' : 'Steuerübersicht wird geladen …') : 'Bitte ein gültiges Steuerjahr wählen.'}</p>
     {showPdfOptions && data && <Modal title="PDF-Export konfigurieren" onClose={() => { if (!exporting) setShowPdfOptions(false); }}><div className="tax-export-options"><fieldset><legend>Tabellen</legend><div className="form-row">{availableSheets.map((name) => <label key={name}><input type="checkbox" disabled={exporting} checked={includedSheets.includes(name)} onChange={(event) => updatePdfPreferences({ ...pdfPreferences, excludedSheets: event.target.checked ? pdfPreferences.excludedSheets.filter((item) => item !== name) : [...pdfPreferences.excludedSheets, name] })} /> {name}</label>)}</div></fieldset><label><input type="checkbox" disabled={exporting} checked={pdfPreferences.includeDocuments} onChange={(event) => updatePdfPreferences({ ...pdfPreferences, includeDocuments: event.target.checked })} /> Hinterlegte Dokumente als Anlagen anhängen ({taxDocuments.length})</label><p className="feature-note">Die Auswahl wird für spätere PDF-Exporte in diesem Browser gespeichert. Dokumente werden nur aus den aktuell sichtbaren Ferienwohnungen geladen.</p>{!preferencesSaved && <p className="form-error" role="alert">Die Auswahl konnte nicht im Browser gespeichert werden.</p>}{pdfExportError && <p className="form-error" role="alert">{pdfExportError}</p>}{includedSheets.length === 0 && <p className="form-error">Bitte mindestens eine Tabelle auswählen.</p>}<div className="feature-actions"><button type="button" className="button button-light" disabled={exporting} onClick={() => setShowPdfOptions(false)}>Abbrechen</button><button type="button" className="button button-dark" disabled={exporting || includedSheets.length === 0} onClick={() => void downloadReport('pdf')}>{exporting ? 'PDF wird erstellt …' : 'PDF herunterladen ↓'}</button></div></div></Modal>}
     {data && <section className="metric-grid tax-metrics"><article className="metric-card"><div className="metric-top">Einnahmen</div><strong>{taxMoney(data.income)} €</strong><small>Steuerjahr {data.year}</small></article><article className="metric-card"><div className="metric-top">Vorläufige Ausgaben</div><strong>{taxMoney(data.deductible_expenses)} €</strong><small>Vor Prüfung und Eigennutzungsaufteilung</small></article><article className="metric-card"><div className="metric-top">AfA im Jahr</div><strong>{taxMoney(data.afa_total)} €</strong><small>Absetzung für Abnutzung</small></article><article className="metric-card metric-highlight"><div className="metric-top">Vorläufiges Ergebnis nach AfA</div><strong>{taxMoney(data.taxable_result_after_afa)} €</strong><small>Vor individueller Aufteilung</small></article></section>}
     <label className="tax-detail-selector">Detailansicht<select value={page} onChange={(event) => { const id = event.target.value as TaxPage; setPage(id); if (id === 'travel') setTravelVisited(true); }}>{pages.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
