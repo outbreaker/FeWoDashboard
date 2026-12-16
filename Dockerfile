@@ -1,5 +1,4 @@
-# syntax=docker/dockerfile:1.7
-FROM node:22-alpine AS frontend
+FROM public.ecr.aws/docker/library/node:22-alpine AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -12,8 +11,8 @@ COPY public/.user.ini ./public/.user.ini
 COPY public/favicon.svg public/site.webmanifest public/android-chrome-192x192.png public/android-chrome-512x512.png ./public/
 RUN npm run build
 
-FROM php:8.3-apache-bookworm
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+FROM public.ecr.aws/docker/library/php:8.3-apache-bookworm
+COPY --from=public.ecr.aws/docker/library/composer:2 /usr/bin/composer /usr/bin/composer
 COPY public/api/composer.json public/api/composer.lock /var/www/html/api/
 RUN --mount=type=secret,id=composer_auth \
     apt-get update \
