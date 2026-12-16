@@ -849,5 +849,5 @@ input::placeholder { color: #aeb7b0; }
 
 @media (max-width: 760px) { .sidebar::after { display: none; } }
 
-.button-danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+.button-danger { background: #b3261e; border: 1px solid #b3261e; color: #fff; }
 .button-danger:hover:not(:disabled) { background: #8c1d18; }
