@@ -1,4 +1,3 @@
-# syntax=public.ecr.aws/docker/library/dockerfile:1.7
 FROM public.ecr.aws/docker/library/node:22-alpine AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
