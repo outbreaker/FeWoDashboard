@@ -229,7 +229,7 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
 
   return <>
     <section className="panel feature-card">
-      <div className="panel-heading"><div><span className="eyebrow">MEIN KONTO</span><h2>Profilbild</h2></div></div>
+      <div className="panel-heading"><div><span className="eyebrow">PROFIL</span><h2>Profilbild</h2></div></div>
       <div className="avatar-settings">
         <div className="avatar-settings-preview">{avatarKey ? <img src={apiUrl(`/account/avatar?v=${encodeURIComponent(avatarKey)}`)} alt="Dein aktuelles Profilbild" /> : <span aria-label="Kein Profilbild gesetzt">{userName.slice(0, 1).toUpperCase()}</span>}</div>
         <div className="avatar-settings-controls">
@@ -258,7 +258,7 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
       {avatarMessage && <p className="success-message" role="status">{avatarMessage}</p>}
     </section>
     <section className="panel feature-card">
-      <div className="panel-heading"><div><span className="eyebrow">MEIN KONTO</span><h2>Google-Anmeldung</h2></div></div>
+      <div className="panel-heading"><div><span className="eyebrow">ANMELDUNG</span><h2>Google-Anmeldung</h2></div></div>
       {!data ? <p className="muted">Lädt …</p> : <>
         <p className="settings-intro">Deine Hauptadresse <strong>{data.email}</strong> bleibt unverändert. Hinterlege die genaue Adresse, die Google bei der Anmeldung verwendet.</p>
         <form className="settings-form" onSubmit={(event) => void save(event)}>

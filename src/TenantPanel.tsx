@@ -103,15 +103,15 @@ export default function TenantPanel({ tenants, user, onChange, onError, onLabelC
   return <div className="admin-panel">
     <section className="panel admin-section">
       <div className="panel-heading"><div><span className="eyebrow">DEINE ARBEITSBEREICHE</span><h2>Mandanten</h2></div><button className="button button-light" disabled={busy} onClick={() => void perform(async () => {})}>Aktualisieren</button></div>
-      <p className="muted">Owner verwalten Mitglieder und legen Ferienwohnungen an. Editoren bearbeiten bestehende Wohnungen, Dokumente und Berichte. Viewer haben ausschließlich Lesezugriff.</p>
-      {isAdmin && <p className="muted">Als Plattform-Admin kannst du alle Mandanten und Mitglieder verwalten. Zugriff auf Wohnungen, Buchungen, Kredite, Dokumente und Finanzen erhältst du nur durch eine zusätzliche Owner-, Editor- oder Viewer-Mitgliedschaft.</p>}
+      <p className="muted">Eigentümer verwalten Mitglieder und legen Ferienwohnungen an. Bearbeiter bearbeiten bestehende Wohnungen, Dokumente und Berichte. Betrachter haben ausschließlich Lesezugriff.</p>
+      {isAdmin && <p className="muted">Als Plattform-Administrator kannst du alle Mandanten und Mitglieder verwalten. Zugriff auf Wohnungen, Buchungen, Kredite, Dokumente und Finanzen erhältst du nur durch eine zusätzliche Eigentümer-, Bearbeiter- oder Betrachter-Mitgliedschaft.</p>}
       <div className="table-scroll"><table><thead><tr><th>Mandant</th><th>Status</th><th>Deine Rolle</th><th /></tr></thead><tbody>{tenants.map((tenant) => <tr key={tenant.id}><td>{tenant.name}</td><td>{tenant.status === 'active' ? 'Aktiv' : 'Gesperrt'}</td><td>{tenant.role ? tenantRoleLabels[tenant.role] : 'Admin (Plattform)'}</td><td><div className="tenant-table-actions">
         {(tenant.role === 'owner' || isAdmin) && <button type="button" className="icon-button" title="Mandant verwalten" aria-label={`Mandant ${tenant.name} verwalten`} onClick={() => openTenantManagement(tenant.id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 4 4 M4 20l4-.8L19 8l-3-3L5 16z M14.5 6.5l3 3" /></svg></button>}
         {tenant.status === 'active' && (tenant.role === 'owner' || tenant.role === 'user') && <button type="button" className="button button-light" title="Labels verwalten (umbenennen und löschen)" aria-label={`Labels für ${tenant.name} verwalten`} onClick={() => setLabelTenantId(tenant.id)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-7 7z M7.5 8h.01" /></svg> Labels</button>}
       </div></td></tr>)}</tbody></table></div>
       {tenants.length === 0 && <p>Noch kein Mandant zugeordnet. Erstelle einen Mandanten oder verwende einen Einladungscode.</p>}
       <div className="tenant-forms">
-        <form className="modal-form" onSubmit={(event) => createOrJoin(event, false)}><h3>Neuen Mandanten erstellen</h3><label>Mandantenname<input name="name" required maxLength={160} /></label><button className="button button-dark" disabled={busy}>Erstellen &amp; Owner werden</button></form>
+        <form className="modal-form" onSubmit={(event) => createOrJoin(event, false)}><h3>Neuen Mandanten erstellen</h3><label>Mandantenname<input name="name" required maxLength={160} /></label><button className="button button-dark" disabled={busy}>Erstellen &amp; Eigentümer werden</button></form>
         <form className="modal-form" onSubmit={(event) => createOrJoin(event, true)}><h3>Einladung annehmen</h3><label>Einmalcode<input name="invitation_code" required minLength={64} maxLength={64} autoComplete="off" /></label><button className="button button-dark" disabled={busy}>Mandant beitreten</button></form>
       </div>
     </section>
@@ -209,11 +209,11 @@ export default function TenantPanel({ tenants, user, onChange, onError, onLabelC
             setDetail(null);
             const request = ++detailRequest.current;
             void api<{ invitation: InvitationDetail }>(`/tenants/${managing.id}/invitations/${invitation.id}`).then((result) => { if (request === detailRequest.current) setDetail(result.invitation); }).catch((issue) => { if (request === detailRequest.current) fail(issue); });
-          }}>{invitation.created_at}</button></td><td>{invitation.expires_at}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : invitation.expired ? 'Abgelaufen' : 'Offen'}</td><td>{!invitation.used_at && (invitation.revoked_at ? <button className="text-button" disabled={busy} onClick={() => {
+          }}>{new Intl.DateTimeFormat('de-DE').format(new Date(invitation.created_at.replace(' ', 'T')))}</button></td><td>{new Intl.DateTimeFormat('de-DE').format(new Date(invitation.expires_at.replace(' ', 'T')))}</td><td>{tenantRoleLabels[invitation.role]}</td><td>{invitation.used_at ? 'Verbraucht' : invitation.revoked_at ? 'Widerrufen' : invitation.expired ? 'Abgelaufen' : 'Offen'}</td><td>{!invitation.used_at && (invitation.revoked_at ? <button className="text-button" disabled={busy} onClick={() => {
             if (window.confirm('Diese widerrufene Einladung endgültig löschen?')) void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); });
           }}>Löschen</button> : <button className="text-button" disabled={busy} onClick={() => void perform(async () => { await api(`/tenants/${managing.id}/invitations/${invitation.id}`, 'DELETE'); })}>Widerrufen</button>)}</td></tr>)}</tbody></table></div>
           {detail && <div className="modal-form">
-            <h4>Einladung vom {detail.created_at}</h4>
+            <h4>Einladung vom {new Intl.DateTimeFormat('de-DE').format(new Date(detail.created_at.replace(' ', 'T')))}</h4>
             <p>Rolle: {tenantRoleLabels[detail.role]}</p>
             {detail.email_template === null ? <p>Für ältere Einladungen wurden Link und E-Mail-Daten nicht gespeichert. Bitte erstelle bei Bedarf eine neue Einladung.</p> : <>
               <label>Empfänger-Adresse<input readOnly value={detail.recipient_email || 'Keine E-Mail versendet'} /></label>
@@ -247,6 +247,12 @@ function TenantLabels({ tenant, onClose, onChanged }: {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
+
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
 
   useEffect(() => {
     let active = true;

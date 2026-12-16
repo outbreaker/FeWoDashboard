@@ -54,7 +54,7 @@ assert.match(app, /document\.addEventListener\('visibilitychange', updateAppBadg
 assert.match(app, /setView\(notification\.entity_type === 'document' \? 'documents' : 'finances'\)/);
 const transactionTable = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
 assert.match(transactionTable, /aria-label="Dokument hinterlegt"/);
-assert.match(app, /detailTransaction\.document_id \? <a className="button button-dark" href=\{apiUrl\(`\/documents\/\$\{detailTransaction\.document_id\}\/download`\)\}>Download<\/a>/);
+assert.match(app, /detailTransaction\.document_id \? <a className="button button-dark" href=\{apiUrl\(`\/documents\/\$\{detailTransaction\.document_id\}\/download`\)\}>Herunterladen<\/a>/);
 assert.match(styles, /\.button-dark \{[^}]*background: #50694c; color: #fffdf8;/);
 assert.match(app, /Kein Dokument hinterlegt/);
 assert.match(app, /onClick=\{\(\) => editTransaction\(detailTransaction\)\}/);
@@ -68,6 +68,6 @@ assert.match(views, /title="Dokumentdetails"/);
 assert.match(views, /<dt>Angelegt von<\/dt><dd><span className="audit-user">/);
 assert.match(views, /properties\.find\(\(property\) => property\.id === detailDocument\.property_id\)\?\.name/);
 assert.match(views, /detailDocument\.document_date/);
-assert.match(views, /href=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download`\)\}>Download<\/a>/);
+assert.match(views, /href=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download`\)\}>Herunterladen<\/a>/);
 
 console.log('Finance document upload, crop, and progress UI checks passed.');
