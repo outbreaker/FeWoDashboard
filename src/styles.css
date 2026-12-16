@@ -846,3 +846,5 @@ input::placeholder { color: #aeb7b0; }
   .main-nav button { font-size: 7px; padding: 5px 1px; overflow-wrap: anywhere; }
   .transaction-copy .transaction-category-label { white-space: normal; overflow-wrap: anywhere; }
 }
+
+@media (max-width: 760px) { .sidebar::after { display: none; } }
