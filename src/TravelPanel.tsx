@@ -305,6 +305,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     setTripType('round_trip');
     setRoute(null);
     setRouteError('');
+    setTripFormValid(false);
     setShowTripForm(true);
   };
   const closeTripForm = () => {
