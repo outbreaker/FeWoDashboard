@@ -14,7 +14,7 @@
     "test:branding": "node tests/branding.mjs"
   },
   "dependencies": {
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
     "pdf-lib": "^1.17.1",
