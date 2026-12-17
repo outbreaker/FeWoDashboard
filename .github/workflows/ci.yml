@@ -26,7 +26,7 @@ jobs:
           --health-retries=30
     steps:
       - uses: actions/checkout@v5.0.0
-      - uses: actions/setup-node@v5.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -102,7 +102,7 @@ jobs:
       VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
     steps:
       - uses: actions/checkout@v5.0.0
-      - uses: actions/setup-node@v5.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -191,7 +191,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5.0.0
-      - uses: actions/setup-node@v5.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
