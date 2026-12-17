@@ -28,4 +28,15 @@ assert.match(styles, /\.travel-table-scroll \{[^}]*width: 100%;[^}]*min-width: 0
 assert.match(styles, /\.travel-overview-heading \{[^}]*flex-wrap: wrap/);
 assert.match(styles, /\.travel-overview-heading > \.button \{ width: 100%; \}/);
 
+// Focused assertions for PR #175 (issue #172), requested by Copilot review
+// 2026-12-17: list actions only in the action cell, no list-level
+// "Fahrt löschen", compact route-provider labels in the table.
+const travelListRow = travel.match(/<tbody>\{trips\.slice[\s\S]*?<\/tbody>/)?.[0] ?? '';
+assert.ok(travelListRow, 'travel list body not found');
+assert.match(travelListRow, /<td><button className="text-button" onClick=\{\(\) => onOpenTrip \? onOpenTrip\(trip\) : setSelectedTripId\(trip\.id\)\}>Verwalten<\/button>\{canCopyTrip\(trip\) && <button disabled=\{busy\} className="text-button" onClick=\{\(\) => createTripFrom\(trip\)\}>Duplizieren<\/button>\}<\/td>/);
+assert.doesNotMatch(travelListRow, /Fahrt löschen/);
+assert.doesNotMatch(travelListRow, /routeProviderName\(trip\.route_provider\)/);
+assert.match(travelListRow, /trip\.distance_source === 'route' \? \(trip\.route_provider === 'openrouteservice' \? 'OpenRouteService' : 'Google Maps'\) : trip\.distance_note/);
+
+
 console.log('Trip overview creation and mobile width checks passed.');
