@@ -629,8 +629,11 @@ input::placeholder { color: #aeb7b0; }
 }
 
 @media (min-width: 1200px) {
-  .bookings-layout { grid-template: "bookings calendar" / minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
-  .bookings-calendar-column { grid-area: calendar; }
+  /* Issue #194: Buchungstabelle volle Breite, Kalender darunter, damit alle
+     sieben Spalten (inkl. Status/Auszahlung/Aktion) ohne Quer-Scrollen
+     sichtbar sind; nebeneinander war die Tabelle zu schmal. */
+  .bookings-layout { grid-template: "bookings" "calendar" / minmax(0, 1fr); align-items: start; }
+  .bookings-calendar-column { grid-area: calendar; width: min(760px, 100%); }
   .bookings-column { grid-area: bookings; }
 }
 
@@ -859,7 +862,9 @@ input::placeholder { color: #aeb7b0; }
    statt nur per Quer-Scrollen erreichbar zu sein; mobile Nav ohne
    Wortumbruch; Sperrungsformular ohne Überlagerung; Panel-Überschriften
    einzeilig (z. B. „13 Dokumente“). */
-.booking-table { border-collapse: separate; border-spacing: 0; }
+".booking-table { border-collapse: separate; border-spacing: 0; }
+.booking-table th, .booking-table td { padding-right: 6px; padding-left: 6px; }
+.booking-table .booking-actions .text-button { padding: 2px 3px; }
 .booking-table .booking-actions { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -6px 0 8px -6px rgb(0 0 0 / 35%); text-align: right; white-space: nowrap; }
 .booking-table th.booking-actions { z-index: 2; }
 .panel-heading h2 { white-space: nowrap; }

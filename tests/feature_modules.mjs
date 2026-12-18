@@ -110,7 +110,7 @@ try {
   assert.match(stylesSource, /\.main-nav button \{ overflow-wrap: normal;/, 'mobile nav does not break words');
   assert.match(stylesSource, /\.calendar-block-form label:nth-child\(3\)/, 'block form fields do not overlap on mobile');
   assert.match(stylesSource, /^\.panel-heading h2 \{ white-space: nowrap; \}/m, 'panel headings stay on one line');
-  assert.match(stylesSource, /\.bookings-layout \{ grid-template: "bookings calendar" \/ minmax\(0, 3fr\) minmax\(0, 2fr\);/, 'booking column wider than calendar on desktop');
+  assert.match(stylesSource, /\.bookings-layout \{ grid-template: "bookings" "calendar" \/ minmax\(0, 1fr\);/, 'booking table full width, calendar below on desktop');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();
