@@ -43,6 +43,6 @@ assert.match(travelListRow, /trip\.distance_source === 'route' \? \(trip\.route_
 
 
 assert.match(travel, /className="travel-evidence-actions"[\s\S]*?title="Bearbeiten"[\s\S]*?title="Löschen"/);
-assert.match(styles, /\.travel-evidence-actions \{ display: inline-flex; gap: 4px;/);
+assert.match(styles, /\.travel-evidence-actions \{ display: flex; gap: 4px; margin-top: 4px; \}/);
 
 console.log('Trip overview creation and mobile width checks passed.');
