@@ -116,6 +116,19 @@ try {
   assert.match(bookingsSource, /<Icon name="trash" \/>/, 'booking delete is an icon');
   assert.match(bookingsSource, /title="Bearbeiten"/, 'booking edit icon has tooltip');
   assert.match(bookingsSource, /title="Entfernen"/, 'booking delete icon has tooltip');
+  // Issue #195: Lade- statt Leerzustand, Filter-Treffer unterscheiden.
+  assert.match(bookingsSource, /Keine Treffer für diesen Filter\./, 'booking filter empty is not "none recorded"');
+  assert.match(bookingsSource, /calendarLoading/, 'calendar shows updating state on filter change');
+  assert.match(bookingsSource, /<LoadingFeature text="Kalender wird geladen/, 'calendar initial loading');
+  const chartSource = await readFile(new URL('../src/AnalyticsChart.tsx', import.meta.url), 'utf8');
+  assert.match(chartSource, /Diagrammdaten werden geladen/, 'chart loading instead of false empty');
+  assert.match(chartSource, /Keine Treffer für diesen Zeitraum\./, 'chart empty distinguishes filter');
+  const transactionSource = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
+  assert.match(transactionSource, /Einträge werden geladen/, 'transactions loading instead of empty');
+  assert.match(workspaceSource, /Ferienwohnungen werden geladen/, 'properties loading instead of empty');
+  // Copilot-Fund PR #205: kein verirrtes Anfuehrungszeichen im Selektor.
+  assert.match(stylesSource, /^\.booking-table \{ border-collapse: separate;/m, 'booking table selector is valid CSS');
+  assert.doesNotMatch(stylesSource, /^"\.booking-table/m, 'no stray quote before booking table selector');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();
