@@ -42,4 +42,7 @@ assert.doesNotMatch(travelListRow, /routeProviderName\(trip\.route_provider\)/);
 assert.match(travelListRow, /trip\.distance_source === 'route' \? \(trip\.route_provider === 'openrouteservice' \? 'OpenRouteService' : 'Google Maps'\) : trip\.distance_note/);
 
 
+assert.match(travel, /className="travel-evidence-actions"[\s\S]*?title="Bearbeiten"[\s\S]*?title="Löschen"/);
+assert.match(styles, /\.travel-evidence-actions \{ display: inline-flex; gap: 4px;/);
+
 console.log('Trip overview creation and mobile width checks passed.');
