@@ -6,6 +6,8 @@ export default function Icon({ name }: { name: string }) {
     plus: 'M12 5v14 M5 12h14',
     edit: 'm16 4 4 4 M4 20l4-.8L19 8l-3-3L5 16z M14.5 6.5l3 3',
     trash: 'M4 7h16 M10 11v6 M14 11v6 M6 7l1 14h10l1-14 M9 7V4h6v3',
+    ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M5.6 5.6l12.8 12.8',
+    reactivate: 'M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5',
     arrow: 'M5 12h14 M13 6l6 6-6 6',
     sun: 'M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6 7 7 M17 17l1.4 1.4 M18.4 5.6 17 7 M7 17l-1.4 1.4 M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     moon: 'M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13z',

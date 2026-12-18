@@ -111,6 +111,11 @@ try {
   assert.match(stylesSource, /\.calendar-block-form label:nth-child\(3\)/, 'block form fields do not overlap on mobile');
   assert.match(stylesSource, /^\.panel-heading h2 \{ white-space: nowrap; \}/m, 'panel headings stay on one line');
   assert.match(stylesSource, /\.bookings-layout \{ grid-template: "bookings" "calendar" \/ minmax\(0, 1fr\);/, 'booking table full width, calendar below on desktop');
+  assert.match(bookingsSource, /<Icon name="edit" \/>/, 'booking edit is an icon');
+  assert.match(bookingsSource, /booking\.status === 'cancelled' \? 'reactivate' : 'ban'/, 'booking cancel/reactivate are icons');
+  assert.match(bookingsSource, /<Icon name="trash" \/>/, 'booking delete is an icon');
+  assert.match(bookingsSource, /title="Bearbeiten"/, 'booking edit icon has tooltip');
+  assert.match(bookingsSource, /title="Entfernen"/, 'booking delete icon has tooltip');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();
