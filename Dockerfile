@@ -12,7 +12,7 @@ COPY public/.user.ini ./public/.user.ini
 COPY public/favicon.svg public/site.webmanifest public/android-chrome-192x192.png public/android-chrome-512x512.png ./public/
 RUN npm run build
 
-FROM php:8.6-apache-bookworm
+FROM php:8.3-apache-bookworm
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 COPY public/api/composer.json public/api/composer.lock /var/www/html/api/
 RUN --mount=type=secret,id=composer_auth \
