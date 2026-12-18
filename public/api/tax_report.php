@@ -26,7 +26,7 @@ function tax_occupancy(PDO $db, string $filter, int $year): array
     $start = sprintf('%04d-01-01', $year);
     $end = sprintf('%04d-01-01', $year + 1);
     $properties = $db->query("SELECT id, name FROM properties WHERE id IN ($filter) ORDER BY name")->fetchAll();
-    $bookings = $db->prepare("SELECT property_id, arrival AS start_date, departure AS end_date FROM bookings WHERE property_id IN ($filter) AND arrival < ? AND departure > ?");
+    $bookings = $db->prepare("SELECT property_id, arrival AS start_date, departure AS end_date FROM bookings WHERE property_id IN ($filter) AND status = 'active' AND arrival < ? AND departure > ?");
     $bookings->execute([$end, $start]);
     $blocks = $db->prepare("SELECT property_id, start_date, end_date, usage_type FROM calendar_blocks WHERE property_id IN ($filter) AND start_date < ? AND end_date > ?");
     $blocks->execute([$end, $start]);
@@ -136,7 +136,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     $properties = $db->query("SELECT id, name, address, description, purchase_price, building_price, inventory_price, purchase_date, living_area, building_share, land_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
     $bookingsQuery = $db->prepare("SELECT b.property_id, p.name AS property_name, b.booking_number, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout
         FROM bookings b JOIN properties p ON p.id = b.property_id
-        WHERE b.property_id IN ({$propertyFilter}) AND b.arrival < ? AND b.departure > ?
+        WHERE b.property_id IN ({$propertyFilter}) AND b.status = 'active' AND b.arrival < ? AND b.departure > ?
         ORDER BY b.arrival, b.id");
     $bookingsQuery->execute([$end, $start]);
     $bookings = array_map(static fn(array $booking): array => [

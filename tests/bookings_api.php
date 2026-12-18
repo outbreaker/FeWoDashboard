@@ -130,6 +130,18 @@ try {
     $equal('Delete removes booking', $request('/bookings/1', 200, 'DELETE'), ['ok' => true]);
     $equal('Removed booking no longer appears in list', count($request('/bookings')['bookings']), 505);
     $request('/bookings/1', 404, 'DELETE');
+    // Status: stornieren gibt Zeitraum frei, Reaktivieren bei Belegung 409, Löschen bleibt.
+    $cancelled = $request('/bookings/' . $manualId, 200, 'PUT', body: [...$edit, 'status' => 'cancelled']);
+    $equal('Cancel sets status', $cancelled['booking']['status'] ?? null, 'cancelled');
+    $replacement = ['property_id' => 1, 'booking_number' => 'REPLACEMENT-1', 'arrival' => '2026-12-10', 'departure' => '2026-12-12', 'amount' => 100, 'fees' => 0, 'payout' => 100];
+    $equal('Cancelled period can be rebooked', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$replacement]]), ['inserted' => 1, 'duplicates' => 0]);
+    $request('/bookings/' . $manualId, 409, 'PUT', body: [...$edit, 'status' => 'active']);
+    $equal('Cancelled booking absent from calendar', count(array_filter($request('/calendar?property_id=1&year=2026&month=12')['bookings'], static fn($row) => $row['booking_number'] === 'MANUAL-1')), 0);
+    $tax = $request('/tax/euer?property_id=1&year=2026');
+    $equal('Cancelled booking absent from tax booking list', count(array_filter($tax['bookings'], static fn($row) => ($row['booking_number'] ?? '') === 'MANUAL-1')), 0);
+    $equal('Cancelled booking absent from tax occupancy', $tax['occupancy']['monthly'][11]['rented_days'], 4);
+    $request('/bookings/' . $manualId, 422, 'PUT', body: [...$edit, 'status' => 'bogus']);
+    $equal('Cancelled booking can still be deleted', $request('/bookings/' . $manualId, 200, 'DELETE'), ['ok' => true]);
     fwrite(STDOUT, "$checks booking API regression checks passed.\n");
 } finally {
     if (is_resource($server)) {
