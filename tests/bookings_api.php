@@ -137,6 +137,9 @@ try {
     $equal('Cancelled period can be rebooked', $request('/bookings/import', 200, 'POST', body: ['bookings' => [$replacement]]), ['inserted' => 1, 'duplicates' => 0]);
     $request('/bookings/' . $manualId, 409, 'PUT', body: [...$edit, 'status' => 'active']);
     $equal('Cancelled booking absent from calendar', count(array_filter($request('/calendar?property_id=1&year=2026&month=12')['bookings'], static fn($row) => $row['booking_number'] === 'MANUAL-1')), 0);
+    $tax = $request('/tax/euer?property_id=1&year=2026');
+    $equal('Cancelled booking absent from tax booking list', count(array_filter($tax['bookings'], static fn($row) => ($row['booking_number'] ?? '') === 'MANUAL-1')), 0);
+    $equal('Cancelled booking absent from tax occupancy', $tax['occupancy']['monthly'][11]['rented_days'], 4);
     $request('/bookings/' . $manualId, 422, 'PUT', body: [...$edit, 'status' => 'bogus']);
     $equal('Cancelled booking can still be deleted', $request('/bookings/' . $manualId, 200, 'DELETE'), ['ok' => true]);
     fwrite(STDOUT, "$checks booking API regression checks passed.\n");

@@ -123,14 +123,19 @@ export default function BookingsView({ properties, selectedProperty, month, year
         amount: find(['betrag', 'amount', 'total']),
         fees: find(['gebuehren', 'fees', 'servicegebuehr']),
         payout: find(['auszahlung', 'payout', 'netto']),
+        status: find(['status', 'buchungsstatus', 'bookingstatus']),
       };
       if (columns.number < 0 || columns.arrival < 0 || columns.departure < 0) throw new Error('Erforderliche CSV-Spalten: Buchungsnummer, Anreise, Abreise.');
       const bookingsToImport = rows.slice(1).filter((row) => row.some((value) => value.trim() !== '')).map((row) => {
         const get = (index: number) => index < 0 ? '' : (row[index] ?? '').trim();
+        const rawStatus = get(columns.status).toLowerCase();
+        const status = rawStatus === '' || ['active', 'aktiv'].includes(rawStatus) ? 'active'
+          : ['cancelled', 'canceled', 'storniert'].includes(rawStatus) ? 'cancelled' : null;
+        if (!status) throw new Error(`Ungültiger Status „${get(columns.status)}“ – erlaubt sind aktiv oder storniert.`);
         return {
           property_id: Number(propertyId), booking_number: get(columns.number), arrival: normalizeDate(get(columns.arrival)),
           departure: normalizeDate(get(columns.departure)), guest_name: get(columns.guest), platform: get(columns.platform),
-          amount: parseMoney(get(columns.amount)), fees: parseMoney(get(columns.fees)), payout: parseMoney(get(columns.payout)),
+          amount: parseMoney(get(columns.amount)), fees: parseMoney(get(columns.fees)), payout: parseMoney(get(columns.payout)), status,
         };
       });
       // Eine Anfrage für die ganze Datei, damit der Import serverseitig atomar
@@ -148,7 +153,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
       <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} refreshKey={refresh} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} />
       <section className="feature-stack bookings-column">
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren. Die Liste zeigt Buchungen ab dem oben eingestellten Monat (laufende eingeschlossen), keine vergangenen." />
-    <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
+    <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren, Auszahlung und Status (aktiv/storniert). Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
     <p className="feature-note">Hinweis: Diese Liste erfasst Reservierungen und Belegung. Bezahlte Mieteinnahmen bitte zusätzlich unter „Einnahmen &amp; Ausgaben“ als Finanzbuchung erfassen.</p>
     <article className="panel feature-card" ref={overviewRef}><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookingsLoaded ? `${visibleBookings.length} ${visibleBookings.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Buchungen'}</h2></div><label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Alle</option><option value="active">Aktiv</option><option value="cancelled">Storniert</option></select></label></div>{!bookingsLoaded ? <LoadingFeature text="Buchungen werden geladen …" /> : <BookingTable bookings={visibleBookings} canEdit={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onEdit={setEditingBooking} onDelete={deleteBooking} onToggleStatus={toggleStatus} />}</article>
     {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><BookingForm editableProperties={editableProperties} initialPropertyId={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} loading={loading} onSave={saveBooking} /></Modal>}
@@ -222,6 +227,7 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
   const selectingDeparture = Boolean(arrival && !departure);
   const dayDisabled = (date: string) => {
     if (!formPropertyId) return true;
+    if (formStatus === 'cancelled') return selectingDeparture && date <= arrival;
     if (selectingDeparture) {
       if (date <= arrival) return true;
       return Boolean(firstOccupiedNightFromArrival && date > firstOccupiedNightFromArrival);
@@ -271,7 +277,7 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
           aria-label={`${formatDate(date)}${occupiedBy ? `, belegt (${occupiedBy.label})` : ''}`}>{day}</button>;
       })}</div>
       <p className="feature-note">{!formPropertyId ? 'Bitte zuerst eine Ferienwohnung wählen, dann sind belegte Tage deaktiviert.'
-        : !arrival ? 'Anreisetag wählen – belegte Tage sind deaktiviert.'
+        : !arrival ? (formStatus === 'cancelled' ? 'Anreisetag wählen – stornierte Buchungen dürfen belegte Tage überschneiden.' : 'Anreisetag wählen – belegte Tage sind deaktiviert.')
         : !departure ? `Anreise ${formatDate(arrival)} – jetzt Abreisetag wählen.`
         : `${formatDate(arrival)} bis ${formatDate(departure)} (${nightsBetween(arrival, departure)} Nächte)`}</p>
     </div>
