@@ -33,7 +33,10 @@ assert.match(styles, /\.travel-overview-heading > \.button \{ width: 100%; \}/);
 // "Fahrt löschen", compact route-provider labels in the table.
 const travelListRow = travel.match(/<tbody>\{trips\.slice[\s\S]*?<\/tbody>/)?.[0] ?? '';
 assert.ok(travelListRow, 'travel list body not found');
-assert.match(travelListRow, /<td><button className="text-button" onClick=\{\(\) => onOpenTrip \? onOpenTrip\(trip\) : setSelectedTripId\(trip\.id\)\}>Verwalten<\/button>\{canCopyTrip\(trip\) && <button disabled=\{busy\} className="text-button" onClick=\{\(\) => createTripFrom\(trip\)\}>Duplizieren<\/button>\}<\/td>/);
+assert.match(travelListRow, /className="travel-actions"[\s\S]*?aria-label=\{`Fahrt \$\{germanDate\(trip\.trip_date\)\} verwalten`\} title="Verwalten"[\s\S]*?<Icon name="settings" \/>[\s\S]*?aria-label=\{`Fahrt \$\{germanDate\(trip\.trip_date\)\} duplizieren`\} title="Duplizieren"[\s\S]*?<Icon name="copy" \/>/);
+assert.doesNotMatch(travelListRow, />Verwalten<\/button>|>Duplizieren<\/button>|>Bearbeiten<\/button>|>Löschen<\/button>|>\+ Beleg\/Nachweis<\/button>/);
+assert.match(travelListRow, /title="Beleg\/Nachweis hinzufügen"[\s\S]*?<Icon name="plus" \/>/);
+assert.match(styles, /\.travel-action-buttons \.icon-button/);
 assert.doesNotMatch(travelListRow, /Fahrt löschen/);
 assert.doesNotMatch(travelListRow, /routeProviderName\(trip\.route_provider\)/);
 assert.match(travelListRow, /trip\.distance_source === 'route' \? \(trip\.route_provider === 'openrouteservice' \? 'OpenRouteService' : 'Google Maps'\) : trip\.distance_note/);

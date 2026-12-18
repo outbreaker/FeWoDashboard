@@ -870,6 +870,11 @@ input::placeholder { color: #aeb7b0; }
 .booking-action-buttons .booking-delete { color: #b85656; }
 .booking-table .booking-actions { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -6px 0 8px -6px rgb(0 0 0 / 35%); text-align: right; white-space: nowrap; }
 .booking-table th.booking-actions { z-index: 2; }
+.travel-action-buttons { display: inline-flex; gap: 4px; }
+.travel-action-buttons .icon-button, .travel-icon-button { width: 27px; height: 27px; border-radius: 6px; cursor: pointer; vertical-align: middle; }
+.travel-action-buttons .icon-button svg, .travel-icon-button svg { width: 13px; height: 13px; }
+.travel-delete { color: #b3261e; }
+.travel-table .travel-actions { text-align: right; white-space: nowrap; }
 .panel-heading h2 { white-space: nowrap; }
 .calendar-block-form label { min-width: 0; }
 .calendar-block-form input, .calendar-block-form select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
