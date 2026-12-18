@@ -1248,7 +1248,7 @@ try {
             }
             // Halboffenes Intervall [Anreise, Abreise) wie beim Import; die
             // eigene Buchung wird ausgeschlossen, sonst wäre sie uneditierbar.
-            $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND id <> ? AND status = 'active' AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
+            $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND id <> ? AND status = \'active\' AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
             $overlap->execute([$propertyId, $bookingId, $departure, $arrival]);
             $conflict = $status === 'active' ? $overlap->fetch() : false;
             if ($conflict) {
@@ -1378,7 +1378,7 @@ try {
                 // Die Property-Zeile ist oben gesperrt, daher ist die Prüfung auch gegen
                 // gleichzeitig importierte Buchungen derselben Wohnung konsistent; Zeilen
                 // desselben Imports sind durch die laufende Transaktion bereits sichtbar.
-                $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND status = 'active' AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
+                $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND status = \'active\' AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
                 $overlap->execute([$propertyId, $departure, $arrival]);
                 $conflict = $bookingStatus === 'active' ? $overlap->fetch() : false;
                 if ($conflict) {
@@ -1423,7 +1423,7 @@ try {
         require_property_access($db, $user, (int)$propertyId);
         $first = new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
         $next = $first->modify('+1 month');
-        $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout, status FROM bookings WHERE property_id = ? AND status = 'active' AND arrival < ? AND departure > ? ORDER BY arrival');
+        $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout, status FROM bookings WHERE property_id = ? AND status = \'active\' AND arrival < ? AND departure > ? ORDER BY arrival');
         $statement->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
         $bookings = $statement->fetchAll();
         $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description, usage_type FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
@@ -1488,7 +1488,7 @@ try {
                 throw new DomainException('Ferienwohnung nicht gefunden.', 404);
             }
             require_property_access($db, $user, (int)$propertyId, 'edit');
-            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND status = 'active' AND arrival < ? AND departure > ? LIMIT 1');
+            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND status = \'active\' AND arrival < ? AND departure > ? LIMIT 1');
             $bookingConflict->execute([$propertyId, $endDate, $startDate]);
             $blockConflict = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
             $blockConflict->execute([$propertyId, $endDate, $startDate]);
