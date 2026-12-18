@@ -8,7 +8,7 @@ import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propert
 
 interface Booking {
   id: number; property_id: number; property_name: string; booking_number: string; guest_name: string;
-  platform: string; arrival: string; departure: string; amount: string; fees: string; payout: string;
+  platform: string; arrival: string; departure: string; amount: string; fees: string; payout: string; status: 'active' | 'cancelled';
 }
 
 export default function BookingsView({ properties, selectedProperty, month, year, bookingAction, onBookingActionHandled, onPeriodChange, onError, onRefresh, onOpenTrip }: {
@@ -32,6 +32,21 @@ export default function BookingsView({ properties, selectedProperty, month, year
   const [refresh, setRefresh] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'cancelled'>('all');
+  const toggleStatus = async (booking: Booking) => {
+    const status = booking.status === 'cancelled' ? 'active' : 'cancelled';
+    if (!window.confirm(status === 'cancelled' ? `Buchung ${booking.booking_number} stornieren? Sie bleibt erhalten, belegt aber keine Tage mehr.` : `Buchung ${booking.booking_number} wieder aktivieren?`)) return;
+    try {
+      const updated = await api<{ booking: Booking }>(`/bookings/${booking.id}`, 'PUT', {
+        property_id: booking.property_id, booking_number: booking.booking_number, arrival: booking.arrival, departure: booking.departure,
+        guest_name: booking.guest_name, platform: booking.platform, amount: Number(booking.amount), fees: Number(booking.fees), payout: Number(booking.payout), status,
+      });
+      setBookings((current) => current.map((entry) => entry.id === updated.booking.id ? updated.booking : entry));
+      setMessage(status === 'cancelled' ? `Buchung ${booking.booking_number} wurde storniert.` : `Buchung ${booking.booking_number} ist wieder aktiv.`);
+      setRefresh((value) => value + 1);
+      onRefresh();
+    } catch (error) { onError(errorText(error)); }
+  };
   const [tripFormRequest, setTripFormRequest] = useState<number | null>(null);
   useEffect(() => {
     if (!bookingAction) return;
@@ -57,7 +72,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
       onRefresh();
     } catch (error) { onError(errorText(error)); }
   };
-  const saveBooking = async (values: { property_id: number; booking_number: string; arrival: string; departure: string; guest_name: string; platform: string; amount: number; fees: number; payout: number }): Promise<string | null> => {
+  const saveBooking = async (values: BookingFormValues): Promise<string | null> => {
     setLoading(true); setMessage('');
     try {
       const result = await api<{ inserted: number; duplicates: number }>('/bookings/import', 'POST', { bookings: [values] });
@@ -127,7 +142,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
     } catch (error) { onError(errorText(error)); }
     finally { setLoading(false); event.target.value = ''; }
   };
-  const visibleBookings = bookings.filter((booking) => booking.departure > periodStart);
+  const visibleBookings = bookings.filter((booking) => booking.departure > periodStart && (statusFilter === 'all' || booking.status === statusFilter));
   return <>
     <div className="bookings-layout">
       <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} refreshKey={refresh} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} />
@@ -135,7 +150,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren. Die Liste zeigt Buchungen ab dem oben eingestellten Monat (laufende eingeschlossen), keine vergangenen." />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren und Auszahlung. Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
     <p className="feature-note">Hinweis: Diese Liste erfasst Reservierungen und Belegung. Bezahlte Mieteinnahmen bitte zusätzlich unter „Einnahmen &amp; Ausgaben“ als Finanzbuchung erfassen.</p>
-    <article className="panel feature-card" ref={overviewRef}><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookingsLoaded ? `${visibleBookings.length} ${visibleBookings.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Buchungen'}</h2></div></div>{!bookingsLoaded ? <LoadingFeature text="Buchungen werden geladen …" /> : <BookingTable bookings={visibleBookings} canEdit={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onEdit={setEditingBooking} onDelete={deleteBooking} />}</article>
+    <article className="panel feature-card" ref={overviewRef}><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookingsLoaded ? `${visibleBookings.length} ${visibleBookings.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Buchungen'}</h2></div><label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Alle</option><option value="active">Aktiv</option><option value="cancelled">Storniert</option></select></label></div>{!bookingsLoaded ? <LoadingFeature text="Buchungen werden geladen …" /> : <BookingTable bookings={visibleBookings} canEdit={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onEdit={setEditingBooking} onDelete={deleteBooking} onToggleStatus={toggleStatus} />}</article>
     {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><BookingForm editableProperties={editableProperties} initialPropertyId={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} loading={loading} onSave={saveBooking} /></Modal>}
     {editingBooking && <Modal title="Buchung bearbeiten" onClose={() => setEditingBooking(null)}><BookingForm editableProperties={editableProperties} initialPropertyId={String(editingBooking.property_id)} initialBooking={editingBooking} loading={loading} onSave={updateBooking} /></Modal>}
       </section>
@@ -145,7 +160,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
 }
 
 type OccupiedRange = { start: string; end: string; label: string };
-type BookingFormValues = { property_id: number; booking_number: string; arrival: string; departure: string; guest_name: string; platform: string; amount: number; fees: number; payout: number };
+type BookingFormValues = { property_id: number; booking_number: string; arrival: string; departure: string; guest_name: string; platform: string; amount: number; fees: number; payout: number; status: 'active' | 'cancelled' };
 
 function BookingForm({ editableProperties, initialPropertyId, initialBooking, loading, onSave }: {
   editableProperties: Property[]; initialPropertyId: string; initialBooking?: Booking; loading: boolean;
@@ -156,6 +171,7 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
   const [departure, setDeparture] = useState(initialBooking?.departure ?? '');
   const [occupied, setOccupied] = useState<OccupiedRange[]>([]);
   const [formError, setFormError] = useState('');
+  const [formStatus, setFormStatus] = useState<'active' | 'cancelled'>(initialBooking?.status ?? 'active');
   const money = (value: string) => parseCurrencyInput(value);
   const [amountValue, setAmountValue] = useState(initialBooking ? String(initialBooking.amount).replace('.', ',') : '');
   const [feesValue, setFeesValue] = useState(initialBooking ? String(initialBooking.fees).replace('.', ',') : '0');
@@ -220,7 +236,7 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!arrival || !departure) { setFormError('Bitte Anreise und Abreise im Kalender auswählen.'); return; }
-    if (conflict) { setFormError(`Der Zeitraum überschneidet sich mit ${conflict.label} (${formatDate(conflict.start)} bis ${formatDate(conflict.end)}).`); return; }
+    if (conflict && formStatus === 'active') { setFormError(`Der Zeitraum überschneidet sich mit ${conflict.label} (${formatDate(conflict.start)} bis ${formatDate(conflict.end)}).`); return; }
     const form = new FormData(event.currentTarget);
     const amount = Number(form.get('amount'));
     const fees = Number(form.get('fees') || 0);
@@ -228,7 +244,7 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
     const error = await onSave({
       property_id: Number(formPropertyId), booking_number: String(form.get('booking_number') ?? ''),
       arrival, departure, guest_name: String(form.get('guest_name') ?? ''), platform: String(form.get('platform') ?? ''),
-      amount, fees, payout,
+      amount, fees, payout, status: form.get('status') === 'cancelled' ? 'cancelled' : 'active',
     });
     if (error) setFormError(error);
   };
@@ -261,10 +277,11 @@ function BookingForm({ editableProperties, initialPropertyId, initialBooking, lo
     </div>
     <div className="form-row"><label>Gastname<input name="guest_name" maxLength={160} defaultValue={initialBooking?.guest_name ?? ''} /></label><label>Plattform<input name="platform" defaultValue={initialBooking?.platform ?? 'Direktbuchung'} maxLength={80} /></label></div>
     <div className="form-row"><label>Gesamtbetrag (€)<CurrencyInput name="amount" min="0" required value={amountValue} onValueChange={(value) => { setAmountValue(value); syncPayout(value, feesValue); }} /></label><label>Gebühren (€)<CurrencyInput name="fees" min="0" value={feesValue} onValueChange={(value) => { setFeesValue(value); syncPayout(amountValue, value); }} /></label></div>
+    <label>Status<select name="status" value={formStatus} onChange={(event) => setFormStatus(event.target.value as typeof formStatus)}><option value="active">Aktiv</option><option value="cancelled">Storniert</option></select></label>
     <label>Auszahlung (€), optional<CurrencyInput name="payout" min="0" value={payoutValue} onValueChange={(value) => { payoutManual.current = true; setPayoutValue(value); }} /></label>
     <p className="feature-note">Die Buchung wird in der Reservierungsliste erfasst. Eine bezahlte Einnahme muss separat unter „Einnahmen &amp; Ausgaben“ gebucht werden.</p>
-    {(formError || conflict) && <p className="form-error booking-form-error" role="alert">{formError || `Der Zeitraum überschneidet sich mit ${conflict!.label} (${formatDate(conflict!.start)} bis ${formatDate(conflict!.end)}).`}</p>}
-    <button className="button button-dark full-width" disabled={loading || !arrival || !departure || Boolean(conflict)}>{loading ? 'Speichern …' : initialBooking ? 'Änderungen speichern' : 'Buchung speichern'}</button>
+    {(formError || (conflict && formStatus === 'active')) && <p className="form-error booking-form-error" role="alert">{formError || `Der Zeitraum überschneidet sich mit ${conflict!.label} (${formatDate(conflict!.start)} bis ${formatDate(conflict!.end)}).`}</p>}
+    <button className="button button-dark full-width" disabled={loading || !arrival || !departure || (formStatus === 'active' && Boolean(conflict))}>{loading ? 'Speichern …' : initialBooking ? 'Änderungen speichern' : 'Buchung speichern'}</button>
   </form>;
 }
 
@@ -364,10 +381,10 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
 }
 
 
-function BookingTable({ bookings, canEdit, onEdit, onDelete }: { bookings: Booking[]; canEdit: (booking: Booking) => boolean; onEdit: (booking: Booking) => void; onDelete: (booking: Booking) => void }) {
+function BookingTable({ bookings, canEdit, onEdit, onDelete, onToggleStatus }: { bookings: Booking[]; canEdit: (booking: Booking) => boolean; onEdit: (booking: Booking) => void; onDelete: (booking: Booking) => void; onToggleStatus: (booking: Booking) => void }) {
   if (bookings.length === 0) return <EmptyFeature text="Noch keine Buchungen erfasst." />;
   const showActions = bookings.some(canEdit);
-  return <div className="table-scroll"><table><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Auszahlung</th>{showActions && <th>Aktion</th>}</tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{formatDate(booking.arrival)}</td><td>{formatDate(booking.departure)}</td><td>{euro(booking.payout || booking.amount)}</td>{showActions && <td>{canEdit(booking) && <><button className="text-button" onClick={() => onEdit(booking)}>Bearbeiten</button><button className="text-button" onClick={() => onDelete(booking)}>Entfernen</button></>}</td>}</tr>)}</tbody></table></div>;
+  return <div className="table-scroll"><table><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Status</th><th>Auszahlung</th>{showActions && <th>Aktion</th>}</tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id} className={booking.status === 'cancelled' ? 'booking-cancelled' : undefined}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{formatDate(booking.arrival)}</td><td>{formatDate(booking.departure)}</td><td>{booking.status === 'cancelled' ? <span className="booking-status-cancelled">Storniert</span> : 'Aktiv'}</td><td>{euro(booking.payout || booking.amount)}</td>{showActions && <td>{canEdit(booking) && <><button className="text-button" onClick={() => onEdit(booking)}>Bearbeiten</button><button className="text-button" onClick={() => onToggleStatus(booking)}>{booking.status === 'cancelled' ? 'Reaktivieren' : 'Stornieren'}</button><button className="text-button" onClick={() => onDelete(booking)}>Entfernen</button></>}</td>}</tr>)}</tbody></table></div>;
 }
 
 function normalizeHeader(value: string) {

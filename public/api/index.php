@@ -1150,7 +1150,7 @@ try {
         if ($propertyId !== null) {
             require_property_access($db, $user, $propertyId);
         }
-        $query = "SELECT b.id, b.property_id, p.name AS property_name, b.booking_number, b.guest_name, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.property_id IN ({$visiblePropertySql})";
+        $query = "SELECT b.id, b.property_id, p.name AS property_name, b.booking_number, b.guest_name, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout, b.status FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.property_id IN ({$visiblePropertySql})";
         $params = [];
         if ($propertyId !== null) {
             $query .= ' AND b.property_id = ?';
@@ -1195,6 +1195,10 @@ try {
         $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
         $fees = filter_var($input['fees'] ?? 0, FILTER_VALIDATE_FLOAT);
         $payout = filter_var($input['payout'] ?? 0, FILTER_VALIDATE_FLOAT);
+        $status = $input['status'] ?? 'active';
+        if (!in_array($status, ['active', 'cancelled'], true)) {
+            respond(['error' => 'Ungültiger Buchungsstatus.'], 422);
+        }
         if (!$propertyId || $number === '' || mb_strlen($number) > 160 || !valid_date($arrival) || !valid_date($departure)
             || $departure <= $arrival || mb_strlen($platform) > 80 || mb_strlen($guest) > 160
             || $amount === false || $amount < 0 || $fees === false || $fees < 0 || $payout === false || $payout < 0) {
@@ -1235,16 +1239,18 @@ try {
             if ($exists->fetchColumn()) {
                 throw new DomainException('Diese Buchungsnummer ist für diese Ferienwohnung bereits vorhanden.', 409);
             }
-            $block = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
-            $block->execute([$propertyId, $departure, $arrival]);
-            if ($block->fetchColumn()) {
-                throw new DomainException('Der Zeitraum überschneidet sich mit einer Kalendersperrung.', 409);
+            if ($status === 'active') {
+                $block = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
+                $block->execute([$propertyId, $departure, $arrival]);
+                if ($block->fetchColumn()) {
+                    throw new DomainException('Der Zeitraum überschneidet sich mit einer Kalendersperrung.', 409);
+                }
             }
             // Halboffenes Intervall [Anreise, Abreise) wie beim Import; die
             // eigene Buchung wird ausgeschlossen, sonst wäre sie uneditierbar.
-            $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND id <> ? AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
+            $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND id <> ? AND status = 'active' AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
             $overlap->execute([$propertyId, $bookingId, $departure, $arrival]);
-            $conflict = $overlap->fetch();
+            $conflict = $status === 'active' ? $overlap->fetch() : false;
             if ($conflict) {
                 $formatDate = static fn(string $date): string => (new DateTimeImmutable($date))->format('d.m.Y');
                 throw new DomainException(sprintf(
@@ -1254,9 +1260,9 @@ try {
                     $formatDate($conflict['departure'])
                 ), 409);
             }
-            $update = $db->prepare('UPDATE bookings SET property_id = ?, booking_number = ?, guest_name = ?, platform = ?, arrival = ?, departure = ?, amount = ?, fees = ?, payout = ? WHERE id = ?');
-            $update->execute([$propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout, $bookingId]);
-            $saved = $db->prepare('SELECT b.id, b.property_id, p.name AS property_name, b.booking_number, b.guest_name, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.id = ?');
+            $update = $db->prepare('UPDATE bookings SET property_id = ?, booking_number = ?, guest_name = ?, platform = ?, arrival = ?, departure = ?, amount = ?, fees = ?, payout = ?, status = ? WHERE id = ?');
+            $update->execute([$propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout, $status, $bookingId]);
+            $saved = $db->prepare('SELECT b.id, b.property_id, p.name AS property_name, b.booking_number, b.guest_name, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout, b.status FROM bookings b JOIN properties p ON p.id = b.property_id WHERE b.id = ?');
             $saved->execute([$bookingId]);
             $booking = $saved->fetch();
             if ($sqliteImmediate) {
@@ -1296,12 +1302,13 @@ try {
             $candidateAmount = filter_var($booking['amount'] ?? 0, FILTER_VALIDATE_FLOAT);
             $candidateFees = filter_var($booking['fees'] ?? 0, FILTER_VALIDATE_FLOAT);
             $candidatePayout = filter_var($booking['payout'] ?? 0, FILTER_VALIDATE_FLOAT);
+            $candidateStatus = $booking['status'] ?? 'active';
             if (!$candidateId || $candidateNumber === '' || mb_strlen($candidateNumber) > 160
                 || !valid_date($candidateArrival) || !valid_date($candidateDeparture) || $candidateDeparture <= $candidateArrival
                 || mb_strlen(trim((string)($booking['platform'] ?? ''))) > 80
                 || mb_strlen(trim((string)($booking['guest_name'] ?? ''))) > 160
                 || $candidateAmount === false || $candidateAmount < 0 || $candidateFees === false || $candidateFees < 0
-                || $candidatePayout === false || $candidatePayout < 0) {
+                || $candidatePayout === false || $candidatePayout < 0 || !in_array($candidateStatus, ['active', 'cancelled'], true)) {
                 respond(['error' => 'Eine Buchungszeile enthält ungültige Werte.'], 422);
             }
             $authorizedPropertyIds[(int)$candidateId] = true;
@@ -1343,9 +1350,11 @@ try {
                 $amount = filter_var($booking['amount'] ?? 0, FILTER_VALIDATE_FLOAT);
                 $fees = filter_var($booking['fees'] ?? 0, FILTER_VALIDATE_FLOAT);
                 $payout = filter_var($booking['payout'] ?? 0, FILTER_VALIDATE_FLOAT);
+                $bookingStatus = $booking['status'] ?? 'active';
                 if (!$propertyId || $number === '' || mb_strlen($number) > 160 || !valid_date($arrival) || !valid_date($departure)
                     || $departure <= $arrival || mb_strlen($platform) > 80 || mb_strlen($guest) > 160
-                    || $amount === false || $amount < 0 || $fees === false || $fees < 0 || $payout === false || $payout < 0) {
+                    || $amount === false || $amount < 0 || $fees === false || $fees < 0 || $payout === false || $payout < 0
+                    || !in_array($bookingStatus, ['active', 'cancelled'], true)) {
                     throw new InvalidArgumentException('Eine Buchungszeile enthält ungültige Werte.');
                 }
                 $lock = $db->prepare('SELECT id FROM properties WHERE id = ?' . (getenv('DB_DRIVER') === 'sqlite' ? '' : ' FOR UPDATE'));
@@ -1362,16 +1371,16 @@ try {
                 }
                 $block = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
                 $block->execute([$propertyId, $departure, $arrival]);
-                if ($block->fetchColumn()) {
+                if ($bookingStatus === 'active' && $block->fetchColumn()) {
                     throw new DomainException('Eine Buchung im Import überschneidet sich mit einer Kalendersperrung.', 409);
                 }
                 // Halboffenes Intervall [Anreise, Abreise): Abreise = nächste Anreise ist kein Konflikt.
                 // Die Property-Zeile ist oben gesperrt, daher ist die Prüfung auch gegen
                 // gleichzeitig importierte Buchungen derselben Wohnung konsistent; Zeilen
                 // desselben Imports sind durch die laufende Transaktion bereits sichtbar.
-                $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
+                $overlap = $db->prepare('SELECT booking_number, arrival, departure FROM bookings WHERE property_id = ? AND status = 'active' AND arrival < ? AND departure > ? ORDER BY arrival LIMIT 1');
                 $overlap->execute([$propertyId, $departure, $arrival]);
-                $conflict = $overlap->fetch();
+                $conflict = $bookingStatus === 'active' ? $overlap->fetch() : false;
                 if ($conflict) {
                     $formatDate = static fn(string $date): string => (new DateTimeImmutable($date))->format('d.m.Y');
                     throw new DomainException(sprintf(
@@ -1381,8 +1390,8 @@ try {
                         $formatDate($conflict['departure'])
                     ), 409);
                 }
-                $insert = $db->prepare('INSERT INTO bookings (user_id, property_id, booking_number, guest_name, platform, arrival, departure, amount, fees, payout) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-                $insert->execute([$userId, $propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout]);
+                $insert = $db->prepare('INSERT INTO bookings (user_id, property_id, booking_number, guest_name, platform, arrival, departure, amount, fees, payout, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                $insert->execute([$userId, $propertyId, $number, $guest, $platform, $arrival, $departure, $amount, $fees, $payout, $bookingStatus]);
                 $inserted++;
             }
             if ($sqliteImmediate) {
@@ -1414,7 +1423,7 @@ try {
         require_property_access($db, $user, (int)$propertyId);
         $first = new DateTimeImmutable(sprintf('%04d-%02d-01', $year, $month));
         $next = $first->modify('+1 month');
-        $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? ORDER BY arrival');
+        $statement = $db->prepare('SELECT id, booking_number, guest_name, platform, arrival, departure, amount, payout, status FROM bookings WHERE property_id = ? AND status = 'active' AND arrival < ? AND departure > ? ORDER BY arrival');
         $statement->execute([$propertyId, $next->format('Y-m-d'), $first->format('Y-m-d')]);
         $bookings = $statement->fetchAll();
         $blocksQuery = $db->prepare('SELECT id, start_date, end_date, description, usage_type FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? ORDER BY start_date');
@@ -1479,7 +1488,7 @@ try {
                 throw new DomainException('Ferienwohnung nicht gefunden.', 404);
             }
             require_property_access($db, $user, (int)$propertyId, 'edit');
-            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND arrival < ? AND departure > ? LIMIT 1');
+            $bookingConflict = $db->prepare('SELECT id FROM bookings WHERE property_id = ? AND status = 'active' AND arrival < ? AND departure > ? LIMIT 1');
             $bookingConflict->execute([$propertyId, $endDate, $startDate]);
             $blockConflict = $db->prepare('SELECT id FROM calendar_blocks WHERE property_id = ? AND start_date < ? AND end_date > ? LIMIT 1');
             $blockConflict->execute([$propertyId, $endDate, $startDate]);
