@@ -629,7 +629,7 @@ input::placeholder { color: #aeb7b0; }
 }
 
 @media (min-width: 1200px) {
-  .bookings-layout { grid-template: "bookings calendar" / minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .bookings-layout { grid-template: "bookings calendar" / minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
   .bookings-calendar-column { grid-area: calendar; }
   .bookings-column { grid-area: bookings; }
 }
