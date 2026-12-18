@@ -317,6 +317,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
   useEffect(() => {
     let active = true;
     setCalendarLoading(true);
+    setCalendarFailed(false);
     const selectedProperties = selectedProperty === 'all'
       ? properties
       : properties.filter((property) => String(property.id) === selectedProperty);
@@ -325,7 +326,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
       ...await api<Omit<PropertyCalendarData, 'property'>>(`/calendar?property_id=${property.id}&year=${year}&month=${month}`),
     })))
       .then((result) => { if (active) { setCalendarData(result); setCalendarFailed(false); setCalendarLoading(false); } })
-      .catch((error: unknown) => { if (active) { setCalendarFailed(true); setCalendarLoading(false); onError(errorText(error)); } });
+      .catch((error: unknown) => { if (active) { setCalendarData(null); setCalendarFailed(true); setCalendarLoading(false); onError(errorText(error)); } });
     return () => { active = false; };
   }, [month, onError, properties, refresh, refreshKey, selectedProperty, year]);
   const firstDay = new Date(year, month - 1, 1);
@@ -362,7 +363,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
   return <section className="feature-stack bookings-calendar-column">
     <FeatureHeading eyebrow="BELEGUNG" title="Belegungskalender" description="Anreise und Abreise aus importierten Reservierungen auf einen Blick." />
     <article className="panel feature-card"><div className="calendar-toolbar"><div className="calendar-month"><button className="icon-button" aria-label="Vorheriger Monat" onClick={() => changeMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(firstDay)}</strong><button className="icon-button" aria-label="Nächster Monat" onClick={() => changeMonth(1)}>›</button></div></div>
-      {calendarData === null ? (calendarFailed ? <EmptyFeature text="Kalender konnte nicht geladen werden." /> : <LoadingFeature text="Kalender wird geladen …" />) : calendarData.length === 0 ? <EmptyFeature text="Für diese Auswahl sind keine Ferienwohnungen vorhanden." /> : <>{calendarLoading && <p className="feature-note" role="status" aria-busy="true">Kalender wird aktualisiert …</p>}
+      {calendarData === null ? (calendarFailed ? <EmptyFeature text="Kalender konnte nicht geladen werden." /> : <LoadingFeature text="Kalender wird geladen …" />) : calendarData.length === 0 ? (calendarLoading ? <LoadingFeature text="Kalender wird geladen …" /> : <EmptyFeature text="Für diese Auswahl sind keine Ferienwohnungen vorhanden." />) : <>{calendarLoading && <p className="feature-note" role="status" aria-busy="true">Kalender wird aktualisiert …</p>}
         {selectedProperty !== 'all' && selectedData && <div className="calendar-kpis"><span><small>Belegte Nächte</small><strong>{occupiedNights} / {selectedData.days_in_month}</strong></span><span><small>Auslastung</small><strong>{selectedData.occupancy_rate.toLocaleString('de-DE')} %</strong></span><span><small>Ø Erlös pro belegter Nacht</small><strong>{euro(avgNightlyRate)}</strong></span></div>}
         <div className="calendar-grid">{['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => {
           const events = day ? calendarData.flatMap((entry, propertyIndex) => {

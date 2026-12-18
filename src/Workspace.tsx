@@ -201,7 +201,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     setLabelTotals([]);
     setAvailableLabels([]);
     setDashboard(null);
-    setLoading(false);
+    setLoading(true);
     setShowPropertyForm(false);
     setEditingProperty(null);
     setShowTransactionForm(false);

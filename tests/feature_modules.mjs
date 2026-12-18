@@ -126,6 +126,12 @@ try {
   const transactionSource = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
   assert.match(transactionSource, /Einträge werden geladen/, 'transactions loading instead of empty');
   assert.match(workspaceSource, /Ferienwohnungen werden geladen/, 'properties loading instead of empty');
+  // Copilot-Funde PR #206: keine veralteten Fehler-/Leerzustaende beim Neuladen.
+  assert.match(chartSource, /setLoading\(true\);\s+setError\(''\);/, 'chart clears stale error on new request');
+  assert.match(workspaceSource, /setDashboard\(null\);\s+setLoading\(true\);/, 'workspace reset keeps loading until replacement data');
+  assert.match(bookingsSource, /setCalendarLoading\(true\);\s+setCalendarFailed\(false\);/, 'calendar clears stale error on retry');
+  assert.match(bookingsSource, /setCalendarData\(null\); setCalendarFailed\(true\);/, 'calendar drops stale data on failed refresh');
+  assert.match(bookingsSource, /calendarData\.length === 0 \? \(calendarLoading \? <LoadingFeature/, 'calendar empty state gated on loading');
   // Copilot-Fund PR #205: kein verirrtes Anfuehrungszeichen im Selektor.
   assert.match(stylesSource, /^\.booking-table \{ border-collapse: separate;/m, 'booking table selector is valid CSS');
   assert.doesNotMatch(stylesSource, /^"\.booking-table/m, 'no stray quote before booking table selector');

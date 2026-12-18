@@ -41,6 +41,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError('');
     const query = new URLSearchParams({ from, to, group });
     if (propertyId !== 'all') query.set('property_id', propertyId);
     api<AnalyticsResponse>(`/analytics?${query}`)
