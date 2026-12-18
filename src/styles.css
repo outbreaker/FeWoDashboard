@@ -854,3 +854,22 @@ input::placeholder { color: #aeb7b0; }
 
 .booking-cancelled{opacity:.55}
 .booking-status-cancelled{color:#b3261e;font-weight:600}
+
+/* Issue #194: Aktionsspalte der Buchungen bleibt rechts sichtbar (sticky),
+   statt nur per Quer-Scrollen erreichbar zu sein; mobile Nav ohne
+   Wortumbruch; Sperrungsformular ohne Überlagerung; Panel-Überschriften
+   einzeilig (z. B. „13 Dokumente“). */
+.booking-table { border-collapse: separate; border-spacing: 0; }
+.booking-table .booking-actions { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -6px 0 8px -6px rgb(0 0 0 / 35%); text-align: right; white-space: nowrap; }
+.booking-table th.booking-actions { z-index: 2; }
+.panel-heading h2 { white-space: nowrap; }
+.calendar-block-form label { min-width: 0; }
+.calendar-block-form input, .calendar-block-form select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.calendar-block-form select { height: 39px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+@media (max-width: 760px) {
+  .main-nav button { overflow-wrap: normal; word-break: normal; hyphens: none; }
+  .calendar-block-form label:nth-child(3), .calendar-block-form label:nth-child(4), .calendar-block-form .button { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  .main-nav button { font-size: 6.5px; letter-spacing: -.2px; }
+}

@@ -103,6 +103,13 @@ try {
   assert.match(workspaceSource, /contentSearching/, 'search shows searching state');
   assert.match(workspaceSource, /window\.scrollTo\(\{ top: 0 \}\)/, 'view change scrolls to top');
   assert.match(stylesSource, /tenant-label-modal table \{ min-width: 0/, 'label dialog fits mobile');
+  // Issue #194: sticky Aktionsspalte, Nav ohne Wortumbruch, Sperrungsformular.
+  assert.match(bookingsSource, /className="booking-table"/, 'booking table has its own class');
+  assert.match(bookingsSource, /className="booking-actions"/, 'booking action column is marked');
+  assert.match(stylesSource, /\.booking-table \.booking-actions \{ position: sticky; right: 0;/, 'booking actions stay visible on the right');
+  assert.match(stylesSource, /\.main-nav button \{ overflow-wrap: normal;/, 'mobile nav does not break words');
+  assert.match(stylesSource, /\.calendar-block-form label:nth-child\(3\)/, 'block form fields do not overlap on mobile');
+  assert.match(stylesSource, /^\.panel-heading h2 \{ white-space: nowrap; \}/m, 'panel headings stay on one line');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();
