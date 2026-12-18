@@ -203,7 +203,7 @@ jobs:
           composer install --working-dir=public/api --no-dev --prefer-dist --no-interaction --no-progress --optimize-autoloader
           npm ci
           npm run build -- --base "/pr-${PR_NUMBER}/"
-      - uses: actions/upload-artifact@v4.6.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: pr-package
           path: |
