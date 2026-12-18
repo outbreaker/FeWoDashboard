@@ -629,8 +629,11 @@ input::placeholder { color: #aeb7b0; }
 }
 
 @media (min-width: 1200px) {
-  .bookings-layout { grid-template: "bookings calendar" / minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-  .bookings-calendar-column { grid-area: calendar; }
+  /* Issue #194: Buchungstabelle volle Breite, Kalender darunter, damit alle
+     sieben Spalten (inkl. Status/Auszahlung/Aktion) ohne Quer-Scrollen
+     sichtbar sind; nebeneinander war die Tabelle zu schmal. */
+  .bookings-layout { grid-template: "bookings" "calendar" / minmax(0, 1fr); align-items: start; }
+  .bookings-calendar-column { grid-area: calendar; width: min(760px, 100%); }
   .bookings-column { grid-area: bookings; }
 }
 
@@ -854,3 +857,34 @@ input::placeholder { color: #aeb7b0; }
 
 .booking-cancelled{opacity:.55}
 .booking-status-cancelled{color:#b3261e;font-weight:600}
+
+/* Issue #194: Aktionsspalte der Buchungen bleibt rechts sichtbar (sticky),
+   statt nur per Quer-Scrollen erreichbar zu sein; mobile Nav ohne
+   Wortumbruch; Sperrungsformular ohne Überlagerung; Panel-Überschriften
+   einzeilig (z. B. „13 Dokumente“). */
+".booking-table { border-collapse: separate; border-spacing: 0; }
+.booking-table th, .booking-table td { padding-right: 6px; padding-left: 6px; }
+.booking-action-buttons { display: inline-flex; gap: 4px; }
+.booking-action-buttons .icon-button { width: 27px; height: 27px; border-radius: 6px; cursor: pointer; }
+.booking-action-buttons .icon-button svg { width: 13px; height: 13px; }
+.booking-action-buttons .booking-delete { color: #b85656; }
+.booking-table .booking-actions { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -6px 0 8px -6px rgb(0 0 0 / 35%); text-align: right; white-space: nowrap; }
+.booking-table th.booking-actions { z-index: 2; }
+.travel-action-buttons { display: inline-flex; gap: 4px; }
+.travel-evidence-actions { display: flex; gap: 4px; margin-top: 4px; }
+.travel-action-buttons .icon-button, .travel-icon-button { width: 27px; height: 27px; border-radius: 6px; cursor: pointer; vertical-align: middle; }
+.travel-action-buttons .icon-button svg, .travel-icon-button svg { width: 13px; height: 13px; }
+.travel-delete { color: #b3261e; }
+.travel-table .travel-actions { text-align: right; white-space: nowrap; }
+.panel-heading h2 { white-space: nowrap; }
+.calendar-block-form label { min-width: 0; }
+.calendar-block-form input, .calendar-block-form select { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; }
+.calendar-block-form select { height: 39px; padding: 0 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+@media (max-width: 760px) {
+  .main-nav button { overflow-wrap: normal; word-break: normal; hyphens: none; }
+  .calendar-block-form label:nth-child(3), .calendar-block-form label:nth-child(4), .calendar-block-form .button { grid-column: 1 / -1; }
+}
+@media (max-width: 420px) {
+  .main-nav button { font-size: 6.5px; letter-spacing: -.2px; }
+}
+
