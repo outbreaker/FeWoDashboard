@@ -194,7 +194,7 @@ try {
     $equal('Special repayment before repayment start is scheduled and reduces balance', [$earlyExtraLoan['schedule'][0]['date'], $earlyExtraLoan['schedule'][0]['extra_payment'], $earlyExtraLoan['schedule'][0]['balance'], $earlyExtraLoan['remaining_balance']], [$date, 100.0, 900.0, 730.0]);
     $earlyExtraTax = $request('/tax/euer?property_id=2&year=' . date('Y'));
     $equal('Special repayment before repayment start appears in tax loan month', $earlyExtraTax['loan_monthly'][(int)date('n') - 1]['extra_payment'], 150.0);
-    $earlyExtraChart = $request('/analytics?property_id=2&from=' . $month . '-02&to=$monthEnd&group=month');
+    $earlyExtraChart = $request('/analytics?property_id=2&from=' . $month . '-02&to=' . $monthEnd . '&group=month');
     $equal('Multiple early special repayments keep their own dates in fixed costs', $earlyExtraChart['points'][0]['expense'] ?? 0, 50.0);
     $request("/loans/$earlyExtraLoanId", 200, 'DELETE');
     $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'term_months' => 120, 'start_date' => $date];
