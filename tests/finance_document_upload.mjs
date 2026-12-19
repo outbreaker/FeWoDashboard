@@ -34,7 +34,7 @@ assert.match(api, /document_id: number \| null/);
 assert.match(api, /created_by_name: string/);
 assert.match(api, /actor_avatar_key: string \| null/);
 assert.match(app, /onOpen=\{setDetailTransaction\}/);
-assert.match(app, /<FinanceDocumentDrop properties=\{properties\} selectedProperty=\{selectedProperty\} availableLabels=\{availableLabels\}/);
+assert.match(app, /<FinanceDocumentDrop properties=\{properties\} selectedProperty=\{normalizedSelectedProperty\} availableLabels=\{availableLabels\}/);
 assert.match(app, /<dt>Angelegt von<\/dt><dd><span className="audit-user">/);
 assert.match(app, /api<\{ notifications: AuditNotification\[\] \}>\('\/notifications'\)/);
 assert.match(app, /\/notifications\/\$\{notification\.id\}\/read/);
