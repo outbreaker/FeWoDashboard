@@ -18,14 +18,35 @@ function build_loan_schedule(array $loan): array
         ? (float)$loan['monthly_payment']
         : (float)$loan['principal'] * ((float)$loan['interest_rate'] + (float)$loan['repayment_rate']) / 1200;
     $schedule = [];
-    if ($loan['start_date'] === null || $loan['start_date'] === '') {
+    $extras = $loan['extra_payments'] ?? [];
+    $startMonth = ($loan['start_date'] === null || $loan['start_date'] === '')
+        ? null
+        : substr((string)$loan['start_date'], 0, 7);
+    foreach ($extras as $extraPayment) {
+        if ($startMonth !== null && substr((string)$extraPayment['payment_date'], 0, 7) >= $startMonth) {
+            continue;
+        }
+        $extraAmount = min($balance, max(0.0, (float)$extraPayment['amount']));
+        if ($extraAmount <= 0) {
+            continue;
+        }
+        $balance = max(0, $balance - $extraAmount);
+        $schedule[] = [
+            'date' => (string)$extraPayment['payment_date'],
+            'payment' => round($extraAmount, 2),
+            'interest' => 0.0,
+            'principal' => round($extraAmount, 2),
+            'extra_payment' => round($extraAmount, 2),
+            'balance' => round($balance, 2),
+        ];
+    }
+    if ($startMonth === null) {
         $loan['monthly_payment'] = round($monthlyPayment, 2);
         $loan['remaining_balance'] = round($balance, 2);
         $loan['interest_total'] = 0.0;
         $loan['schedule'] = $schedule;
         return $loan;
     }
-    $extras = $loan['extra_payments'];
     $scheduleTerm = (int)$loan['term_months'];
     if ($loan['monthly_payment'] !== null && $scheduleTerm < 1) {
         $scheduleTerm = 600;
@@ -193,17 +214,22 @@ function fixed_expense_rows(PDO $db, string $propertyFilter, string $from, strin
     foreach ($loans as $loan) {
         $extra->execute([(int)$loan['id']]);
         $loan['extra_payments'] = $extra->fetchAll();
+        $consumedExtras = [];
         foreach (build_loan_schedule($loan)['schedule'] as $row) {
             if ($row['date'] >= $from && $row['date'] <= $to) {
                 $rows[] = ['transaction_date' => $row['date'], 'kind' => 'expense', 'total' => round($row['payment'] - $row['extra_payment'], 2), 'source' => 'loans'];
             }
             $extraRemaining = $row['extra_payment'];
             foreach ($loan['extra_payments'] as $payment) {
-                if (substr((string)$payment['payment_date'], 0, 7) !== substr($row['date'], 0, 7)) {
+                $paymentKey = (string)($payment['id'] ?? $payment['payment_date'] . ':' . $payment['amount']);
+                $alreadyConsumed = $consumedExtras[$paymentKey] ?? 0.0;
+                if (substr((string)$payment['payment_date'], 0, 7) !== substr($row['date'], 0, 7)
+                    || $alreadyConsumed >= (float)$payment['amount']) {
                     continue;
                 }
-                $amount = min($extraRemaining, (float)$payment['amount']);
+                $amount = min($extraRemaining, (float)$payment['amount'] - $alreadyConsumed);
                 $extraRemaining -= $amount;
+                $consumedExtras[$paymentKey] = $alreadyConsumed + $amount;
                 if ($amount > 0 && $payment['payment_date'] >= $from && $payment['payment_date'] <= $to) {
                     $rows[] = ['transaction_date' => $payment['payment_date'], 'kind' => 'expense', 'total' => $amount, 'source' => 'loans'];
                 }

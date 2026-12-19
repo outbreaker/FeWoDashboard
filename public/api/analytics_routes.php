@@ -28,7 +28,26 @@ function handle_analytics_forecast_routes(string $path, string $method, PDO $db,
         foreach ($statement->fetchAll() as $row) {
             $rows[] = [(string)$row['transaction_date'], $row['kind'], (float)$row['total']];
         }
-        foreach (fixed_expense_rows($db, $propertyFilter, $from, $to) as $row) {
+        $fixedTo = $to;
+        $toDate = new DateTimeImmutable($to);
+        $today = new DateTimeImmutable('today');
+        $samePeriod = match ($group) {
+            'month' => $toDate->format('Y-m') === $today->format('Y-m'),
+            'quarter' => $toDate->format('Y') === $today->format('Y')
+                && (int)ceil((int)$toDate->format('n') / 3) === (int)ceil((int)$today->format('n') / 3),
+            'year' => $toDate->format('Y') === $today->format('Y'),
+            default => false,
+        };
+        if ($samePeriod) {
+            $fixedTo = match ($group) {
+                'month' => $toDate->modify('last day of this month')->format('Y-m-d'),
+                'quarter' => $toDate->setDate((int)$toDate->format('Y'), (int)ceil((int)$toDate->format('n') / 3) * 3, 1)
+                    ->modify('last day of this month')->format('Y-m-d'),
+                'year' => $toDate->format('Y') . '-12-31',
+                default => $to,
+            };
+        }
+        foreach (fixed_expense_rows($db, $propertyFilter, $from, $fixedTo) as $row) {
             $rows[] = [$row['transaction_date'], $row['kind'], $row['total']];
         }
         $points = [];
@@ -81,16 +100,29 @@ function handle_analytics_forecast_routes(string $path, string $method, PDO $db,
             $period = $month->format('Y-m');
             $history[$period] = ['month_number' => (int)$month->format('n'), 'income' => 0.0, 'expense' => 0.0];
         }
+        $firstHistoryPeriod = null;
         foreach ($statement->fetchAll() as $row) {
             $period = (string)$row['period'];
             if (isset($history[$period])) {
                 $history[$period][$row['kind']] = (float)$row['total'];
+                $firstHistoryPeriod ??= $period;
             }
+        }
+        if ($firstHistoryPeriod !== null) {
+            $history = array_filter(
+                $history,
+                static fn(string $period): bool => $period >= $firstHistoryPeriod,
+                ARRAY_FILTER_USE_KEY
+            );
+        } else {
+            $history = [];
         }
         foreach (fixed_expense_rows($db, $propertyFilter, $since, $historyEnd->modify('-1 day')->format('Y-m-d')) as $row) {
             if ($row['source'] === 'recurring') {
                 $period = substr($row['transaction_date'], 0, 7);
-                $history[$period]['expense'] = max(0, $history[$period]['expense'] - $row['total']);
+                if (isset($history[$period])) {
+                    $history[$period]['expense'] = max(0, $history[$period]['expense'] - $row['total']);
+                }
             }
         }
         $average = ['income' => 0.0, 'expense' => 0.0];
@@ -104,13 +136,13 @@ function handle_analytics_forecast_routes(string $path, string $method, PDO $db,
         $historyCount = max(1, count($history));
         $average = array_map(static fn(float $sum): float => $sum / $historyCount, $average);
         $start = new DateTimeImmutable('first day of next month');
-        $lastMonth = new DateTimeImmutable(sprintf('%04d-12-01', (int)$start->format('Y') + $forecastYears - 1));
+        $lastMonth = new DateTimeImmutable(sprintf('%04d-12-01', (int)date('Y') + $forecastYears - 1));
         $monthCount = max(0, ((int)$lastMonth->format('Y') - (int)$start->format('Y')) * 12
             + (int)$lastMonth->format('n') - (int)$start->format('n') + 1);
         $fixedForecast = fixed_costs_by_month($db, $propertyFilter, $start->format('Y-m'), $lastMonth->format('Y-m'));
         $aiMonths = null;
         $aiSummary = null;
-        if ($forecastMethod === 'ai') {
+        if ($forecastMethod === 'ai' && $monthCount > 0) {
             $apiKey = getenv('GEMINI_API_KEY') ?: '';
             if ($apiKey === '') {
                 respond(['error' => 'Für die KI-Prognose muss GEMINI_API_KEY auf dem Server gesetzt sein.'], 503);
@@ -156,12 +188,20 @@ function handle_analytics_forecast_routes(string $path, string $method, PDO $db,
             $annualForecast[$year] = ['year' => $year, 'income' => 0.0, 'expense' => 0.0];
         }
         $actualStart = sprintf('%04d-01-01', $currentYear);
-        $actualEnd = (new DateTimeImmutable('today'))->format('Y-m-d');
+        $actualEnd = (new DateTimeImmutable('last day of this month'))->format('Y-m-d');
         $actualQuery = $db->prepare("SELECT kind, SUM(amount) AS total FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date >= ? AND transaction_date <= ? GROUP BY kind");
         $actualQuery->execute([$actualStart, $actualEnd]);
         foreach ($actualQuery->fetchAll() as $row) {
             $annualForecast[$currentYear][$row['kind']] = (float)$row['total'];
         }
+        $fixedToDate = fixed_costs_by_month(
+            $db,
+            $propertyFilter,
+            sprintf('%04d-01', $currentYear),
+            (new DateTimeImmutable('first day of this month'))->format('Y-m')
+        );
+        $annualForecast[$currentYear]['expense'] += array_sum(array_column($fixedToDate, 'recurring'))
+            + array_sum(array_column($fixedToDate, 'loans'));
         foreach ($forecast as $point) {
             $year = (int)substr($point['period'], 0, 4);
             if (isset($annualForecast[$year])) {
@@ -178,6 +218,7 @@ function handle_analytics_forecast_routes(string $path, string $method, PDO $db,
         respond([
             'method' => $forecastMethod,
             'history_months' => count($history),
+            'history_from' => $firstHistoryPeriod,
             'forecast_years' => $forecastYears,
             'forecast' => $forecast,
             'annual_forecast' => array_values($annualForecast),
