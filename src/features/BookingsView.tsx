@@ -151,7 +151,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
     } catch (error) { onError(errorText(error)); }
     finally { setLoading(false); event.target.value = ''; }
   };
-  const visibleBookings = bookings.filter((booking) => booking.departure > periodStart && (statusFilter === 'all' || booking.status === statusFilter));
+  const visibleBookings = bookings.filter((booking) => booking.departure > periodStart && (statusFilter === 'all' || booking.status === statusFilter)).sort((a, b) => a.arrival.localeCompare(b.arrival) || a.departure.localeCompare(b.departure));
   return <>
     <div className="bookings-layout">
       <CalendarView properties={properties} selectedProperty={selectedProperty} month={month} year={year} refreshKey={refresh} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} />

@@ -23,6 +23,7 @@ import LabelInput from './LabelInput';
 import PushNotificationControl from './PushNotificationControl';
 import { clearTenantPushNotifications, syncPushSubscriptionTenant } from './pushNotifications';
 import TransactionTable from './TransactionTable';
+import { currentPeriod, loadStoredFilter, nextPeriod, parseFilterParams, storeFilter } from './filterState';
 import Modal from './WorkspaceModal';
 
 type View = 'overview' | 'properties' | 'finances' | 'loans' | 'bookings' | 'documents' | 'tax' | 'trip' | 'admin' | 'settings' | 'tenants';
@@ -73,10 +74,12 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
   const [labelRefresh, setLabelRefresh] = useState(0);
-  const [selectedProperty, setSelectedProperty] = useState('all');
-  const [selectedMonth, setSelectedMonth] = useState(String(new Date().getMonth() + 1));
-  const [selectedYear, setSelectedYear] = useState(String(new Date().getFullYear()));
-  const [selectedLabel, setSelectedLabel] = useState('');
+  const [initialUrlFilter] = useState(() => parseFilterParams(window.location.search));
+  const urlFilterConsumed = useRef(false);
+  const [selectedProperty, setSelectedProperty] = useState(initialUrlFilter?.property ?? 'all');
+  const [selectedMonth, setSelectedMonth] = useState(initialUrlFilter?.month ?? currentPeriod().month);
+  const [selectedYear, setSelectedYear] = useState(initialUrlFilter?.year ?? currentPeriod().year);
+  const [selectedLabel, setSelectedLabel] = useState(initialUrlFilter?.label ?? '');
   const [showPropertyForm, setShowPropertyForm] = useState(false);
   const [editingProperty, setEditingProperty] = useState<Property | null>(null);
   const [showTransactionForm, setShowTransactionForm] = useState(false);
@@ -112,7 +115,16 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const acknowledgeNotificationDocument = useCallback(() => setNotificationDocumentId(null), []);
 
   useEffect(() => {
-    const handlePopState = () => setRequestedView(normalizeView(getUrlView()));
+    const handlePopState = () => {
+      setRequestedView(normalizeView(getUrlView()));
+      const filter = parseFilterParams(window.location.search);
+      if (filter) {
+        setSelectedProperty(filter.property);
+        if (filter.month) setSelectedMonth(filter.month);
+        if (filter.year) setSelectedYear(filter.year);
+        setSelectedLabel(filter.label);
+      }
+    };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [normalizeView]);
@@ -193,11 +205,17 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     };
   }, [helpSearchOpen]);
 
-  const resetWorkspace = () => {
+  const resetWorkspace = (tenantId: number | null = null, useUrlFilter = false) => {
     loadRevision.current++;
     notificationRevision.current++;
-    setSelectedProperty('all');
-    setSelectedLabel('');
+    // Persistenz (#199): URL-Filter nur beim ersten Laden, sonst die
+    // mandantenbezogen gespeicherte Auswahl, sonst aktueller Monat.
+    const stored = useUrlFilter && initialUrlFilter && !urlFilterConsumed.current ? initialUrlFilter : loadStoredFilter(tenantId);
+    urlFilterConsumed.current = true;
+    setSelectedProperty(stored?.property ?? 'all');
+    setSelectedMonth(stored?.month ?? currentPeriod().month);
+    setSelectedYear(stored?.year ?? currentPeriod().year);
+    setSelectedLabel(stored?.label ?? '');
     setProperties([]);
     setTransactions([]);
     setLabelTotals([]);
@@ -232,7 +250,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     else url.searchParams.set('tenant_id', String(id));
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     tenantScope.current = id;
-    resetWorkspace();
+    resetWorkspace(id, true);
     setSelectedTenant(id);
     setTenants(data.tenants);
     setTenantReady(true);
@@ -275,6 +293,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
       ]);
       if (revision !== loadRevision.current) return;
       setProperties(propertyData.properties);
+      if (selectedProperty !== 'all' && !propertyData.properties.some((property) => String(property.id) === selectedProperty)) setSelectedProperty('all');
       setTransactions(transactionData.transactions);
       setLabelTotals(transactionData.label_totals);
       setAvailableLabels(transactionData.available_labels);
@@ -292,6 +311,18 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   }, [labelTotals, selectedLabel]);
 
   useEffect(() => { void loadData(); }, [loadData, labelRefresh]);
+
+  // Filter in URL + localStorage spiegeln, damit Reload/Link die Auswahl behält.
+  useEffect(() => {
+    if (!tenantReady || selectedTenant === null) return;
+    storeFilter(selectedTenant, { property: selectedProperty, month: selectedMonth, year: selectedYear, label: selectedLabel });
+    const url = new URL(window.location.href);
+    if (selectedProperty === 'all') url.searchParams.delete('property'); else url.searchParams.set('property', selectedProperty);
+    url.searchParams.set('month', selectedMonth);
+    url.searchParams.set('year', selectedYear);
+    if (selectedLabel) url.searchParams.set('label', selectedLabel); else url.searchParams.delete('label');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [selectedLabel, selectedMonth, selectedProperty, selectedTenant, selectedYear, tenantReady]);
 
   useEffect(() => {
     if (!tenantReady || !canAccessTenantData || selectedTenant === null) {
@@ -580,7 +611,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
         <header className={`topbar${headerHidden ? ' topbar-hidden' : ''}`}>
           <label className="tenant-selector"><select aria-label="Mandant auswählen" value={selectedTenant ?? ''} onChange={(event) => {
             const id = Number(event.target.value) || null;
-            selectTenant(id); tenantScope.current = id; const url = new URL(window.location.href); url.searchParams.set('tenant_id', String(id)); window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`); resetWorkspace(); setSelectedTenant(id); setError('');
+            selectTenant(id); tenantScope.current = id; const url = new URL(window.location.href); url.searchParams.set('tenant_id', String(id)); window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`); resetWorkspace(id); setSelectedTenant(id); setError('');
           }}><option value="" disabled>Mandant mit Datenzugriff wählen</option>{tenants.filter((tenant) => tenant.status === 'active' && tenant.role).map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} ({tenant.role ? tenantRoleLabels[tenant.role] : ''})</option>)}</select></label>
           {selectedTenant !== null && <div className="header-filters">
             <select aria-label="Ferienwohnung filtern" value={selectedProperty} onChange={(event) => setSelectedProperty(event.target.value)}><option value="all">Alle Ferienwohnungen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select>
@@ -603,6 +634,17 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
           {notice && <div className="alert alert-success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Meldung schließen">×</button></div>}
           {(tenantReady && canAccessTenantData) || ['settings', 'admin', 'tenants'].includes(view) ? <>
+          {!managementView && canAccessTenantData && <div className="active-filter-bar" aria-label="Aktiver Filter">
+            <span className="active-filter-label">Filter:</span>
+            <span className="filter-chip">{selectedProperty === 'all' ? 'Alle Ferienwohnungen' : properties.find((property) => String(property.id) === selectedProperty)?.name ?? 'Ferienwohnung'}</span>
+            <span className="filter-chip">{selectedPeriodLabel}</span>
+            {selectedLabel && <span className="filter-chip">Label: {selectedLabel}</span>}
+            <span className="filter-quick-actions">
+              <button type="button" className="text-button" onClick={() => { const period = currentPeriod(); setSelectedMonth(period.month); setSelectedYear(period.year); }}>Aktueller Monat</button>
+              <button type="button" className="text-button" onClick={() => { const period = nextPeriod(); setSelectedMonth(period.month); setSelectedYear(period.year); }}>Nächster Monat</button>
+              <button type="button" className="text-button" onClick={() => { const period = currentPeriod(); setSelectedProperty('all'); setSelectedLabel(''); setSelectedMonth(period.month); setSelectedYear(period.year); }}>Filter zurücksetzen</button>
+            </span>
+          </div>}
           <section className="page-heading">
             {!['loans', 'bookings', 'documents', 'tax'].includes(view) && <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>}
             {!managementView && <div className="heading-actions">

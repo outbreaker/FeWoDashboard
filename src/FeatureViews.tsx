@@ -20,7 +20,7 @@ function FeatureViews({ tenantId, view, properties, selectedProperty, selectedMo
   if (view === 'loans') return <LoansView properties={properties} selectedProperty={selectedProperty} onError={onError} />;
   if (view === 'bookings') return <BookingsView properties={properties} selectedProperty={selectedProperty} month={selectedMonth} year={selectedYear} bookingAction={bookingAction} onBookingActionHandled={onBookingActionHandled} onPeriodChange={onPeriodChange} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
   if (view === 'documents') return <DocumentsView properties={properties} selectedProperty={selectedProperty} onError={onError} onRefresh={onRefresh} notificationDocumentId={notificationDocumentId} onNotificationDocumentOpened={onNotificationDocumentOpened} />;
-  return <TaxView key={tenantId} tenantId={tenantId} properties={properties} selectedProperty={selectedProperty} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} pageRequest={taxPageRequest} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
+  return <TaxView key={tenantId} tenantId={tenantId} properties={properties} selectedProperty={selectedProperty} selectedYear={selectedYear} selectedMonth={selectedMonth} onPeriodChange={onPeriodChange} dataRevision={dataRevision} taxTripReturnRevision={taxTripReturnRevision} pageRequest={taxPageRequest} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />;
 }
 
 export default FeatureViews;

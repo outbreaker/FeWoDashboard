@@ -14,6 +14,7 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [documentsLoaded, setDocumentsLoaded] = useState(false);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  useEffect(() => { setPropertyId(selectedProperty === 'all' ? '' : selectedProperty); }, [selectedProperty]);
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState<number | null>(null);

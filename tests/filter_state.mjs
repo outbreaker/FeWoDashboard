@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { currentPeriod, filterStorageKey, nextPeriod, parseFilterParams, sanitizeFilter } from '../src/filterState.js';
+
+assert.equal(parseFilterParams('?view=bookings&tenant_id=1'), null, 'no filter params -> stored/default wins');
+assert.deepEqual(parseFilterParams('?property=3&month=1&year=2027&label=Bo-Test'),
+  { property: '3', month: '1', year: '2027', label: 'Bo-Test' });
+assert.deepEqual(parseFilterParams('?month=13&year=1999&property=-2'),
+  { property: 'all', month: null, year: null, label: '' }, 'invalid values are dropped');
+assert.equal(sanitizeFilter('nope'), null);
+assert.equal(filterStorageKey(7), 'fewo-filters-7', 'storage is tenant-scoped');
+assert.deepEqual(currentPeriod(new Date(2026, 11, 19)), { month: '12', year: '2026' });
+assert.deepEqual(nextPeriod(new Date(2026, 11, 19)), { month: '1', year: '2027' }, 'next month rolls the year');
+
+const workspace = await readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8');
+assert.match(workspace, /parseFilterParams\(window\.location\.search\)/, 'URL filter wins on load');
+assert.match(workspace, /loadStoredFilter\(tenantId\)/, 'stored filter per tenant');
+assert.match(workspace, /storeFilter\(selectedTenant/, 'filter persisted');
+assert.match(workspace, /Aktueller Monat/);
+assert.match(workspace, /Nächster Monat/);
+assert.match(workspace, /Filter zurücksetzen/);
+assert.match(workspace, /active-filter-bar/, 'active filter visible');
+
+const tax = await readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8');
+assert.match(tax, /useEffect\(\(\) => \{ setYearInput\(selectedYear\); \}, \[selectedYear\]\)/, 'tax year syncs from global filter');
+assert.match(tax, /onPeriodChange\(selectedMonth, event\.target\.value\)/, 'tax year syncs back');
+
+const documents = await readFile(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8');
+assert.match(documents, /useEffect\(\(\) => \{ setPropertyId\(selectedProperty === 'all' \? '' : selectedProperty\); \}, \[selectedProperty\]\)/, 'upload property syncs');
+
+const bookings = await readFile(new URL('../src/features/BookingsView.tsx', import.meta.url), 'utf8');
+assert.match(bookings, /sort\(\(a, b\) => a\.arrival\.localeCompare\(b\.arrival\)/, 'bookings sorted by arrival');
+console.log('filter_state ok');
