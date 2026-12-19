@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError, euroCents, Property } from '../api';
 import CurrencyInput from '../CurrencyInput';
+import DecimalInput from '../DecimalInput';
 import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propertyParam, today } from './shared';
 
 interface LoanExtraPayment { id: number; payment_date: string; amount: string; }
@@ -149,7 +150,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
         <label>Bank<input name="bank" required maxLength={160} defaultValue={editLoan?.bank} aria-invalid={Boolean(loanError?.fields?.bank)} />{loanError?.fields?.bank && <small className="form-error">{loanError.fields.bank}</small>}</label>
         <div className="form-row">
           <label>Kreditbetrag<CurrencyInput name="principal" min="0.01" required defaultValue={editLoan?.principal} aria-invalid={Boolean(loanError?.fields?.principal)} />{loanError?.fields?.principal && <small className="form-error">{loanError.fields.principal}</small>}</label>
-          <label>Zinssatz p.a. (%)<input name="interest_rate" type="number" min="0" max="100" step="0.001" required defaultValue={editLoan?.interest_rate} aria-invalid={Boolean(loanError?.fields?.interest_rate)} />{loanError?.fields?.interest_rate && <small className="form-error">{loanError.fields.interest_rate}</small>}</label>
+          <label>Zinssatz p.a. (%)<DecimalInput name="interest_rate" decimals={3} min="0" max="100" required defaultValue={editLoan?.interest_rate} aria-invalid={Boolean(loanError?.fields?.interest_rate)} />{loanError?.fields?.interest_rate && <small className="form-error">{loanError.fields.interest_rate}</small>}</label>
         </div>
         <label>Berechnung<select value={paymentMode} onChange={(event) => { setPaymentMode(event.target.value as typeof paymentMode); setLoanError(null); }}><option value="repayment">Tilgungssatz und Laufzeit vorgeben</option><option value="fixed">Feste monatliche Rate vorgeben</option></select></label>
         {paymentMode === 'fixed'
@@ -159,7 +160,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
           </div>
           : <div className="form-row">
             <label>Laufzeit in Monaten<input name="term_months" type="number" min="1" max="600" defaultValue={editLoan ? editLoan.term_months : 360} required aria-invalid={Boolean(loanError?.fields?.term_months)} />{loanError?.fields?.term_months && <small className="form-error">{loanError.fields.term_months}</small>}</label>
-            <label>Anfängliche Tilgung (%)<input name="repayment_rate" type="number" min="0.001" max="100" step="0.001" required defaultValue={editLoan?.repayment_rate} aria-invalid={Boolean(loanError?.fields?.repayment_rate)} />{loanError?.fields?.repayment_rate && <small className="form-error">{loanError.fields.repayment_rate}</small>}</label>
+            <label>Anfängliche Tilgung (%)<DecimalInput name="repayment_rate" decimals={3} min="0.001" max="100" required defaultValue={editLoan?.repayment_rate} aria-invalid={Boolean(loanError?.fields?.repayment_rate)} />{loanError?.fields?.repayment_rate && <small className="form-error">{loanError.fields.repayment_rate}</small>}</label>
           </div>}
         <label>Beginn der Ratenzahlung (optional)<input name="start_date" type="date" defaultValue={editLoan?.start_date ?? ''} aria-invalid={Boolean(loanError?.fields?.start_date)} />{loanError?.fields?.start_date && <small className="form-error">{loanError.fields.start_date}</small>}</label>
         <p className="feature-note">Kann nach vollständiger Auszahlung des Kredits festgelegt werden.</p>

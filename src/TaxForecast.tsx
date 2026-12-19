@@ -82,9 +82,9 @@ export default function TaxForecast({ year, rentalResult }: { year: number; rent
         <p className="feature-note">Bei Versorgungsbezügen, privater Versicherung, Steuerklasse-II-Entlastung, höheren Werbungskosten, Erstattungen/Zuschüssen, Progressionsvorbehalt, weiteren Einkünften oder anderen Abzügen bitte „Bekanntes zu versteuerndes Einkommen“ nutzen.</p>
       </> : <>
         <p className="feature-note">Voraussichtliches zu versteuerndes Einkommen ohne Ferienwohnung, nicht Bruttolohn; der letzte Steuerbescheid dient als Orientierung. Bereits berücksichtigte Abzüge werden nicht erneut abgezogen.</p>
-        <div className="form-row"><label>Steuerklasse<select defaultValue="1">{[1, 2, 3, 4, 5, 6].map((value) => <option key={value}>{value}</option>)}</select></label><label>Voraussichtliches zu versteuerndes Einkommen ohne Vermietung (€)<input name="taxable_income" type="number" min="0" step="0.01" defaultValue="0" required /></label></div>
-        {joint && <label>Zu versteuerndes Einkommen Ehe-/Lebenspartner (€)<input name="spouse_taxable_income" type="number" min="0" step="0.01" defaultValue="0" /></label>}
-        <label>Voraussichtliche Einkommensteuerzahlungen für das Gesamtjahr (Lohnsteuer + Vorauszahlungen, €; optional)<input name="income_tax_paid" type="number" min="0" step="0.01" /></label>
+        <div className="form-row"><label>Steuerklasse<select defaultValue="1">{[1, 2, 3, 4, 5, 6].map((value) => <option key={value}>{value}</option>)}</select></label><label>Voraussichtliches zu versteuerndes Einkommen ohne Vermietung (€)<CurrencyInput name="taxable_income" min="0" defaultValue="0" required /></label></div>
+        {joint && <label>Zu versteuerndes Einkommen Ehe-/Lebenspartner (€)<CurrencyInput name="spouse_taxable_income" min="0" defaultValue="0" /></label>}
+        <label>Voraussichtliche Einkommensteuerzahlungen für das Gesamtjahr (Lohnsteuer + Vorauszahlungen, €; optional)<CurrencyInput name="income_tax_paid" min="0" /></label>
         <p className="feature-note">Die Steuerklasse beeinflusst nur den Lohnsteuerabzug, nicht die Jahressteuer. Ohne freiwillige Angabe der Jahreszahlungen wird kein Erstattungs-/Nachzahlungsbetrag berechnet.</p>
       </>}
       <button className="button button-dark" type="submit">Prognose berechnen</button>

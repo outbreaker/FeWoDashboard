@@ -140,6 +140,18 @@ try {
   // Copilot-Fund PR #205: kein verirrtes Anfuehrungszeichen im Selektor.
   assert.match(stylesSource, /^\.booking-table \{ border-collapse: separate;/m, 'booking table selector is valid CSS');
   assert.doesNotMatch(stylesSource, /^"\.booking-table/m, 'no stray quote before booking table selector');
+  // Issue #207: Storno/Löschen als In-App-Bestätigung, Dezimalkomma, Dokumente-Filter.
+  assert.doesNotMatch(bookingsSource, /window\.confirm/, 'booking actions do not rely on native confirm');
+  assert.match(bookingsSource, /pendingAction/, 'booking confirm modal state');
+  assert.match(bookingsSource, /Buchung stornieren/, 'cancel confirm modal title');
+  const decimalSource = await readFile(new URL('../src/DecimalInput.tsx', import.meta.url), 'utf8');
+  assert.match(decimalSource, /inputMode="decimal"/, 'decimal field uses decimal keyboard');
+  assert.match(decimalSource, /type="hidden" name=\{name\}/, 'decimal field submits dot value');
+  assert.doesNotMatch(travelSource, /name="(?:outbound|return)_km" type="number"/, 'trip km is not a native number field');
+  assert.match(travelSource, /<DecimalInput name="outbound_km"/, 'trip km uses DecimalInput');
+  assert.match(loansSource, /<DecimalInput name="interest_rate" decimals=\{3\}/, 'interest rate uses DecimalInput with 3 decimals');
+  assert.match(documentsSource, /propertyDocuments = selectedProperty === 'all'/, 'documents filtered client-side by property');
+  assert.match(documentsSource, /Keine Dokumente für diese Ferienwohnung/, 'documents property-empty text');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();

@@ -34,9 +34,12 @@ export default function BookingsView({ properties, selectedProperty, month, year
   const [showForm, setShowForm] = useState(false);
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'cancelled'>('all');
+  // In-App-Bestätigung statt nativem Dialog: native Dialoge werden in manchen
+  // Browsern/WebViews unterdrückt, der Klick wirkte dann wirkungslos (#207).
+  const [pendingAction, setPendingAction] = useState<{ type: 'toggle' | 'delete'; booking: Booking } | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const toggleStatus = async (booking: Booking) => {
     const status = booking.status === 'cancelled' ? 'active' : 'cancelled';
-    if (!window.confirm(status === 'cancelled' ? `Buchung ${booking.booking_number} stornieren? Sie bleibt erhalten, belegt aber keine Tage mehr.` : `Buchung ${booking.booking_number} wieder aktivieren?`)) return;
     try {
       const updated = await api<{ booking: Booking }>(`/bookings/${booking.id}`, 'PUT', {
         property_id: booking.property_id, booking_number: booking.booking_number, arrival: booking.arrival, departure: booking.departure,
@@ -65,7 +68,6 @@ export default function BookingsView({ properties, selectedProperty, month, year
     return () => { active = false; };
   }, [onError, propertyId, refresh]);
   const deleteBooking = async (booking: Booking) => {
-    if (!window.confirm(`Buchung ${booking.booking_number} wirklich entfernen?`)) return;
     try {
       await api(`/bookings/${booking.id}`, 'DELETE');
       setMessage(`Buchung ${booking.booking_number} wurde entfernt.`);
@@ -156,9 +158,20 @@ export default function BookingsView({ properties, selectedProperty, month, year
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren. Die Liste zeigt Buchungen ab dem oben eingestellten Monat (laufende eingeschlossen), keine vergangenen." />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren, Auszahlung und Status (aktiv/storniert). Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
     <p className="feature-note">Hinweis: Diese Liste erfasst Reservierungen und Belegung. Bezahlte Mieteinnahmen bitte zusätzlich unter „Einnahmen &amp; Ausgaben“ als Finanzbuchung erfassen.</p>
-    <article className="panel feature-card" ref={overviewRef}><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookingsLoaded ? `${visibleBookings.length} ${visibleBookings.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Buchungen'}</h2></div><label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Alle</option><option value="active">Aktiv</option><option value="cancelled">Storniert</option></select></label></div>{!bookingsLoaded ? <LoadingFeature text="Buchungen werden geladen …" /> : <BookingTable bookings={visibleBookings} emptyText={bookings.length > 0 || statusFilter !== 'all' || propertyId !== '' ? 'Keine Treffer für diesen Filter.' : 'Noch keine Buchungen erfasst.'} canEdit={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onEdit={setEditingBooking} onDelete={deleteBooking} onToggleStatus={toggleStatus} />}</article>
+    <article className="panel feature-card" ref={overviewRef}><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookingsLoaded ? `${visibleBookings.length} ${visibleBookings.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Buchungen'}</h2></div><label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Alle</option><option value="active">Aktiv</option><option value="cancelled">Storniert</option></select></label></div>{!bookingsLoaded ? <LoadingFeature text="Buchungen werden geladen …" /> : <BookingTable bookings={visibleBookings} emptyText={bookings.length > 0 || statusFilter !== 'all' || propertyId !== '' ? 'Keine Treffer für diesen Filter.' : 'Noch keine Buchungen erfasst.'} canEdit={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onEdit={setEditingBooking} onDelete={(booking) => setPendingAction({ type: 'delete', booking })} onToggleStatus={(booking) => setPendingAction({ type: 'toggle', booking })} />}</article>
     {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><BookingForm editableProperties={editableProperties} initialPropertyId={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} loading={loading} onSave={saveBooking} /></Modal>}
     {editingBooking && <Modal title="Buchung bearbeiten" onClose={() => setEditingBooking(null)}><BookingForm editableProperties={editableProperties} initialPropertyId={String(editingBooking.property_id)} initialBooking={editingBooking} loading={loading} onSave={updateBooking} /></Modal>}
+    {pendingAction && <Modal title={pendingAction.type === 'delete' ? 'Buchung entfernen' : pendingAction.booking.status === 'cancelled' ? 'Buchung reaktivieren' : 'Buchung stornieren'} onClose={() => { if (!actionBusy) setPendingAction(null); }}>
+      <p>{pendingAction.type === 'delete'
+        ? `Buchung ${pendingAction.booking.booking_number} wirklich entfernen? Das kann nicht rückgängig gemacht werden.`
+        : pendingAction.booking.status === 'cancelled'
+          ? `Buchung ${pendingAction.booking.booking_number} wieder aktivieren? Sie belegt dann wieder ihre Tage.`
+          : `Buchung ${pendingAction.booking.booking_number} stornieren? Sie bleibt erhalten, belegt aber keine Tage mehr.`}</p>
+      <div className="feature-actions">
+        <button type="button" className="button button-light" disabled={actionBusy} onClick={() => setPendingAction(null)}>Abbrechen</button>
+        <button type="button" className={pendingAction.type === 'delete' ? 'button button-danger' : 'button button-dark'} disabled={actionBusy} onClick={() => { const action = pendingAction; setActionBusy(true); void (action.type === 'delete' ? deleteBooking(action.booking) : toggleStatus(action.booking)).finally(() => { setActionBusy(false); setPendingAction(null); }); }}>{actionBusy ? 'Bitte warten …' : pendingAction.type === 'delete' ? 'Entfernen' : pendingAction.booking.status === 'cancelled' ? 'Reaktivieren' : 'Stornieren'}</button>
+      </div>
+    </Modal>}
       </section>
     </div>
     <TravelPanel openTripRequest={tripFormRequest} properties={properties} selectedProperty={selectedProperty} year={Number(year)} onError={onError} onRefresh={onRefresh} onOpenTrip={onOpenTrip} />
