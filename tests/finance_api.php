@@ -170,6 +170,33 @@ try {
     $equal('Rejected property tax changes are not persisted', (int)$db->query('SELECT COUNT(*) FROM property_tax_settings')->fetchColumn(), 0);
     $equal('Analytics rejects invalid grouping', $request('/analytics?group=invalid', 422), ['error' => 'Ungültige Zeitgruppierung.']);
     $equal('Forecast rejects invalid horizon', $request('/forecast?years=0', 422), ['error' => 'Bitte wählen Sie einen Prognosezeitraum zwischen einem und fünf Jahren.']);
+    $monthEnd = date('Y-m-t');
+    $futureFixedId = $request('/recurring-expenses', 201, 'POST', ['property_id' => 1, 'category' => 'Future fixed', 'amount' => 25, 'interval_months' => 1, 'start_date' => $monthEnd])['id'];
+    $currentChart = $request("/analytics?property_id=1&from=$date&to=" . date('Y-m-d') . '&group=month');
+    $equal('Current chart month includes fixed costs due later this month', [$currentChart['points'][0]['income'], $currentChart['points'][0]['expense']], [1300.0, 1525.0]);
+    $forecast = $request('/forecast?property_id=1&method=average&years=3');
+    $remainingMonths = 12 - (int)date('n');
+    $equal('Forecast history starts at first booking without zero padding', [$forecast['history_months'], $forecast['history_from']], [1, $month]);
+    $equal('Forecast horizon ends in December of the last table year', [count($forecast['forecast']), end($forecast['forecast'])['period']], [$remainingMonths + 24, ((int)date('Y') + 2) . '-12']);
+    $equal('Forecast month uses active-month average plus fixed costs', [$forecast['forecast'][0]['income'], $forecast['forecast'][0]['expense']], [1300.0, 1475.0]);
+    $equal('Current-year forecast includes booked amounts and fixed costs to date', [$forecast['annual_forecast'][0]['income'], $forecast['annual_forecast'][0]['expense']], [1300.0 * ($remainingMonths + 1), 50.0 + 1475.0 * ($remainingMonths + 1)]);
+    $equal('Future-year forecast includes twelve fixed-cost months', [$forecast['annual_forecast'][1]['income'], $forecast['annual_forecast'][1]['expense']], [15600.0, 17700.0]);
+    $oneYearForecast = $request('/forecast?property_id=1&method=average&years=1');
+    $equal('One-year forecast stays within the current year', [count($oneYearForecast['forecast']), count($oneYearForecast['annual_forecast'])], [$remainingMonths, 1]);
+    $fixedYearMonths = 13 - (int)date('n');
+    $earlyDashboard = $request('/dashboard?property_id=1');
+    $equal('Yearly fixed-cost split is exposed for the KPI explanation', [$earlyDashboard['totals']['expense_loans_year'], $earlyDashboard['totals']['expense_recurring_year']], [1400.0 * $fixedYearMonths, 75.0 * $fixedYearMonths]);
+    $request("/recurring-expenses/$futureFixedId", 200, 'DELETE');
+    $earlyExtraLoanId = $request('/loans', 201, 'POST', ['property_id' => 2, 'bank' => 'Early extra bank', 'principal' => 1000, 'interest_rate' => 0, 'monthly_payment' => 10, 'term_months' => 12, 'start_date' => date('Y-m-01', strtotime('first day of next month'))])['id'];
+    $request("/loans/$earlyExtraLoanId/extra-payments", 201, 'POST', ['payment_date' => $date, 'amount' => 100]);
+    $request("/loans/$earlyExtraLoanId/extra-payments", 201, 'POST', ['payment_date' => $monthEnd, 'amount' => 50]);
+    $earlyExtraLoan = array_values(array_filter($request('/loans?property_id=2')['loans'], static fn(array $loan): bool => (int)$loan['id'] === $earlyExtraLoanId))[0];
+    $equal('Special repayment before repayment start is scheduled and reduces balance', [$earlyExtraLoan['schedule'][0]['date'], $earlyExtraLoan['schedule'][0]['extra_payment'], $earlyExtraLoan['schedule'][0]['balance'], $earlyExtraLoan['remaining_balance']], [$date, 100.0, 900.0, 730.0]);
+    $earlyExtraTax = $request('/tax/euer?property_id=2&year=' . date('Y'));
+    $equal('Special repayment before repayment start appears in tax loan month', $earlyExtraTax['loan_monthly'][(int)date('n') - 1]['extra_payment'], 150.0);
+    $earlyExtraChart = $request('/analytics?property_id=2&from=' . $month . '-02&to=$monthEnd&group=month');
+    $equal('Multiple early special repayments keep their own dates in fixed costs', $earlyExtraChart['points'][0]['expense'] ?? 0, 50.0);
+    $request("/loans/$earlyExtraLoanId", 200, 'DELETE');
     $loanInput = ['bank' => 'Updated bank', 'principal' => 100000, 'interest_rate' => 0, 'monthly_payment' => 1400, 'term_months' => 120, 'start_date' => $date];
     $equal('Loan can be edited', $request('/loans/1', 200, 'PUT', $loanInput), ['ok' => true]);
     $invalidLoan = $request('/loans', 422, 'POST', [
@@ -674,6 +701,8 @@ try {
     $equal('Calendar and report use same unique rental days', $calendar['occupied_nights'], 5);
     $equal('Calendar and report occupancy dimensions agree', $calendar['usage_days'], $usage['monthly'][1]);
     $equal('All-property report does not include private rental days', $request('/tax/euer?year=2024')['occupancy']['annual']['rented_days'], 10);
+    $allOccupancy = $request('/tax/euer?year=2024')['occupancy'];
+    $equal('All-property occupancy calendar days sum all properties', $allOccupancy['annual']['calendar_days'], array_sum(array_column(array_column($allOccupancy['properties'], 'annual'), 'calendar_days')));
 
     $ownBlock = $request('/calendar/blocks', 201, 'POST', ['property_id' => 6, 'start_date' => '2024-05-01', 'end_date' => '2024-05-03', 'usage_type' => 'own_use']);
     $equal('Own-use entry contributes to report', $request('/tax/euer?property_id=6&year=2024')['occupancy']['annual']['own_use_days'], 7);

@@ -6,7 +6,7 @@ type ChartStyle = 'bar' | 'line';
 interface Point { period: string; income: number; expense: number; recurring_expenses?: number }
 interface AnnualForecast { year: number; income: number; expense: number; profit: number }
 interface AnalyticsResponse { points: Point[] }
-interface ForecastResponse { forecast: Point[]; annual_forecast: AnnualForecast[]; ai_summary: string | null }
+interface ForecastResponse { forecast: Point[]; annual_forecast: AnnualForecast[]; ai_summary: string | null; history_months: number; history_from: string | null }
 
 const today = new Date();
 const dateInput = (date: Date) => date.toISOString().slice(0, 10);
@@ -15,11 +15,21 @@ const offsetDate = (days: number) => {
   date.setDate(date.getDate() - days);
   return dateInput(date);
 };
+const historyLabel = (period: string | null) => period
+  ? new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(new Date(`${period}-01T12:00:00`))
+  : '';
 
 function labelFor(period: string, group: Group): string {
   if (group === 'quarter' || group === 'year') return period;
   const date = new Date(`${period.length === 7 ? `${period}-01` : period}T12:00:00`);
   if (Number.isNaN(date.getTime())) return period;
+  if (group === 'week') {
+    const thursday = new Date(date);
+    thursday.setDate(date.getDate() + 4 - (date.getDay() || 7));
+    const yearStart = new Date(thursday.getFullYear(), 0, 1);
+    const week = Math.ceil(((thursday.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+    return `KW ${week} · ${new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit' }).format(date)}`;
+  }
   return new Intl.DateTimeFormat('de-DE', group === 'day' ? { day: '2-digit', month: '2-digit' } : { month: 'short', year: '2-digit' }).format(date);
 }
 
@@ -35,6 +45,8 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   const [forecast, setForecast] = useState<Point[]>([]);
   const [annualForecast, setAnnualForecast] = useState<AnnualForecast[]>([]);
   const [aiSummary, setAiSummary] = useState('');
+  const [historyMonths, setHistoryMonths] = useState(0);
+  const [historyFrom, setHistoryFrom] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -51,12 +63,12 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   }, [dataRevision, from, group, propertyId, to]);
 
   useEffect(() => {
-    if (forecastMethod === 'none') { setForecast([]); setAnnualForecast([]); setAiSummary(''); return; }
+    if (forecastMethod === 'none') { setForecast([]); setAnnualForecast([]); setAiSummary(''); setHistoryMonths(0); setHistoryFrom(null); return; }
     let active = true;
     const query = new URLSearchParams({ method: forecastMethod, years: forecastYears });
     if (propertyId !== 'all') query.set('property_id', propertyId);
     api<ForecastResponse>(`/forecast?${query}`)
-      .then((result) => { if (active) { setForecast(result.forecast); setAnnualForecast(result.annual_forecast); setAiSummary(result.ai_summary ?? ''); setError(''); } })
+      .then((result) => { if (active) { setForecast(result.forecast); setAnnualForecast(result.annual_forecast); setAiSummary(result.ai_summary ?? ''); setHistoryMonths(result.history_months); setHistoryFrom(result.history_from); setError(''); } })
       .catch((issue: unknown) => { if (active) setError(issue instanceof Error ? issue.message : 'Prognose konnte nicht geladen werden.'); });
     return () => { active = false; };
   }, [dataRevision, forecastMethod, forecastYears, propertyId]);
@@ -78,7 +90,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   const selectRange = (value: string) => {
     setRange(value);
     const lengths: Record<string, number> = { month: 30, quarter: 90, year: 364, threeYears: 1094 };
-    if (lengths[value]) setFrom(offsetDate(lengths[value]));
+    if (lengths[value]) { setFrom(offsetDate(lengths[value])); setTo(dateInput(today)); }
   };
   const ticks = Array.from({ length: 5 }, (_, index) => chart.max * (4 - index) / 4);
   const incomeLine = visiblePoints.map((point, index) => `${index === 0 ? 'M' : 'L'} ${chart.x(index)} ${chart.y(point.income)}`).join(' ');
@@ -123,8 +135,9 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
         </div></>
       )}
       <div className="chart-legend"><span><i className="legend-dot income-dot" /> Einnahmen</span><span><i className="legend-dot expense-dot" /> Ausgaben</span>{forecast.length > 0 && <span><i className="legend-dot forecast-dot" /> Prognose</span>}</div>
+      <p className="feature-note">Ausgaben enthalten gebuchte Ausgaben sowie geplante Kreditraten und regelmäßige Ausgaben im gewählten Zeitraum. Im laufenden Monat sind die Fixkosten wie in der KPI vollständig enthalten, Buchungen bis heute.</p>
       {aiSummary && <p className="muted">KI-Einschätzung: {aiSummary}</p>}
-      {annualForecast.length > 0 && <div className="table-scroll forecast-table"><table><thead><tr><th>Jahr</th><th>Prognose Einnahmen</th><th>Prognose Ausgaben</th><th>Voraussichtlicher Überschuss</th></tr></thead><tbody>{annualForecast.map((year) => <tr key={year.year}><td>{year.year}</td><td>{euro(year.income)}</td><td>{euro(year.expense)}</td><td>{euro(year.profit)}</td></tr>)}</tbody></table><p className="feature-note">Laufendes Jahr: bisherige Buchungen plus Prognose der verbleibenden Monate. Regelmäßige Ausgaben werden berücksichtigt.</p></div>}
+      {annualForecast.length > 0 && <div className="table-scroll forecast-table"><table><thead><tr><th>Jahr</th><th>Prognose Einnahmen</th><th>Prognose Ausgaben</th><th>Voraussichtlicher Überschuss</th></tr></thead><tbody>{annualForecast.map((year) => <tr key={year.year}><td>{year.year}</td><td>{euro(year.income)}</td><td>{euro(year.expense)}</td><td>{euro(year.profit)}</td></tr>)}</tbody></table><p className="feature-note">{historyMonths > 0 ? `Basis: ${historyMonths} ${historyMonths === 1 ? 'Monat' : 'Monate'} seit der ersten Buchung (${historyLabel(historyFrom)}), ohne Nullmonate davor. ` : 'Keine Buchungshistorie vorhanden. '}Einnahmen und variable Ausgaben werden prognostiziert; Kreditraten und regelmäßige Ausgaben werden je Prognosemonat addiert. Laufendes Jahr: gebuchte Beträge bis zum Ende des aktuellen Monats plus Fixkosten von Januar bis zum aktuellen Monat plus Prognose der verbleibenden Monate.</p></div>}
     </article>
   );
 }
