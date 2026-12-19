@@ -3,6 +3,7 @@ import { api, euro, Property } from '../api';
 import { parseFirstWorksheet } from '../xlsx';
 import TravelPanel from '../TravelPanel';
 import CurrencyInput from '../CurrencyInput';
+import Icon from '../Icon';
 import { parseCurrencyInput } from '../currency';
 import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propertyParam } from './shared';
 
@@ -155,7 +156,7 @@ export default function BookingsView({ properties, selectedProperty, month, year
     <FeatureHeading eyebrow="RESERVIERUNGEN" title="Buchungsliste" description="Reservierungen manuell erfassen oder per CSV/XLSX importieren. Die Liste zeigt Buchungen ab dem oben eingestellten Monat (laufende eingeschlossen), keine vergangenen." />
     <article className="panel feature-card"><div className="booking-import"><label>Ferienwohnung (Liste / Import)<select value={propertyId} onChange={(event) => setPropertyId(event.target.value)}><option value="">Alle anzeigen / Importziel wählen</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.name}</option>)}</select></label>{canImportToSelectedProperty && <label className="upload-field">CSV / XLSX importieren<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={importFile} disabled={loading} /><span className="button button-dark">{loading ? 'Import läuft …' : 'Datei auswählen'}</span></label>}</div><p className="feature-note">Spalten: Buchungsnummer, Anreise, Abreise, optional Gastname, Plattform, Betrag, Gebühren, Auszahlung und Status (aktiv/storniert). Datum: JJJJ-MM-TT oder TT.MM.JJJJ. Die Auswahl filtert auch die Reservierungsliste.</p>{message && <p className="success-message" role="status">{message}</p>}</article>
     <p className="feature-note">Hinweis: Diese Liste erfasst Reservierungen und Belegung. Bezahlte Mieteinnahmen bitte zusätzlich unter „Einnahmen &amp; Ausgaben“ als Finanzbuchung erfassen.</p>
-    <article className="panel feature-card" ref={overviewRef}><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookingsLoaded ? `${visibleBookings.length} ${visibleBookings.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Buchungen'}</h2></div><label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Alle</option><option value="active">Aktiv</option><option value="cancelled">Storniert</option></select></label></div>{!bookingsLoaded ? <LoadingFeature text="Buchungen werden geladen …" /> : <BookingTable bookings={visibleBookings} canEdit={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onEdit={setEditingBooking} onDelete={deleteBooking} onToggleStatus={toggleStatus} />}</article>
+    <article className="panel feature-card" ref={overviewRef}><div className="panel-heading"><div><span className="eyebrow">RESERVIERUNGSÜBERSICHT</span><h2>{bookingsLoaded ? `${visibleBookings.length} ${visibleBookings.length === 1 ? 'Buchung' : 'Buchungen'}` : 'Buchungen'}</h2></div><label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Alle</option><option value="active">Aktiv</option><option value="cancelled">Storniert</option></select></label></div>{!bookingsLoaded ? <LoadingFeature text="Buchungen werden geladen …" /> : <BookingTable bookings={visibleBookings} emptyText={bookings.length > 0 || statusFilter !== 'all' || propertyId !== '' ? 'Keine Treffer für diesen Filter.' : 'Noch keine Buchungen erfasst.'} canEdit={(booking) => editableProperties.some((property) => property.id === booking.property_id)} onEdit={setEditingBooking} onDelete={deleteBooking} onToggleStatus={toggleStatus} />}</article>
     {showForm && <Modal title="Buchung erfassen" onClose={() => setShowForm(false)}><BookingForm editableProperties={editableProperties} initialPropertyId={editableProperties.some((property) => String(property.id) === propertyId) ? propertyId : ''} loading={loading} onSave={saveBooking} /></Modal>}
     {editingBooking && <Modal title="Buchung bearbeiten" onClose={() => setEditingBooking(null)}><BookingForm editableProperties={editableProperties} initialPropertyId={String(editingBooking.property_id)} initialBooking={editingBooking} loading={loading} onSave={updateBooking} /></Modal>}
       </section>
@@ -310,9 +311,13 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
   const month = Number(selectedMonth);
   const year = Number(selectedYear);
   const [calendarData, setCalendarData] = useState<PropertyCalendarData[] | null>(null);
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [calendarFailed, setCalendarFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
+    setCalendarLoading(true);
+    setCalendarFailed(false);
     const selectedProperties = selectedProperty === 'all'
       ? properties
       : properties.filter((property) => String(property.id) === selectedProperty);
@@ -320,8 +325,8 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
       property,
       ...await api<Omit<PropertyCalendarData, 'property'>>(`/calendar?property_id=${property.id}&year=${year}&month=${month}`),
     })))
-      .then((result) => { if (active) setCalendarData(result); })
-      .catch((error: unknown) => { if (active) onError(errorText(error)); });
+      .then((result) => { if (active) { setCalendarData(result); setCalendarFailed(false); setCalendarLoading(false); } })
+      .catch((error: unknown) => { if (active) { setCalendarData(null); setCalendarFailed(true); setCalendarLoading(false); onError(errorText(error)); } });
     return () => { active = false; };
   }, [month, onError, properties, refresh, refreshKey, selectedProperty, year]);
   const firstDay = new Date(year, month - 1, 1);
@@ -358,7 +363,7 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
   return <section className="feature-stack bookings-calendar-column">
     <FeatureHeading eyebrow="BELEGUNG" title="Belegungskalender" description="Anreise und Abreise aus importierten Reservierungen auf einen Blick." />
     <article className="panel feature-card"><div className="calendar-toolbar"><div className="calendar-month"><button className="icon-button" aria-label="Vorheriger Monat" onClick={() => changeMonth(-1)}>‹</button><strong>{new Intl.DateTimeFormat('de-DE', { month: 'long', year: 'numeric' }).format(firstDay)}</strong><button className="icon-button" aria-label="Nächster Monat" onClick={() => changeMonth(1)}>›</button></div></div>
-      {calendarData === null ? <EmptyFeature text="Kalender wird geladen …" /> : calendarData.length === 0 ? <EmptyFeature text="Für diese Auswahl sind keine Ferienwohnungen vorhanden." /> : <>
+      {calendarData === null ? (calendarFailed ? <EmptyFeature text="Kalender konnte nicht geladen werden." /> : <LoadingFeature text="Kalender wird geladen …" />) : calendarData.length === 0 ? (calendarLoading ? <LoadingFeature text="Kalender wird geladen …" /> : <EmptyFeature text="Für diese Auswahl sind keine Ferienwohnungen vorhanden." />) : <>{calendarLoading && <p className="feature-note" role="status" aria-busy="true">Kalender wird aktualisiert …</p>}
         {selectedProperty !== 'all' && selectedData && <div className="calendar-kpis"><span><small>Belegte Nächte</small><strong>{occupiedNights} / {selectedData.days_in_month}</strong></span><span><small>Auslastung</small><strong>{selectedData.occupancy_rate.toLocaleString('de-DE')} %</strong></span><span><small>Ø Erlös pro belegter Nacht</small><strong>{euro(avgNightlyRate)}</strong></span></div>}
         <div className="calendar-grid">{['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((day) => <span className="calendar-weekday" key={day}>{day}</span>)}{cells.map((day, index) => {
           const events = day ? calendarData.flatMap((entry, propertyIndex) => {
@@ -387,10 +392,10 @@ function CalendarView({ properties, selectedProperty, month: selectedMonth, year
 }
 
 
-function BookingTable({ bookings, canEdit, onEdit, onDelete, onToggleStatus }: { bookings: Booking[]; canEdit: (booking: Booking) => boolean; onEdit: (booking: Booking) => void; onDelete: (booking: Booking) => void; onToggleStatus: (booking: Booking) => void }) {
-  if (bookings.length === 0) return <EmptyFeature text="Noch keine Buchungen erfasst." />;
+function BookingTable({ bookings, emptyText, canEdit, onEdit, onDelete, onToggleStatus }: { bookings: Booking[]; emptyText: string; canEdit: (booking: Booking) => boolean; onEdit: (booking: Booking) => void; onDelete: (booking: Booking) => void; onToggleStatus: (booking: Booking) => void }) {
+  if (bookings.length === 0) return <EmptyFeature text={emptyText} />;
   const showActions = bookings.some(canEdit);
-  return <div className="table-scroll"><table><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Status</th><th>Auszahlung</th>{showActions && <th>Aktion</th>}</tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id} className={booking.status === 'cancelled' ? 'booking-cancelled' : undefined}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{formatDate(booking.arrival)}</td><td>{formatDate(booking.departure)}</td><td>{booking.status === 'cancelled' ? <span className="booking-status-cancelled">Storniert</span> : 'Aktiv'}</td><td>{euro(booking.payout || booking.amount)}</td>{showActions && <td>{canEdit(booking) && <><button className="text-button" onClick={() => onEdit(booking)}>Bearbeiten</button><button className="text-button" onClick={() => onToggleStatus(booking)}>{booking.status === 'cancelled' ? 'Reaktivieren' : 'Stornieren'}</button><button className="text-button" onClick={() => onDelete(booking)}>Entfernen</button></>}</td>}</tr>)}</tbody></table></div>;
+  return <div className="table-scroll"><table className="booking-table"><thead><tr><th>Buchung</th><th>Ferienwohnung</th><th>Anreise</th><th>Abreise</th><th>Status</th><th>Auszahlung</th>{showActions && <th className="booking-actions">Aktion</th>}</tr></thead><tbody>{bookings.map((booking) => <tr key={booking.id} className={booking.status === 'cancelled' ? 'booking-cancelled' : undefined}><td><span className="transaction-copy"><strong>{booking.guest_name || booking.booking_number}</strong><small>{booking.platform} · {booking.booking_number}</small></span></td><td>{booking.property_name}</td><td>{formatDate(booking.arrival)}</td><td>{formatDate(booking.departure)}</td><td>{booking.status === 'cancelled' ? <span className="booking-status-cancelled">Storniert</span> : 'Aktiv'}</td><td>{euro(booking.payout || booking.amount)}</td>{showActions && <td className="booking-actions">{canEdit(booking) && <span className="booking-action-buttons"><button type="button" className="icon-button" aria-label={`Buchung ${booking.booking_number} bearbeiten`} title="Bearbeiten" onClick={() => onEdit(booking)}><Icon name="edit" /></button><button type="button" className="icon-button" aria-label={`Buchung ${booking.booking_number} ${booking.status === 'cancelled' ? 'reaktivieren' : 'stornieren'}`} title={booking.status === 'cancelled' ? 'Reaktivieren' : 'Stornieren'} onClick={() => onToggleStatus(booking)}><Icon name={booking.status === 'cancelled' ? 'reactivate' : 'ban'} /></button><button type="button" className="icon-button booking-delete" aria-label={`Buchung ${booking.booking_number} entfernen`} title="Entfernen" onClick={() => onDelete(booking)}><Icon name="trash" /></button></span>}</td>}</tr>)}</tbody></table></div>;
 }
 
 function normalizeHeader(value: string) {

@@ -37,7 +37,9 @@ function handle_dashboard_export_routes(string $path, string $method, PDO $db, a
         $totals['expense_recurring_month'] = round($fixedCosts[$monthKey]['recurring'], 2);
         $totals['expense_loans_month'] = round($fixedCosts[$monthKey]['loans'], 2);
         $totals['expense_month'] = round((float)$totals['expense_month'] + $totals['expense_recurring_month'] + $totals['expense_loans_month'], 2);
-        $totals['expense_year'] = round((float)$totals['expense_year'] + array_sum(array_column($fixedCosts, 'recurring')) + array_sum(array_column($fixedCosts, 'loans')), 2);
+        $totals['expense_recurring_year'] = round(array_sum(array_column($fixedCosts, 'recurring')), 2);
+        $totals['expense_loans_year'] = round(array_sum(array_column($fixedCosts, 'loans')), 2);
+        $totals['expense_year'] = round((float)$totals['expense_year'] + $totals['expense_recurring_year'] + $totals['expense_loans_year'], 2);
 
         $balanceQuery = "SELECT COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE -amount END), 0) AS profit FROM transactions WHERE property_id IN ({$propertyFilter}) AND transaction_date <= ?";
         $balance = $db->prepare($balanceQuery);

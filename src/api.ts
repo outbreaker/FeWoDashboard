@@ -136,3 +136,8 @@ export function euro(value: string | number | undefined): string {
   return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 })
     .format(Number(value ?? 0));
 }
+
+export function euroCents(value: string | number | undefined): string {
+  return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .format(Number(value ?? 0));
+}

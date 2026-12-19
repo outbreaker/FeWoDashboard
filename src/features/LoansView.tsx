@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { api, ApiError, euro, Property } from '../api';
+import { api, ApiError, euroCents, Property } from '../api';
 import CurrencyInput from '../CurrencyInput';
 import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propertyParam, today } from './shared';
 
@@ -100,7 +100,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
     } catch (error) { onError(errorText(error)); }
   };
   const deleteExtra = async (loanId: number, payment: LoanExtraPayment) => {
-    if (!window.confirm(`Sondertilgung vom ${payment.payment_date} über ${euro(payment.amount)} wirklich löschen?`)) return;
+    if (!window.confirm(`Sondertilgung vom ${payment.payment_date} über ${euroCents(payment.amount)} wirklich löschen?`)) return;
     try {
       await api(`/loans/${loanId}/extra-payments/${payment.id}`, 'DELETE');
       setRefresh((value) => value + 1);
@@ -110,14 +110,14 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
     <FeatureHeading eyebrow="FINANZIERUNG" title="Kredite" description="Tilgungsplan, Zinsanteil und Sondertilgungen je Ferienwohnung." action={editableProperties.length > 0 ? <button className="button button-dark" onClick={() => { setEditLoan(null); setPaymentMode('repayment'); setShowForm(true); }}>＋ Kredit erfassen</button> : undefined} />
     {!loansLoaded ? <LoadingFeature text="Kredite werden geladen …" /> : loans.length === 0 ? <EmptyFeature text="Noch keine Kredite erfasst." /> : loans.map((loan) => <article className="panel feature-card" key={loan.id}>
       <div className="feature-card-heading"><div><span className="eyebrow">{loan.property_name}</span><h2>{loan.bank}</h2>{loan.closed_on && <span className="eyebrow">Beendet am {new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.closed_on}T12:00:00`))} · {loan.close_reason === 'refinancing' ? 'Umschuldung' : 'Sonderkündigung'}</span>}</div><button className="text-button" onClick={() => setExpanded(expanded === loan.id ? null : loan.id)}>{expanded === loan.id ? 'Plan schließen' : 'Tilgungsplan'} ↓</button></div>
-      <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euro(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euro(loan.monthly_payment)}</strong></span><span><small>Restschuld Laufzeitende</small><strong>{euro(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euro(loan.interest_total)}</strong></span></div>
+      <div className="feature-metrics"><span><small>Kreditbetrag</small><strong>{euroCents(loan.principal)}</strong></span><span><small>Monatsrate</small><strong>{euroCents(loan.monthly_payment)}</strong></span><span><small>Restschuld Laufzeitende</small><strong>{euroCents(loan.remaining_balance)}</strong></span><span><small>Zinsen laut Plan</small><strong>{euroCents(loan.interest_total)}</strong></span></div>
       <p className="feature-note">{percent(loan.interest_rate)} Sollzins · {loan.fixed_payment ? 'Feste Monatsrate' : `${percent(loan.repayment_rate)} anfängliche Tilgung`} · {loan.term_months ? `Laufzeit ${loan.term_months} Monate` : 'Laufzeit nicht festgelegt'} · {loan.start_date ? `Ratenbeginn ${new Intl.DateTimeFormat('de-DE').format(new Date(`${loan.start_date}T12:00:00`))}` : 'Ratenbeginn noch nicht festgelegt'}</p>
       {properties.some((property) => property.id === loan.property_id && property.can_edit) && <div className="feature-actions">
         {!loan.closed_on && <><button className="text-button" onClick={() => { setEditLoan(loan); setPaymentMode(loan.fixed_payment ? 'fixed' : 'repayment'); setShowForm(true); }}>{loan.start_date ? 'Kredit bearbeiten' : 'Ratenbeginn festlegen'}</button><button className="text-button" onClick={() => setAddExtra(loan.id)}>＋ Sondertilgung erfassen</button><button className="text-button" onClick={() => setCloseLoan(loan)}>Kredit beenden</button></>}
         <button className="text-button" onClick={() => deleteLoan(loan)}>Kredit löschen</button>
       </div>}
       {loan.extra_payments.length > 0 && <div className="loan-extra-list"><strong>Sondertilgungen</strong>{loan.extra_payments.map((payment) => <div className="document-row" key={payment.id}>
-        <div className="document-copy"><strong>{new Intl.DateTimeFormat('de-DE').format(new Date(`${payment.payment_date}T12:00:00`))} · {euro(payment.amount)}</strong></div>
+        <div className="document-copy"><strong>{new Intl.DateTimeFormat('de-DE').format(new Date(`${payment.payment_date}T12:00:00`))} · {euroCents(payment.amount)}</strong></div>
         {properties.some((property) => property.id === loan.property_id && property.can_edit) && <div className="feature-actions"><button className="text-button" onClick={() => setEditExtra({ loanId: loan.id, payment })}>Bearbeiten</button><button className="text-button" onClick={() => void deleteExtra(loan.id, payment)}>Löschen</button></div>}
       </div>)}</div>}
       {expanded === loan.id && (() => {
@@ -133,10 +133,10 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
           <div className="table-scroll feature-table"><table>
             {scheduleView === 'monthly' ? <>
               <thead><tr><th>Monat</th><th>Rate</th><th>Zinsen</th><th>Reguläre Tilgung</th><th>Sondertilgung</th><th>Restschuld</th></tr></thead>
-              <tbody>{monthlyRows.map((month) => <tr key={month.date}><td>{new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' }).format(new Date(`${month.date}T12:00:00`))}</td><td>{euro(month.payment)}</td><td>{euro(month.interest)}</td><td>{euro(month.principal - month.extra_payment)}</td><td>{euro(month.extra_payment)}</td><td>{euro(month.balance)}</td></tr>)}</tbody>
+              <tbody>{monthlyRows.map((month) => <tr key={month.date}><td>{new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' }).format(new Date(`${month.date}T12:00:00`))}</td><td>{euroCents(month.payment)}</td><td>{euroCents(month.interest)}</td><td>{euroCents(month.principal - month.extra_payment)}</td><td>{euroCents(month.extra_payment)}</td><td>{euroCents(month.balance)}</td></tr>)}</tbody>
             </> : <>
               <thead><tr><th>Jahr</th><th>Monate</th><th>Raten gesamt</th><th>Zinsen</th><th>Tilgung gesamt</th><th>davon Sondertilgung</th><th>Restschuld Jahresende</th></tr></thead>
-              <tbody>{annualRows.map((summary) => <tr key={summary.year}><td>{summary.year}</td><td>{summary.months}</td><td>{euro(summary.payment)}</td><td>{euro(summary.interest)}</td><td>{euro(summary.principal)}</td><td>{euro(summary.extraPayment)}</td><td>{euro(summary.balance)}</td></tr>)}</tbody>
+              <tbody>{annualRows.map((summary) => <tr key={summary.year}><td>{summary.year}</td><td>{summary.months}</td><td>{euroCents(summary.payment)}</td><td>{euroCents(summary.interest)}</td><td>{euroCents(summary.principal)}</td><td>{euroCents(summary.extraPayment)}</td><td>{euroCents(summary.balance)}</td></tr>)}</tbody>
             </>}
           </table></div>
           <p className="feature-note">Prognose aus Zinssatz und Monatsrate. Erfasste Sondertilgungen sind im Tilgungsplan berücksichtigt.</p></>}

@@ -85,7 +85,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const [bookingAction, setBookingAction] = useState<{ type: 'booking' | 'trip'; id: number } | null>(null);
   const bookingActionSequence = useRef(0);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
   const [headerHidden, setHeaderHidden] = useState(false);
   const [headerPinned, setHeaderPinned] = useState(() => localStorage.getItem('fewo-header-pinned') === 'true');
@@ -201,7 +201,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     setLabelTotals([]);
     setAvailableLabels([]);
     setDashboard(null);
-    setLoading(false);
+    setLoading(true);
     setShowPropertyForm(false);
     setEditingProperty(null);
     setShowTransactionForm(false);
@@ -621,13 +621,13 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
               <article className="metric-card"><div className="metric-top"><span>Einnahmen im Monat</span><span className="metric-icon green">↗</span></div><strong>{euro(totals.income_month)}</strong><small>{selectedPeriodLabel}</small></article>
               <article className="metric-card"><div className="metric-top"><span>Ausgaben im Monat</span><span className="metric-icon rose">↘</span></div><strong>{euro(totals.expense_month)}</strong><small>{selectedPeriodLabel} · inkl. Kreditraten {euro(totals.expense_loans_month)} und regelmäßige Ausgaben {euro(totals.expense_recurring_month)}</small></article>
               <article className="metric-card"><div className="metric-top"><span>Summe Monat</span><span className="metric-icon pale">✳</span></div><strong>{euro(monthlySum)}</strong><small>{selectedPeriodLabel} · Einnahmen abzüglich Ausgaben</small></article>
-              <article className="metric-card metric-highlight"><div className="metric-top"><span>Summe Jahr</span><span className="metric-icon pale">✳</span></div><strong>{euro(yearlySum)}</strong><small>{selectedYear} · Einnahmen abzüglich Ausgaben</small></article>
+              <article className="metric-card metric-highlight"><div className="metric-top"><span>Summe Jahr</span><span className="metric-icon pale">✳</span></div><strong>{euro(yearlySum)}</strong><small>{selectedYear} · Einnahmen abzüglich Ausgaben · inkl. Kreditraten {euro(totals.expense_loans_year)} und regelmäßige Ausgaben {euro(totals.expense_recurring_year)} im Jahr</small></article>
             </section>
             <section className="overview-grid">
               <AnalyticsChart propertyId={selectedProperty} dataRevision={dataRevision} />
-              <article className="panel property-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE OBJEKTE</span><h2>Ferienwohnungen</h2></div><button className="text-button" onClick={() => setView('properties')}>Alle ansehen <Icon name="arrow" /></button></div>{activeProperties.slice(0, 3).map((property, index) => <div className="property-row" key={property.id}><div className={`property-thumb thumb-${index % 3}`}><span>{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-row-copy"><strong>{property.name}</strong><small>{property.address || 'Adresse hinzufügen'}</small></div><span className={`status-dot${property.active ? '' : ' inactive'}`} title={property.active ? 'Aktiv' : 'Inaktiv'} /></div>)}{activeProperties.length === 0 && <div className="chart-empty">Für diesen Filter sind keine Ferienwohnungen vorhanden.</div>}{canCreateProperties && <button className="add-property-link" onClick={() => setShowPropertyForm(true)}><Icon name="plus" /> Ferienwohnung hinzufügen</button>}</article>
+              <article className="panel property-panel"><div className="panel-heading"><div><span className="eyebrow">DEINE OBJEKTE</span><h2>Ferienwohnungen</h2></div><button className="text-button" onClick={() => setView('properties')}>Alle ansehen <Icon name="arrow" /></button></div>{activeProperties.slice(0, 3).map((property, index) => <div className="property-row" key={property.id}><div className={`property-thumb thumb-${index % 3}`}><span>{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-row-copy"><strong>{property.name}</strong><small>{property.address || 'Adresse hinzufügen'}</small></div><span className={`status-dot${property.active ? '' : ' inactive'}`} title={property.active ? 'Aktiv' : 'Inaktiv'} /></div>)}{loading && activeProperties.length === 0 ? <div className="chart-empty" role="status" aria-busy="true">Ferienwohnungen werden geladen …</div> : activeProperties.length === 0 && <div className="chart-empty">Keine Treffer für diesen Filter.</div>}{canCreateProperties && <button className="add-property-link" onClick={() => setShowPropertyForm(true)}><Icon name="plus" /> Ferienwohnung hinzufügen</button>}</article>
             </section>
-            <section className="panel transactions-panel"><div className="panel-heading"><div><span className="eyebrow">DIE LETZTEN BEWEGUNGEN</span><h2>Deine Finanzen</h2></div><button className="text-button" onClick={() => setView('finances')}>Alle Einträge <Icon name="arrow" /></button></div><TransactionTable transactions={transactions.slice(0, 5)} onOpen={setDetailTransaction} /></section>
+            <section className="panel transactions-panel"><div className="panel-heading"><div><span className="eyebrow">DIE LETZTEN BEWEGUNGEN</span><h2>Deine Finanzen</h2></div><button className="text-button" onClick={() => setView('finances')}>Alle Einträge <Icon name="arrow" /></button></div><TransactionTable transactions={transactions.slice(0, 5)} loading={loading} emptyText="Keine Einträge für diese Auswahl" onOpen={setDetailTransaction} /></section>
           </>}
 
           {view === 'properties' && <section className="property-grid">{properties.map((property, index) => <article className="property-card" key={property.id}><div className={`property-cover thumb-${index % 3}`}><div className="cover-label">DEIN ZUHAUSE</div><span className="cover-initial">{property.name.slice(0, 1).toUpperCase()}</span></div><div className="property-card-body"><div className="property-card-title"><h2>{property.name}</h2><span className={`status-pill${property.active ? '' : ' inactive'}`}>{property.active ? 'Aktiv' : 'Inaktiv'}</span></div><p>{property.address || 'Noch keine Adresse hinterlegt'}</p><div className="property-facts"><span><small>Kaufpreis</small><strong>{euro(property.purchase_price)}</strong></span><span><small>Wohnfläche</small><strong>{property.living_area ? `${property.living_area} m²` : '–'}</strong></span></div><div className="property-card-actions"><button className="text-button" onClick={() => { setSelectedProperty(String(property.id)); setView('overview'); }}>Finanzübersicht ansehen <Icon name="arrow" /></button>{property.can_edit && <button className="text-button" onClick={() => { setEditingProperty(property); setShowPropertyForm(true); }}>Bearbeiten</button>}</div></div></article>)}{canCreateProperties && <button className="property-add-card" onClick={() => setShowPropertyForm(true)}><span className="add-circle"><Icon name="plus" /></span><strong>Ferienwohnung hinzufügen</strong><small>Ergänze dein Portfolio</small></button>}</section>}
@@ -645,7 +645,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
                 {selectedLabel && <span><small>Summe gesamt (alle Jahre)</small><strong>{euro(selectedLabelTotals.reduce((sum, row) => sum + Number(row.total), 0))}</strong></span>}
                 <span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span>
               </div>
-              <TransactionTable transactions={transactions} onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} />
+              <TransactionTable transactions={transactions} loading={loading} emptyText="Keine Einträge für diese Auswahl" onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} />
             </section>
             <RecurringExpenses properties={properties} selectedProperty={selectedProperty} onError={reportError} />
           </>}
