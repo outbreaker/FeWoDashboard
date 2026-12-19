@@ -48,4 +48,21 @@ assert.match(documents, /useEffect\(\(\) => \{ setPropertyId\(selectedProperty =
 
 const bookings = await readFile(new URL('../src/features/BookingsView.tsx', import.meta.url), 'utf8');
 assert.match(bookings, /sort\(\(a, b\) => a\.arrival\.localeCompare\(b\.arrival\)/, 'bookings sorted by arrival');
+
+// Ungültige Wohnung (URL/localStorage/Popstate/Mandantenwechsel) wird in
+// allen Bereichen konsistent auf „Alle“ normalisiert: Buchungen/Steuer
+// mounten erst nach der Wohnungs-Validierung und bekommen nur die
+// normalisierte Wohnung, statt mit der ungültigen zu fetchen und einen
+// Fehlerbanner stehen zu lassen (#212).
+assert.match(workspace, /const normalizedSelectedProperty = propertiesReady && selectedProperty !== 'all' && !properties\.some/, 'unknown property normalized to all once properties are known');
+assert.equal((workspace.match(/selectedProperty=\{normalizedSelectedProperty\}/g) ?? []).length, 4, 'feature views, document drop and recurring expenses get the normalized property');
+assert.doesNotMatch(workspace, /selectedProperty=\{selectedProperty\}/, 'no child view receives the unvalidated property');
+assert.match(workspace, /propertiesReady \? <FeatureViews tenantId=\{selectedTenant\} view=\{view/, 'loans/bookings/documents wait for property validation');
+assert.match(workspace, /propertiesReady \? <FeatureViews tenantId=\{selectedTenant\} view="tax"/, 'tax waits for property validation');
+assert.match(workspace, /setPropertiesReady\(false\);\n    setTransactions\(\[\]\);/, 'tenant switch re-gates feature views');
+const publishProperties = workspace.indexOf('setPropertiesReady(true)');
+assert.ok(publishProperties !== -1 && publishProperties < transactionsFetch, 'properties published before filtered requests complete');
+
+assert.match(workspace, /: loading \? <p role="status">Daten werden geladen/, 'no stuck loading placeholder when properties request fails');
+
 console.log('filter_state ok');
