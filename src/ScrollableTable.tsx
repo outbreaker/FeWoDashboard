@@ -2,14 +2,19 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 
 // Issue #208: Tabellen behalten das seitliche Scrollen (Entscheidung
 // 19.12.2026, keine Kartenansicht), zeigen aber einen Hinweis, solange
-// rechts noch Spalten verborgen sind.
+// rechts noch Spalten verborgen sind. Jede tatsächlich scrollbare Tabelle
+// ist per Tastatur erreichbar, der Hinweis steht auch im Accessibility-Tree.
 export default function ScrollableTable({ className = '', label, children }: { className?: string; label?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
   const [moreRight, setMoreRight] = useState(false);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const update = () => setMoreRight(element.scrollWidth - element.clientWidth - element.scrollLeft > 4);
+    const update = () => {
+      setScrollable(element.scrollWidth - element.clientWidth > 4);
+      setMoreRight(element.scrollWidth - element.clientWidth - element.scrollLeft > 4);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
@@ -18,7 +23,7 @@ export default function ScrollableTable({ className = '', label, children }: { c
     return () => { observer.disconnect(); element.removeEventListener('scroll', update); };
   }, []);
   return <>
-    <div ref={ref} className={`table-scroll ${className}`.trim()} role={label ? 'region' : undefined} aria-label={label} tabIndex={label ? 0 : undefined}>{children}</div>
-    {moreRight && <p className="table-scroll-hint" aria-hidden="true">↔ Tabelle seitlich scrollen, weitere Spalten rechts</p>}
+    <div ref={ref} className={`table-scroll ${className}`.trim()} role={scrollable ? 'region' : undefined} aria-label={scrollable ? (label ?? 'Seitlich scrollbare Tabelle') : undefined} tabIndex={scrollable ? 0 : undefined}>{children}</div>
+    {moreRight && <p className="table-scroll-hint" role="status">↔ Tabelle seitlich scrollen, weitere Spalten rechts</p>}
   </>;
 }

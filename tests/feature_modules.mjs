@@ -130,6 +130,9 @@ try {
   const scrollableSource = await readFile(new URL('../src/ScrollableTable.tsx', import.meta.url), 'utf8');
   assert.match(scrollableSource, /Tabelle seitlich scrollen/, 'table scroll hint when columns are hidden');
   assert.match(scrollableSource, /scrollWidth - element\.clientWidth/, 'hint only when actually overflowing');
+  assert.match(scrollableSource, /tabIndex=\{scrollable \? 0 : undefined\}/, 'every scrollable table is keyboard reachable, not only labelled ones');
+  assert.match(scrollableSource, /className="table-scroll-hint" role="status"/, 'scroll hint is exposed to screen readers');
+  assert.doesNotMatch(scrollableSource, /aria-hidden/, 'scroll hint is not hidden from the accessibility tree');
   const taxSource = await readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(taxSource, /visiblePayments\.slice\(0, 6\)/, 'all property tax payments are shown');
   assert.match(taxSource, /alle werden angezeigt/, 'payment count names completeness');
