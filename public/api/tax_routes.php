@@ -5,7 +5,7 @@ function handle_tax_routes(string $path, string $method, PDO $db, array $user, i
 {
     if ($path === '/property-tax' && $method === 'GET') {
         $statement = $db->query("SELECT s.id, s.property_id, p.name AS property_name, s.annual_amount, s.interval_months, s.next_due FROM property_tax_settings s JOIN properties p ON p.id = s.property_id WHERE s.property_id IN ({$visiblePropertySql}) ORDER BY p.name");
-        $payments = $db->query("SELECT id, property_id, payment_date, amount, description FROM property_tax_payments WHERE property_id IN ({$visiblePropertySql}) ORDER BY payment_date DESC");
+        $payments = $db->query("SELECT id, property_id, payment_date, amount, description FROM property_tax_payments WHERE property_id IN ({$visiblePropertySql}) ORDER BY payment_date DESC, id DESC");
         respond(['settings' => $statement->fetchAll(), 'payments' => $payments->fetchAll()]);
     }
 
@@ -44,6 +44,28 @@ function handle_tax_routes(string $path, string $method, PDO $db, array $user, i
         $save = $db->prepare('INSERT INTO property_tax_payments (user_id, property_id, payment_date, amount, description) VALUES (?, ?, ?, ?, ?)');
         $save->execute([$userId, $propertyId, $date, $amount, $description]);
         respond(['id' => (int)$db->lastInsertId()], 201);
+    }
+
+    if (preg_match('#^/property-tax/payments/(\d+)$#', $path, $paymentMatches) === 1 && $method === 'PUT') {
+        $input = $readBody();
+        $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);
+        $amount = filter_var($input['amount'] ?? null, FILTER_VALIDATE_FLOAT);
+        $date = $input['payment_date'] ?? '';
+        $description = trim((string)($input['description'] ?? 'Grundsteuer'));
+        if (!$propertyId || $amount === false || $amount <= 0 || !valid_date($date) || mb_strlen($description) > 255) {
+            respond(['error' => 'Bitte prüfen Sie die Zahlungsangaben.'], 422);
+        }
+        $existing = $db->prepare('SELECT property_id FROM property_tax_payments WHERE id = ?');
+        $existing->execute([(int)$paymentMatches[1]]);
+        $existingPropertyId = $existing->fetchColumn();
+        if ($existingPropertyId === false) {
+            respond(['error' => 'Grundsteuerzahlung nicht gefunden.'], 404);
+        }
+        require_property_access($db, $user, (int)$existingPropertyId, 'edit');
+        require_property_access($db, $user, (int)$propertyId, 'edit');
+        $save = $db->prepare('UPDATE property_tax_payments SET property_id = ?, payment_date = ?, amount = ?, description = ? WHERE id = ?');
+        $save->execute([$propertyId, $date, $amount, $description, (int)$paymentMatches[1]]);
+        respond(['ok' => true]);
     }
 
     if ($path === '/tax/profile' && in_array($method, ['GET', 'PUT'], true)) {

@@ -889,3 +889,10 @@ input::placeholder { color: #aeb7b0; }
   .main-nav button { font-size: 6.5px; letter-spacing: -.2px; }
 }
 
+
+/* Issue #208: lange Fahrt-Überschriften umbrechen statt rechts aus dem
+   Bild zu laufen; Scroll-Hinweis für Tabellen (keine Kartenansicht). */
+.panel-heading > div { min-width: 0; }
+.panel-heading h2 { white-space: normal; overflow-wrap: anywhere; }
+.table-scroll-hint { margin: 4px 0 0; color: var(--muted); font-size: 11px; text-align: right; }
+.alert-success { background: #e3f2e7; color: #245c38; border-color: #b7dcc2; }

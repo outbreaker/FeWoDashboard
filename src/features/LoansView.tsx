@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api, ApiError, euroCents, Property } from '../api';
 import CurrencyInput from '../CurrencyInput';
 import DecimalInput from '../DecimalInput';
+import ScrollableTable from '../ScrollableTable';
 import { EmptyFeature, FeatureHeading, LoadingFeature, Modal, errorText, propertyParam, today } from './shared';
 
 interface LoanExtraPayment { id: number; payment_date: string; amount: string; }
@@ -131,7 +132,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
             <label>Ansicht<select value={scheduleView} onChange={(event) => setScheduleView(event.target.value as typeof scheduleView)}><option value="monthly">Monatsverlauf</option><option value="yearly">Jahresübersicht</option></select></label>
             {scheduleView === 'monthly' && <label>Jahr<select value={year} onChange={(event) => setScheduleYears((current) => ({ ...current, [loan.id]: event.target.value }))}>{years.map((scheduleYear) => <option key={scheduleYear} value={scheduleYear}>{scheduleYear}</option>)}</select></label>}
           </div>
-          <div className="table-scroll feature-table"><table>
+          <ScrollableTable className="feature-table"><table>
             {scheduleView === 'monthly' ? <>
               <thead><tr><th>Monat</th><th>Rate</th><th>Zinsen</th><th>Reguläre Tilgung</th><th>Sondertilgung</th><th>Restschuld</th></tr></thead>
               <tbody>{monthlyRows.map((month) => <tr key={month.date}><td>{new Intl.DateTimeFormat('de-DE', { month: 'short', year: 'numeric' }).format(new Date(`${month.date}T12:00:00`))}</td><td>{euroCents(month.payment)}</td><td>{euroCents(month.interest)}</td><td>{euroCents(month.principal - month.extra_payment)}</td><td>{euroCents(month.extra_payment)}</td><td>{euroCents(month.balance)}</td></tr>)}</tbody>
@@ -139,7 +140,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
               <thead><tr><th>Jahr</th><th>Monate</th><th>Raten gesamt</th><th>Zinsen</th><th>Tilgung gesamt</th><th>davon Sondertilgung</th><th>Restschuld Jahresende</th></tr></thead>
               <tbody>{annualRows.map((summary) => <tr key={summary.year}><td>{summary.year}</td><td>{summary.months}</td><td>{euroCents(summary.payment)}</td><td>{euroCents(summary.interest)}</td><td>{euroCents(summary.principal)}</td><td>{euroCents(summary.extraPayment)}</td><td>{euroCents(summary.balance)}</td></tr>)}</tbody>
             </>}
-          </table></div>
+          </table></ScrollableTable>
           <p className="feature-note">Prognose aus Zinssatz und Monatsrate. Erfasste Sondertilgungen sind im Tilgungsplan berücksichtigt.</p></>}
         </div>;
       })()}
