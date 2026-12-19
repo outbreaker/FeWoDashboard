@@ -48,7 +48,7 @@ try {
   assert.equal(taxElement.type, tax.default);
   assert.equal(taxElement.key, '7');
   assert.deepEqual(taxElement.props, {
-    tenantId: 7, properties: props.properties, selectedProperty: 'all', dataRevision: 3,
+    tenantId: 7, properties: props.properties, selectedProperty: 'all', selectedYear: '2026', selectedMonth: '2', onPeriodChange: callback, dataRevision: 3,
     taxTripReturnRevision: 4, pageRequest: props.taxPageRequest, onError: callback,
     onRefresh: callback, onOpenTrip: callback,
   });
