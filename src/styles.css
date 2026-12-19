@@ -208,7 +208,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 15px; margin: 15px 0 5px; }
 .chart-controls input { width: 125px; }
 .analytics-chart-wrap { width: 100%; overflow-x: auto; margin-top: 8px; }
-.analytics-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.analytics-chart { display: block; width: 100%; height: auto; overflow: visible; stroke: none; }
 .forecast-table { margin-top: 12px; }
 .recurring-expenses { margin-top: 15px; padding: 19px; }
 .recurring-expenses .panel-heading { margin-bottom: 10px; }
@@ -227,7 +227,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .recurring-expense-form .button { align-self: end; }
 .recurring-expense-list .document-row { padding: 11px 0; }
 .chart-axis-line { stroke: var(--line); stroke-width: 1; }
-.chart-axis-text { fill: var(--muted); font: 400 11.5px 'Manrope', Arial, sans-serif; letter-spacing: .1px; text-rendering: geometricPrecision; }
+.chart-axis-text { fill: var(--muted); stroke: none; font: 400 11.5px 'Manrope', Arial, sans-serif; letter-spacing: .1px; text-rendering: geometricPrecision; }
 .chart-income-bar { fill: #83aa8d; }
 .chart-expense-bar { fill: #e6c6ad; }
 .forecast-bar { opacity: .48; stroke: #807aa8; stroke-dasharray: 2 2; stroke-width: 1.5; }
