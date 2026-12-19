@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Property } from './api';
-import { formatCurrencyInput, parseCurrencyInput } from './currency';
+import { formatCurrencyInput, formatDecimalInput, parseCurrencyInput, parseDecimalInput } from './currency';
 import CurrencyInput from './CurrencyInput';
+import DecimalInput from './DecimalInput';
 import { allocationFromAmounts, allocationFromBuildingAmount, allocationFromLandAmount, amountsFromBuildingShare } from './propertyAllocation.js';
 
 export default function PropertyAllocationFields({ property }: { property: Property | null }) {
@@ -16,8 +17,8 @@ export default function PropertyAllocationFields({ property }: { property: Prope
   const [inventoryPrice, setInventoryPrice] = useState(formatCurrencyInput(property?.inventory_price ?? 0));
   const [buildingPrice, setBuildingPrice] = useState(formatCurrencyInput(initialBuildingPrice));
   const [landPrice, setLandPrice] = useState(formatCurrencyInput(initialLandPrice));
-  const [buildingShare, setBuildingShare] = useState(String(buildingShareValue));
-  const [landShare, setLandShare] = useState(String(100 - buildingShareValue));
+  const [buildingShare, setBuildingShare] = useState(formatDecimalInput(buildingShareValue));
+  const [landShare, setLandShare] = useState(formatDecimalInput(100 - buildingShareValue));
   const [purchasePriceEntered, setPurchasePriceEntered] = useState(property !== null);
   const changedField = useRef('');
   const purchasePriceAmount = parseCurrencyInput(purchasePrice);
@@ -25,8 +26,8 @@ export default function PropertyAllocationFields({ property }: { property: Prope
   const updatePercentages = (building: number, land: number) => {
     const allocation = allocationFromAmounts(building, land);
     if (!allocation) return;
-    setBuildingShare(allocation.buildingShare.toFixed(2));
-    setLandShare(allocation.landShare.toFixed(2));
+    setBuildingShare(formatDecimalInput(allocation.buildingShare));
+    setLandShare(formatDecimalInput(allocation.landShare));
   };
 
   const updateAmountsFromBuildingShare = (total: number | null, share: number) => {
@@ -40,24 +41,24 @@ export default function PropertyAllocationFields({ property }: { property: Prope
   const changePurchasePrice = (value: string) => {
     setPurchasePriceEntered(true);
     const total = parseCurrencyInput(value);
-    const share = Number(buildingShare);
+    const share = parseDecimalInput(buildingShare) ?? Number.NaN;
     if (total !== null && Number.isFinite(share) && share >= 0 && share <= 100) {
       updateAmountsFromBuildingShare(total, share);
     }
   };
 
   const changeBuildingShare = (value: string) => {
-    const share = Number(value);
+    const share = parseDecimalInput(value) ?? Number.NaN;
     if (value !== '' && Number.isFinite(share) && share >= 0 && share <= 100) {
-      setLandShare((100 - share).toFixed(2));
+      setLandShare(formatDecimalInput(100 - share));
       updateAmountsFromBuildingShare(parseCurrencyInput(purchasePrice), share);
     }
   };
 
   const changeLandShare = (value: string) => {
-    const share = Number(value);
+    const share = parseDecimalInput(value) ?? Number.NaN;
     if (value !== '' && Number.isFinite(share) && share >= 0 && share <= 100) {
-      setBuildingShare((100 - share).toFixed(2));
+      setBuildingShare(formatDecimalInput(100 - share));
       updateAmountsFromBuildingShare(parseCurrencyInput(purchasePrice), 100 - share);
     }
   };
@@ -111,12 +112,12 @@ export default function PropertyAllocationFields({ property }: { property: Prope
       <label>Grund &amp; Boden (€)<CurrencyInput name="land_price" min="0" max={purchasePriceEntered ? purchasePriceAmount ?? undefined : undefined} value={landPrice} onValueChange={setLandPrice} onChange={() => { changedField.current = 'land'; }} onBlur={calculateOnBlur('land', changeLandPrice)} /></label>
     </div>
     <div className="form-row">
-      <label>Gebäudeanteil (%)<input name="building_share" type="number" min="0" max="100" step="0.01" value={buildingShare} onChange={(event) => { changedField.current = 'buildingShare'; setBuildingShare(event.target.value); }} onBlur={calculateOnBlur('buildingShare', changeBuildingShare)} /></label>
-      <label>Grund &amp; Boden (%)<input name="land_share" type="number" min="0" max="100" step="0.01" value={landShare} onChange={(event) => { changedField.current = 'landShare'; setLandShare(event.target.value); }} onBlur={calculateOnBlur('landShare', changeLandShare)} /></label>
+      <label>Gebäudeanteil (%)<DecimalInput name="building_share" min="0" max="100" value={buildingShare} onValueChange={setBuildingShare} onChange={() => { changedField.current = 'buildingShare'; }} onBlur={calculateOnBlur('buildingShare', changeBuildingShare)} /></label>
+      <label>Grund &amp; Boden (%)<DecimalInput name="land_share" min="0" max="100" value={landShare} onValueChange={setLandShare} onChange={() => { changedField.current = 'landShare'; }} onBlur={calculateOnBlur('landShare', changeLandShare)} /></label>
     </div>
     <div className="form-row">
       <label>Inventar-Kaufpreis (€)<CurrencyInput name="inventory_price" min="0" value={inventoryPrice} onValueChange={setInventoryPrice} /></label>
-      <label>Wohnfläche (m²)<input name="living_area" type="number" min="0.1" step="0.1" defaultValue={property?.living_area ?? ''} /></label>
+      <label>Wohnfläche (m²)<DecimalInput name="living_area" min="0.01" defaultValue={property?.living_area ?? ''} /></label>
     </div>
   </>;
 }

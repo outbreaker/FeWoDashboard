@@ -2,6 +2,7 @@ import { DragEvent, FormEvent, useEffect, useLayoutEffect, useRef, useState } fr
 import { api, apiUrl, Property } from './api';
 import { taxMoney } from './taxReport';
 import CurrencyInput from './CurrencyInput';
+import DecimalInput from './DecimalInput';
 import Icon from './Icon';
 
 interface Trip {
@@ -350,7 +351,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         <div className="form-row"><label>Datum Hinfahrt<input name="trip_date" type="date" defaultValue={selectedTrip.trip_date} required /></label><label>Fahrtart<select value={editTripType} onChange={(event) => setEditTripType(event.target.value as TripType)}><option value="round_trip">Hin- und Rückfahrt</option><option value="outbound">Nur Hinfahrt</option><option value="return">Nur Rückfahrt</option></select></label></div>
         {editTripType !== 'outbound' && <label>Datum Rückfahrt<input name="return_date" type="date" min={selectedTrip.trip_date} defaultValue={selectedTrip.return_date ?? selectedTrip.trip_date} required /></label>}
         <label>Zweck<input name="purpose" maxLength={500} defaultValue={selectedTrip.purpose} required /></label>
-        <div className="form-row">{editTripType !== 'return' && <label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={selectedTrip.outbound_km} required /></label>}{editTripType !== 'outbound' && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={selectedTrip.return_km} required /></label>}</div>
+        <div className="form-row">{editTripType !== 'return' && <label>Hinfahrt (km)<DecimalInput name="outbound_km" min="0.01" max="10000" defaultValue={selectedTrip.outbound_km} required /></label>}{editTripType !== 'outbound' && <label>Rückfahrt (km)<DecimalInput name="return_km" min="0.01" max="10000" defaultValue={selectedTrip.return_km} required /></label>}</div>
         <label>Streckenquelle<input value={selectedTrip.distance_source === 'route' ? routeProviderName(selectedTrip.route_provider) : 'Manuell'} readOnly /></label>
         <label>Quelle / Begründung (bei manuellen Kilometern erforderlich)<input name="distance_note" maxLength={500} defaultValue={selectedTrip.distance_note} /></label>
         <div className="feature-actions"><button className="button button-dark" disabled={busy}>Änderungen speichern</button><button type="button" className="button button-light" disabled={busy} onClick={() => setEditingTrip(false)}>Abbrechen</button></div>
@@ -403,7 +404,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
             </div>
           </div>}
         </> : <>
-          <div className="form-row">{tripType !== 'return' && <label>Hinfahrt (km)<input name="outbound_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.outbound_km ?? ''} required /></label>}{tripType !== 'outbound' && <label>Rückfahrt (km)<input name="return_km" type="number" min="0.01" max="10000" step="0.01" defaultValue={tripTemplate?.return_km ?? ''} required /></label>}</div>
+          <div className="form-row">{tripType !== 'return' && <label>Hinfahrt (km)<DecimalInput name="outbound_km" min="0.01" max="10000" defaultValue={tripTemplate?.outbound_km ?? ''} required /></label>}{tripType !== 'outbound' && <label>Rückfahrt (km)<DecimalInput name="return_km" min="0.01" max="10000" defaultValue={tripTemplate?.return_km ?? ''} required /></label>}</div>
           <label>Quelle / Begründung<input name="distance_note" required maxLength={500} defaultValue={tripTemplate?.distance_note ?? ''} placeholder="z. B. Kilometerzähler, abweichende tatsächliche Route" /></label>
         </>}
         {source === 'route' && !ready && !tripTemplate && <p className="feature-note">Bitte zuerst eine Startadresse speichern und die Zieladresse ergänzen.</p>}
