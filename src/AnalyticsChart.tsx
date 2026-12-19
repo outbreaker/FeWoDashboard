@@ -36,14 +36,17 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   const [annualForecast, setAnnualForecast] = useState<AnnualForecast[]>([]);
   const [aiSummary, setAiSummary] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError('');
     const query = new URLSearchParams({ from, to, group });
     if (propertyId !== 'all') query.set('property_id', propertyId);
     api<AnalyticsResponse>(`/analytics?${query}`)
-      .then((result) => { if (active) { setPoints(result.points); setError(''); } })
-      .catch((issue: unknown) => { if (active) setError(issue instanceof Error ? issue.message : 'Diagrammdaten konnten nicht geladen werden.'); });
+      .then((result) => { if (active) { setPoints(result.points); setError(''); setLoading(false); } })
+      .catch((issue: unknown) => { if (active) { setError(issue instanceof Error ? issue.message : 'Diagrammdaten konnten nicht geladen werden.'); setLoading(false); } });
     return () => { active = false; };
   }, [dataRevision, from, group, propertyId, to]);
 
@@ -98,7 +101,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
         <label>Gruppierung<select value={group} onChange={(event) => setGroup(event.target.value as Group)}><option value="day">Tag</option><option value="week">Woche</option><option value="month">Monat</option><option value="quarter">Quartal</option><option value="year">Jahr</option></select></label>
         {range === 'custom' && <><label>Von<input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /></label><label>Bis<input type="date" value={to} min={from} max={dateInput(today)} onChange={(event) => setTo(event.target.value)} /></label></>}
       </div>
-      {error ? <div className="chart-empty">{error}</div> : visiblePoints.length === 0 ? <div className="chart-empty">Für diesen Zeitraum sind noch keine Finanzdaten vorhanden.</div> : (
+      {error ? <div className="chart-empty">{error}</div> : loading && visiblePoints.length === 0 ? <div className="chart-empty" role="status" aria-busy="true">Diagrammdaten werden geladen …</div> : visiblePoints.length === 0 ? <div className="chart-empty">Keine Treffer für diesen Zeitraum.</div> : (<>{loading && <p className="feature-note" role="status" aria-busy="true">Diagrammdaten werden aktualisiert …</p>}
         <div className="analytics-chart-wrap">
           <svg className="analytics-chart" viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" aria-label={`${style === 'bar' ? 'Balken' : 'Linien'}diagramm für Einnahmen und Ausgaben`}>
             {ticks.map((tick, index) => {
@@ -117,7 +120,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
             </>}
             {visiblePoints.map((point, index) => <text key={point.period} x={chart.x(index)} y={chart.height - 12} textAnchor="middle" className="chart-axis-text">{visiblePoints.length > 20 && index % Math.ceil(visiblePoints.length / 12) !== 0 ? '' : labelFor(point.period, group)}</text>)}
           </svg>
-        </div>
+        </div></>
       )}
       <div className="chart-legend"><span><i className="legend-dot income-dot" /> Einnahmen</span><span><i className="legend-dot expense-dot" /> Ausgaben</span>{forecast.length > 0 && <span><i className="legend-dot forecast-dot" /> Prognose</span>}</div>
       {aiSummary && <p className="muted">KI-Einschätzung: {aiSummary}</p>}

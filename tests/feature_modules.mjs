@@ -116,6 +116,30 @@ try {
   assert.match(bookingsSource, /<Icon name="trash" \/>/, 'booking delete is an icon');
   assert.match(bookingsSource, /title="Bearbeiten"/, 'booking edit icon has tooltip');
   assert.match(bookingsSource, /title="Entfernen"/, 'booking delete icon has tooltip');
+  // Issue #195: Lade- statt Leerzustand, Filter-Treffer unterscheiden.
+  assert.match(bookingsSource, /Keine Treffer für diesen Filter\./, 'booking filter empty is not "none recorded"');
+  assert.match(bookingsSource, /calendarLoading/, 'calendar shows updating state on filter change');
+  assert.match(bookingsSource, /<LoadingFeature text="Kalender wird geladen/, 'calendar initial loading');
+  const chartSource = await readFile(new URL('../src/AnalyticsChart.tsx', import.meta.url), 'utf8');
+  assert.match(chartSource, /Diagrammdaten werden geladen/, 'chart loading instead of false empty');
+  assert.match(chartSource, /Keine Treffer für diesen Zeitraum\./, 'chart empty distinguishes filter');
+  const transactionSource = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
+  assert.match(transactionSource, /Einträge werden geladen/, 'transactions loading instead of empty');
+  assert.match(workspaceSource, /Ferienwohnungen werden geladen/, 'properties loading instead of empty');
+  // Copilot-Funde PR #206: keine veralteten Fehler-/Leerzustaende beim Neuladen.
+  assert.match(chartSource, /setLoading\(true\);\s+setError\(''\);/, 'chart clears stale error on new request');
+  assert.match(workspaceSource, /setDashboard\(null\);\s+setLoading\(true\);/, 'workspace reset keeps loading until replacement data');
+  assert.match(bookingsSource, /setCalendarLoading\(true\);\s+setCalendarFailed\(false\);/, 'calendar clears stale error on retry');
+  assert.match(bookingsSource, /setCalendarData\(null\); setCalendarFailed\(true\);/, 'calendar drops stale data on failed refresh');
+  assert.match(bookingsSource, /calendarData\.length === 0 \? \(calendarLoading \? <LoadingFeature/, 'calendar empty state gated on loading');
+  // Copilot-Fund PR #206 Runde 2: Finanzliste ist immer monats-/jahresgefiltert,
+  // ein leerer Zeitraum darf nicht wie ein leerer Mandant aussehen.
+  assert.match(workspaceSource, /month: selectedMonth, year: selectedYear/, 'finance list is period-filtered');
+  assert.doesNotMatch(workspaceSource, /Noch keine Einträge/, 'period-filtered finance list never claims tenant is empty');
+  assert.equal((workspaceSource.match(/Keine Einträge für diese Auswahl/g) ?? []).length, 2, 'overview and finances both use selection-empty text');
+  // Copilot-Fund PR #205: kein verirrtes Anfuehrungszeichen im Selektor.
+  assert.match(stylesSource, /^\.booking-table \{ border-collapse: separate;/m, 'booking table selector is valid CSS');
+  assert.doesNotMatch(stylesSource, /^"\.booking-table/m, 'no stray quote before booking table selector');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();

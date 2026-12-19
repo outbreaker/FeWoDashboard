@@ -862,7 +862,7 @@ input::placeholder { color: #aeb7b0; }
    statt nur per Quer-Scrollen erreichbar zu sein; mobile Nav ohne
    Wortumbruch; Sperrungsformular ohne Überlagerung; Panel-Überschriften
    einzeilig (z. B. „13 Dokumente“). */
-".booking-table { border-collapse: separate; border-spacing: 0; }
+.booking-table { border-collapse: separate; border-spacing: 0; }
 .booking-table th, .booking-table td { padding-right: 6px; padding-left: 6px; }
 .booking-action-buttons { display: inline-flex; gap: 4px; }
 .booking-action-buttons .icon-button { width: 27px; height: 27px; border-radius: 6px; cursor: pointer; }
