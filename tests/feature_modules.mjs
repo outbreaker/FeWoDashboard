@@ -132,6 +132,11 @@ try {
   assert.match(bookingsSource, /setCalendarLoading\(true\);\s+setCalendarFailed\(false\);/, 'calendar clears stale error on retry');
   assert.match(bookingsSource, /setCalendarData\(null\); setCalendarFailed\(true\);/, 'calendar drops stale data on failed refresh');
   assert.match(bookingsSource, /calendarData\.length === 0 \? \(calendarLoading \? <LoadingFeature/, 'calendar empty state gated on loading');
+  // Copilot-Fund PR #206 Runde 2: Finanzliste ist immer monats-/jahresgefiltert,
+  // ein leerer Zeitraum darf nicht wie ein leerer Mandant aussehen.
+  assert.match(workspaceSource, /month: selectedMonth, year: selectedYear/, 'finance list is period-filtered');
+  assert.doesNotMatch(workspaceSource, /Noch keine Einträge/, 'period-filtered finance list never claims tenant is empty');
+  assert.equal((workspaceSource.match(/Keine Einträge für diese Auswahl/g) ?? []).length, 2, 'overview and finances both use selection-empty text');
   // Copilot-Fund PR #205: kein verirrtes Anfuehrungszeichen im Selektor.
   assert.match(stylesSource, /^\.booking-table \{ border-collapse: separate;/m, 'booking table selector is valid CSS');
   assert.doesNotMatch(stylesSource, /^"\.booking-table/m, 'no stray quote before booking table selector');
