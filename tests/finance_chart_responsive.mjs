@@ -11,6 +11,8 @@ assert.match(styles, /\.analytics-chart \{[^}]*width: 100%;/);
 assert.match(chart, /ResizeObserver/, 'Chart measures its container so axis text keeps a fixed readable size');
 assert.match(chart, /labelStride/, 'Axis labels are thinned instead of overlapping');
 assert.match(styles, /\.chart-axis-text \{[^}]*fill: var\(--muted\);[^}]*font: 400 11\.5px/, 'Axis text uses a normal, fine weight in light and dark mode');
+assert.match(styles, /\.analytics-chart \{[^}]*stroke: none;/, 'Chart must not inherit the global icon stroke, which smears axis text');
+assert.match(styles, /\.chart-axis-text \{[^}]*stroke: none;/, 'Axis text has no stroke outline');
 assert.match(styles, /\.chart-legend \{[^}]*font-size: 12px;/);
 assert.doesNotMatch(styles, /\.analytics-chart \{[^}]*min-width:\s*440px/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.analytics-panel \.panel-heading \{[^}]*flex-wrap: wrap;/);
