@@ -294,6 +294,11 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
       if (revision !== loadRevision.current) return;
       setProperties(propertyData.properties);
       if (selectedProperty !== 'all' && !propertyData.properties.some((property) => String(property.id) === selectedProperty)) setSelectedProperty('all');
+      // Label erst gegen die frisch geladenen Totals verwerfen, nie gegen
+      // die anfangs leere Liste: Sonst geht ein persistiertes Label aus
+      // URL/localStorage bei jedem Reload verloren (#199). Bei unbekannter
+      // Wohnung entscheidet erst der Folgeladen mit „Alle“.
+      else if (selectedLabel && !transactionData.label_totals.some((row) => row.label === selectedLabel)) setSelectedLabel('');
       setTransactions(transactionData.transactions);
       setLabelTotals(transactionData.label_totals);
       setAvailableLabels(transactionData.available_labels);
@@ -305,10 +310,6 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
       if (revision === loadRevision.current) setLoading(false);
     }
   }, [selectedMonth, selectedProperty, selectedYear, selectedLabel, selectedTenant, tenantReady, tenants, canAccessTenantData]);
-
-  useEffect(() => {
-    if (selectedLabel && !labelTotals.some((row) => row.label === selectedLabel)) setSelectedLabel('');
-  }, [labelTotals, selectedLabel]);
 
   useEffect(() => { void loadData(); }, [loadData, labelRefresh]);
 

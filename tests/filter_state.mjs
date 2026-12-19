@@ -21,6 +21,9 @@ assert.match(workspace, /Nächster Monat/);
 assert.match(workspace, /Filter zurücksetzen/);
 assert.match(workspace, /active-filter-bar/, 'active filter visible');
 
+assert.match(workspace, /else if \(selectedLabel && !transactionData\.label_totals\.some/, 'label only dropped against freshly loaded totals (reload keeps label)');
+assert.doesNotMatch(workspace, /if \(selectedLabel && !labelTotals\.some/, 'no label drop against initially empty totals');
+
 const tax = await readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8');
 assert.match(tax, /useEffect\(\(\) => \{ setYearInput\(selectedYear\); \}, \[selectedYear\]\)/, 'tax year syncs from global filter');
 assert.match(tax, /onPeriodChange\(selectedMonth, event\.target\.value\)/, 'tax year syncs back');
