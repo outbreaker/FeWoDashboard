@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, euro } from './api';
+import ScrollableTable from './ScrollableTable';
 
 type Group = 'day' | 'week' | 'month' | 'quarter' | 'year';
 type ChartStyle = 'bar' | 'line';
@@ -56,6 +57,7 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   const [historyFrom, setHistoryFrom] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [forecastLoading, setForecastLoading] = useState(false);
   const chartWrapRef = useRef<HTMLDivElement>(null);
   const [chartWidth, setChartWidth] = useState(760);
 
@@ -82,13 +84,14 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
   }, [dataRevision, from, group, propertyId, to]);
 
   useEffect(() => {
-    if (forecastMethod === 'none') { setForecast([]); setAnnualForecast([]); setAiSummary(''); setHistoryMonths(0); setHistoryFrom(null); return; }
+    if (forecastMethod === 'none') { setForecast([]); setAnnualForecast([]); setAiSummary(''); setHistoryMonths(0); setHistoryFrom(null); setForecastLoading(false); return; }
+    setForecastLoading(true);
     let active = true;
     const query = new URLSearchParams({ method: forecastMethod, years: forecastYears });
     if (propertyId !== 'all') query.set('property_id', propertyId);
     api<ForecastResponse>(`/forecast?${query}`)
-      .then((result) => { if (active) { setForecast(result.forecast); setAnnualForecast(result.annual_forecast); setAiSummary(result.ai_summary ?? ''); setHistoryMonths(result.history_months); setHistoryFrom(result.history_from); setError(''); } })
-      .catch((issue: unknown) => { if (active) setError(issue instanceof Error ? issue.message : 'Prognose konnte nicht geladen werden.'); });
+      .then((result) => { if (active) { setForecastLoading(false); setForecast(result.forecast); setAnnualForecast(result.annual_forecast); setAiSummary(result.ai_summary ?? ''); setHistoryMonths(result.history_months); setHistoryFrom(result.history_from); setError(''); } })
+      .catch((issue: unknown) => { if (active) { setForecastLoading(false); setError(issue instanceof Error ? issue.message : 'Prognose konnte nicht geladen werden.'); } });
     return () => { active = false; };
   }, [dataRevision, forecastMethod, forecastYears, propertyId]);
 
@@ -166,9 +169,10 @@ export default function AnalyticsChart({ propertyId, dataRevision }: { propertyI
         </div></>
       )}
       <div className="chart-legend"><span><i className="legend-dot income-dot" /> Einnahmen</span><span><i className="legend-dot expense-dot" /> Ausgaben</span>{forecast.length > 0 && <span><i className="legend-dot forecast-dot" /> Prognose</span>}</div>
+      {forecastLoading && <p className="feature-note" role="status" aria-busy="true">{forecastMethod === 'ai' ? 'KI-Prognose wird geladen …' : 'Prognose wird geladen …'}</p>}
       <p className="feature-note">Ausgaben enthalten gebuchte Ausgaben sowie geplante Kreditraten und regelmäßige Ausgaben im gewählten Zeitraum. Im laufenden Monat sind die Fixkosten wie in der KPI vollständig enthalten, Buchungen bis heute.</p>
       {aiSummary && <p className="muted">KI-Einschätzung: {aiSummary}</p>}
-      {annualForecast.length > 0 && <div className="table-scroll forecast-table"><table><thead><tr><th>Jahr</th><th>Prognose Einnahmen</th><th>Prognose Ausgaben</th><th>Voraussichtlicher Überschuss</th></tr></thead><tbody>{annualForecast.map((year) => <tr key={year.year}><td>{year.year}</td><td>{euro(year.income)}</td><td>{euro(year.expense)}</td><td>{euro(year.profit)}</td></tr>)}</tbody></table><p className="feature-note">{historyMonths > 0 ? `Basis: ${historyMonths} ${historyMonths === 1 ? 'Monat' : 'Monate'} seit der ersten Buchung (${historyLabel(historyFrom)}), ohne Nullmonate davor. ` : 'Keine Buchungshistorie vorhanden. '}Einnahmen und variable Ausgaben werden prognostiziert; Kreditraten und regelmäßige Ausgaben werden je Prognosemonat addiert. Laufendes Jahr: gebuchte Beträge bis zum Ende des aktuellen Monats plus Fixkosten von Januar bis zum aktuellen Monat plus Prognose der verbleibenden Monate.</p></div>}
+      {annualForecast.length > 0 && <><ScrollableTable className="forecast-table"><table><thead><tr><th>Jahr</th><th>Prognose Einnahmen</th><th>Prognose Ausgaben</th><th>Voraussichtlicher Überschuss</th></tr></thead><tbody>{annualForecast.map((year) => <tr key={year.year}><td>{year.year}</td><td>{euro(year.income)}</td><td>{euro(year.expense)}</td><td>{euro(year.profit)}</td></tr>)}</tbody></table></ScrollableTable><p className="feature-note">{historyMonths > 0 ? `Basis: ${historyMonths} ${historyMonths === 1 ? 'Monat' : 'Monate'} seit der ersten Buchung (${historyLabel(historyFrom)}), ohne Nullmonate davor. ` : 'Keine Buchungshistorie vorhanden. '}Einnahmen und variable Ausgaben werden prognostiziert; Kreditraten und regelmäßige Ausgaben werden je Prognosemonat addiert. Laufendes Jahr: gebuchte Beträge bis zum Ende des aktuellen Monats plus Fixkosten von Januar bis zum aktuellen Monat plus Prognose der verbleibenden Monate.</p></>}
     </article>
   );
 }

@@ -86,6 +86,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   const [bookingAction, setBookingAction] = useState<{ type: 'booking' | 'trip'; id: number } | null>(null);
   const bookingActionSequence = useRef(0);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('fewo-theme') === 'dark');
   const [headerHidden, setHeaderHidden] = useState(false);
@@ -213,6 +214,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     setNotificationsOpen(false);
     setNotificationsBusy(false);
     setNotificationDocumentId(null);
+    setNotice('');
   };
   const refreshTenants = async () => {
     const data = await api<{ tenants: Tenant[] }>('/tenants');
@@ -418,6 +420,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
       await api(editingProperty ? `/properties/${editingProperty.id}` : '/properties', editingProperty ? 'PUT' : 'POST', propertyData);
       setShowPropertyForm(false);
       setEditingProperty(null);
+      setNotice(editingProperty ? 'Ferienwohnung gespeichert.' : 'Ferienwohnung angelegt.');
       await loadData();
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Ferienwohnung konnte nicht gespeichert werden.'); }
   };
@@ -598,6 +601,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
 
         <div className="page-content" key={selectedTenant ?? 'none'}>
           {error && <div className="alert" role="alert">{error}<button onClick={() => setError('')} aria-label="Meldung schließen">×</button></div>}
+          {notice && <div className="alert alert-success" role="status">{notice}<button onClick={() => setNotice('')} aria-label="Meldung schließen">×</button></div>}
           {(tenantReady && canAccessTenantData) || ['settings', 'admin', 'tenants'].includes(view) ? <>
           <section className="page-heading">
             {!['loans', 'bookings', 'documents', 'tax'].includes(view) && <div><span className="eyebrow">{view === 'overview' ? 'DEIN FINANZÜBERBLICK' : view === 'properties' ? 'DEINE OBJEKTE' : view === 'finances' ? 'DEINE BUCHHALTUNG' : view === 'settings' ? 'MEIN KONTO' : view === 'trip' ? 'FAHRT & BELEGE' : 'DEIN ÜBERBLICK'}</span><h1>{view === 'overview' ? <>Moin, {greetingName}<span className="heading-period">.</span></> : titles[view]}</h1><p>{view === 'overview' ? 'Hier ist, was bei deinen Ferienwohnungen gerade passiert.' : view === 'properties' ? 'Alle deine Lieblingsorte auf einen Blick.' : view === 'finances' ? 'Behalte deine Einnahmen und Ausgaben im Blick.' : view === 'settings' ? 'Deine Kontoeinstellungen und Anmeldung.' : view === 'trip' ? 'Hier kannst du diese Verwaltungsreise und ihre Belege bearbeiten.' : 'Alle relevanten Informationen zu deinen Ferienwohnungen.'}</p></div>}

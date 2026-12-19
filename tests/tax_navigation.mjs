@@ -16,7 +16,7 @@ const pageConfig = features.match(/const pages = \[([\s\S]*?)\] as const;/)?.[1]
 const labels = [...pageConfig.matchAll(/\['[^']+', '([^']+)'\]/g)].map(([, label]) => label);
 assert.deepEqual(labels, ['Nur Übersicht', 'Prognose', 'Auswertung', 'Steuergruppen & Einzelposten', 'Belegung', 'Fahrten', 'AfA', 'Kredite', 'Grundsteuer', 'Mandant & Steuerberater']);
 assert.match(selector, />Detailansicht<select value=\{page\} onChange=/);
-assert.match(selector, /const id = event\.target\.value as TaxPage; setPage\(id\); if \(id === 'travel'\) setTravelVisited\(true\);/);
+assert.match(selector, /const id = event\.target\.value as TaxPage; setTaxNotice\(''\); setPage\(id\); if \(id === 'travel'\) setTravelVisited\(true\);/);
 assert.match(selector, /pages\.map\(\(\[id, label\]\) => <option key=\{id\} value=\{id\}>\{label\}<\/option>\)/);
 assert.match(header, /action=\{<div className="feature-actions">/);
 assert.doesNotMatch(header, /\bpage\b/);

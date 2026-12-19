@@ -109,7 +109,7 @@ try {
   assert.match(stylesSource, /\.booking-table \.booking-actions \{ position: sticky; right: 0;/, 'booking actions stay visible on the right');
   assert.match(stylesSource, /\.main-nav button \{ overflow-wrap: normal;/, 'mobile nav does not break words');
   assert.match(stylesSource, /\.calendar-block-form label:nth-child\(3\)/, 'block form fields do not overlap on mobile');
-  assert.match(stylesSource, /^\.panel-heading h2 \{ white-space: nowrap; \}/m, 'panel headings stay on one line');
+  assert.match(stylesSource, /\.panel-heading h2 \{ white-space: normal; overflow-wrap: anywhere; \}/, 'long panel headings wrap instead of overflowing (#208)');
   assert.match(stylesSource, /\.bookings-layout \{ grid-template: "bookings" "calendar" \/ minmax\(0, 1fr\);/, 'booking table full width, calendar below on desktop');
   assert.match(bookingsSource, /<Icon name="edit" \/>/, 'booking edit is an icon');
   assert.match(bookingsSource, /booking\.status === 'cancelled' \? 'reactivate' : 'ban'/, 'booking cancel/reactivate are icons');
@@ -125,6 +125,23 @@ try {
   assert.match(chartSource, /Keine Treffer für diesen Zeitraum\./, 'chart empty distinguishes filter');
   const transactionSource = await readFile(new URL('../src/TransactionTable.tsx', import.meta.url), 'utf8');
   assert.match(transactionSource, /Einträge werden geladen/, 'transactions loading instead of empty');
+  // Issue #208: Scroll-Hinweis statt Karten, Grundsteuer alle+bearbeiten,
+  // Speicher-Rückmeldungen, Prognose-Ladeanzeige, Fahrt-Meldung.
+  const scrollableSource = await readFile(new URL('../src/ScrollableTable.tsx', import.meta.url), 'utf8');
+  assert.match(scrollableSource, /Tabelle seitlich scrollen/, 'table scroll hint when columns are hidden');
+  assert.match(scrollableSource, /scrollWidth - element\.clientWidth/, 'hint only when actually overflowing');
+  assert.match(scrollableSource, /tabIndex=\{scrollable \? 0 : undefined\}/, 'every scrollable table is keyboard reachable, not only labelled ones');
+  assert.match(scrollableSource, /className="table-scroll-hint" role="status"/, 'scroll hint is exposed to screen readers');
+  assert.doesNotMatch(scrollableSource, /aria-hidden/, 'scroll hint is not hidden from the accessibility tree');
+  const taxSource = await readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(taxSource, /visiblePayments\.slice\(0, 6\)/, 'all property tax payments are shown');
+  assert.match(taxSource, /alle werden angezeigt/, 'payment count names completeness');
+  assert.match(taxSource, /Grundsteuerzahlung bearbeiten/, 'property tax payment can be edited');
+  assert.match(taxSource, /Mandanten- und Steuerberaterangaben gespeichert\./, 'tax profile save feedback');
+  assert.match(workspaceSource, /Ferienwohnung gespeichert\./, 'property save feedback');
+  assert.match(chartSource, /forecastLoading/, 'forecast has its own loading state');
+  assert.match(chartSource, /KI-Prognose wird geladen/, 'AI forecast loading is announced');
+  assert.match(travelSource, /Die Startadresse wurde geändert/, 'trip message names the actual missing step');
   assert.match(workspaceSource, /Ferienwohnungen werden geladen/, 'properties loading instead of empty');
   // Copilot-Funde PR #206: keine veralteten Fehler-/Leerzustaende beim Neuladen.
   assert.match(chartSource, /setLoading\(true\);\s+setError\(''\);/, 'chart clears stale error on new request');
