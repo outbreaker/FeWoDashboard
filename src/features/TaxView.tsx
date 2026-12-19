@@ -10,7 +10,7 @@ import TaxForecast from '../TaxForecast';
 import { DocumentRecord } from './documentTypes';
 import { FeatureHeading, Modal, errorText, today } from './shared';
 
-export default function TaxView({ tenantId, properties, selectedProperty, dataRevision, taxTripReturnRevision, pageRequest, onError, onRefresh, onOpenTrip }: { tenantId: number | null; properties: Property[]; selectedProperty: string; dataRevision: number; taxTripReturnRevision?: number; pageRequest?: { page: 'overview' | 'travel'; revision: number }; onError: (message: string) => void; onRefresh: () => void; onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void }) {
+export default function TaxView({ tenantId, properties, selectedProperty, selectedYear, selectedMonth, onPeriodChange, dataRevision, taxTripReturnRevision, pageRequest, onError, onRefresh, onOpenTrip }: { tenantId: number | null; properties: Property[]; selectedProperty: string; selectedYear: string; selectedMonth: string; onPeriodChange: (month: string, year: string) => void; dataRevision: number; taxTripReturnRevision?: number; pageRequest?: { page: 'overview' | 'travel'; revision: number }; onError: (message: string) => void; onRefresh: () => void; onOpenTrip: (trip: { id: number; trip_date: string; property_id: number }) => void }) {
   const pages = [
     ['overview', 'Nur Übersicht'], ['forecast', 'Prognose'], ['summary', 'Auswertung'],
     ['groups', 'Steuergruppen & Einzelposten'], ['occupancy', 'Belegung'], ['travel', 'Fahrten'],
@@ -25,7 +25,9 @@ export default function TaxView({ tenantId, properties, selectedProperty, dataRe
     if (pageRequest.page === 'travel') setTravelVisited(true);
   }, [pageRequest?.page, pageRequest?.revision]);
   const writableProperties = properties.filter((property) => property.can_edit && (selectedProperty === 'all' || String(property.id) === selectedProperty));
-  const [yearInput, setYearInput] = useState(String(new Date().getFullYear()));
+  const [yearInput, setYearInput] = useState(selectedYear);
+  // Steuerjahr folgt dem globalen Jahrfilter und meldet Änderungen zurück (#199).
+  useEffect(() => { setYearInput(selectedYear); }, [selectedYear]);
   const year = Number(yearInput);
   const validYear = /^\d{4}$/.test(yearInput) && year >= 2000 && year <= 2100;
   const [loadedData, setLoadedData] = useState<TaxData | null>(null);
@@ -47,6 +49,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, dataRe
   const [pdfExportError, setPdfExportError] = useState('');
   const [canEditTaxProfile, setCanEditTaxProfile] = useState(false);
   const [propertyId, setPropertyId] = useState(selectedProperty === 'all' ? '' : selectedProperty);
+  useEffect(() => { setPropertyId(selectedProperty === 'all' ? '' : selectedProperty); }, [selectedProperty]);
   const [showSettings, setShowSettings] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
   const [editingPayment, setEditingPayment] = useState<{ id: number; property_id: number; payment_date: string; amount: string; description: string } | null>(null);
@@ -134,7 +137,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, dataRe
   };
   return <section className="feature-stack">
     <FeatureHeading eyebrow="STEUERÜBERSICHT" title="Steuern &amp; EÜR" description="Grundlage für den Steuerberater: Zahlungen, Kostenarten, Fahrten und Belegung. Die Steueransicht zeigt immer das ganze gewählte Jahr, der Monatsfilter oben gilt hier nicht." action={<div className="feature-actions"><button className="button button-light" disabled={!data || exporting} onClick={() => { setPdfExportError(''); setShowPdfOptions(true); }}>PDF exportieren ↓</button><button className="button button-dark" disabled={!data || exporting} onClick={() => void downloadReport('xlsx')}>Excel exportieren ↓</button><button className="button button-light" disabled={!data || exporting} onClick={() => void downloadReport('csv')}>CSV exportieren ↓</button></div>} />
-    <div className="tax-toolbar"><label>Steuerjahr<input aria-label="Steuerjahr" aria-invalid={!validYear} type="number" min="2000" max="2100" value={yearInput} onChange={(event) => setYearInput(event.target.value)} /></label></div>
+    <div className="tax-toolbar"><label>Steuerjahr<input aria-label="Steuerjahr" aria-invalid={!validYear} type="number" min="2000" max="2100" value={yearInput} onChange={(event) => { setYearInput(event.target.value); if (/^\d{4}$/.test(event.target.value) && Number(event.target.value) >= 2000 && Number(event.target.value) <= 2100) onPeriodChange(selectedMonth, event.target.value); }} /></label></div>
     {!validYear && <p className="form-error" role="alert">Bitte ein Steuerjahr zwischen 2000 und 2100 eingeben.</p>}
     <p className="feature-note">{data ? `${data.properties.map((property) => property.name).join(', ') || 'Keine Ferienwohnungen'} · Januar bis Dezember ${data.year} · alle Beträge in EUR` : validYear ? (loadFailed ? 'Steuerübersicht konnte nicht geladen werden.' : 'Steuerübersicht wird geladen …') : 'Bitte ein gültiges Steuerjahr wählen.'}</p>
     {taxNotice && <p className="success-message" role="status">{taxNotice}</p>}
