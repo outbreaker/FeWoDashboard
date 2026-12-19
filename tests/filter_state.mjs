@@ -21,8 +21,23 @@ assert.match(workspace, /Nächster Monat/);
 assert.match(workspace, /Filter zurücksetzen/);
 assert.match(workspace, /active-filter-bar/, 'active filter visible');
 
-assert.match(workspace, /else if \(selectedLabel && !transactionData\.label_totals\.some/, 'label only dropped against freshly loaded totals (reload keeps label)');
+assert.match(workspace, /if \(selectedLabel && !transactionData\.label_totals\.some/, 'label only dropped against freshly loaded totals (reload keeps label)');
 assert.doesNotMatch(workspace, /if \(selectedLabel && !labelTotals\.some/, 'no label drop against initially empty totals');
+
+// Copilot-Review #212: Popstate ohne Filter-Parameter setzt den Standard,
+// statt die neuere Auswahl stehen zu lassen.
+assert.match(workspace, /setSelectedProperty\(filter\?\.property \?\? 'all'\)/, 'popstate without params resets property');
+assert.match(workspace, /setSelectedMonth\(filter\?\.month \?\? period\.month\)/, 'popstate without params resets month');
+assert.match(workspace, /setSelectedLabel\(filter\?\.label \?\? ''\)/, 'popstate without params resets label');
+
+// Copilot-Review #212: Wohnung wird vor den gefilterten Requests validiert,
+// damit eine gelöschte persistierte Wohnung auf „Alle“ zurückfällt statt
+// /transactions und /dashboard fehlschlagen zu lassen.
+const propertiesFetch = workspace.indexOf("api<{ properties: Property[] }>('/properties')");
+const transactionsFetch = workspace.indexOf('`/transactions${filterQuery}`');
+assert.ok(propertiesFetch !== -1 && transactionsFetch !== -1 && propertiesFetch < transactionsFetch, 'properties validated before filtered requests');
+assert.match(workspace, /const effectiveProperty = propertyKnown \? selectedProperty : 'all'/, 'unknown property falls back to all for this load');
+assert.match(workspace, /if \(effectiveProperty !== 'all'\) filters\.set\('property_id', effectiveProperty\)/, 'filtered requests use the validated property');
 
 const tax = await readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8');
 assert.match(tax, /useEffect\(\(\) => \{ setYearInput\(selectedYear\); \}, \[selectedYear\]\)/, 'tax year syncs from global filter');

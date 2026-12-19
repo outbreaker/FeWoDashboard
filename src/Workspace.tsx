@@ -117,13 +117,15 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
   useEffect(() => {
     const handlePopState = () => {
       setRequestedView(normalizeView(getUrlView()));
+      // Popstate spiegelt die URL exakt: Ohne Filter-Parameter gilt der
+      // Standard (Alle Ferienwohnungen, aktueller Monat, kein Label), statt
+      // die neuere Auswahl stehen zu lassen (Copilot-Review #212).
       const filter = parseFilterParams(window.location.search);
-      if (filter) {
-        setSelectedProperty(filter.property);
-        if (filter.month) setSelectedMonth(filter.month);
-        if (filter.year) setSelectedYear(filter.year);
-        setSelectedLabel(filter.label);
-      }
+      const period = currentPeriod();
+      setSelectedProperty(filter?.property ?? 'all');
+      setSelectedMonth(filter?.month ?? period.month);
+      setSelectedYear(filter?.year ?? period.year);
+      setSelectedLabel(filter?.label ?? '');
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -282,23 +284,30 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     setLoading(true);
     setError('');
     try {
+      // Wohnung zuerst validieren: Eine gelöschte/nicht mehr zugängliche
+      // persistierte Wohnung darf nicht erst in gefilterte Requests laufen,
+      // die dann fehlschlagen, bevor der „Alle“-Fallback greift
+      // (Copilot-Review #212). Mit der effektiven Wohnung lädt dieser
+      // Durchlauf direkt korrekt weiter.
+      const propertyData = await api<{ properties: Property[] }>('/properties');
+      if (revision !== loadRevision.current) return;
+      const propertyKnown = selectedProperty === 'all' || propertyData.properties.some((property) => String(property.id) === selectedProperty);
+      const effectiveProperty = propertyKnown ? selectedProperty : 'all';
+      if (!propertyKnown) setSelectedProperty('all');
       const filters = new URLSearchParams({ month: selectedMonth, year: selectedYear });
-      if (selectedProperty !== 'all') filters.set('property_id', selectedProperty);
+      if (effectiveProperty !== 'all') filters.set('property_id', effectiveProperty);
       if (selectedLabel) filters.set('label', selectedLabel);
       const filterQuery = `?${filters.toString()}`;
-      const [propertyData, transactionData, summary] = await Promise.all([
-        api<{ properties: Property[] }>('/properties'),
+      const [transactionData, summary] = await Promise.all([
         api<{ transactions: Transaction[]; label_totals: LabelTotal[]; available_labels: string[] }>(`/transactions${filterQuery}`),
         api<DashboardData>(`/dashboard${filterQuery}`),
       ]);
       if (revision !== loadRevision.current) return;
       setProperties(propertyData.properties);
-      if (selectedProperty !== 'all' && !propertyData.properties.some((property) => String(property.id) === selectedProperty)) setSelectedProperty('all');
       // Label erst gegen die frisch geladenen Totals verwerfen, nie gegen
       // die anfangs leere Liste: Sonst geht ein persistiertes Label aus
-      // URL/localStorage bei jedem Reload verloren (#199). Bei unbekannter
-      // Wohnung entscheidet erst der Folgeladen mit „Alle“.
-      else if (selectedLabel && !transactionData.label_totals.some((row) => row.label === selectedLabel)) setSelectedLabel('');
+      // URL/localStorage bei jedem Reload verloren (#199).
+      if (selectedLabel && !transactionData.label_totals.some((row) => row.label === selectedLabel)) setSelectedLabel('');
       setTransactions(transactionData.transactions);
       setLabelTotals(transactionData.label_totals);
       setAvailableLabels(transactionData.available_labels);
