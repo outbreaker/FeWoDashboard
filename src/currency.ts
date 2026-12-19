@@ -35,3 +35,15 @@ export function formatDecimalInput(value: string | number, decimals = 2): string
     ? ''
     : new Intl.NumberFormat('de-DE', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(amount);
 }
+
+// Gespeicherte/API-Werte nutzen den Punkt als Dezimaltrenner ("1.200" = 1,2).
+// Sie duerfen nicht durchs deutsche Eingabe-Parsing laufen, das "1.200"
+// als Tausenderzahl 1200 lesen wuerde (Kredit-Zins/Tilgung 1000-fach).
+export function formatStoredDecimalInput(value: string | number, decimals = 2): string {
+  const amount = typeof value === 'number'
+    ? value
+    : /^-?\d+(?:\.\d+)?$/.test(value.trim()) ? Number(value.trim()) : parseDecimalInput(value, decimals);
+  return amount === null || !Number.isFinite(amount)
+    ? ''
+    : new Intl.NumberFormat('de-DE', { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(amount);
+}

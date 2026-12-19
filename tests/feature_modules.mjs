@@ -150,6 +150,16 @@ try {
   assert.doesNotMatch(travelSource, /name="(?:outbound|return)_km" type="number"/, 'trip km is not a native number field');
   assert.match(travelSource, /<DecimalInput name="outbound_km"/, 'trip km uses DecimalInput');
   assert.match(loansSource, /<DecimalInput name="interest_rate" decimals=\{3\}/, 'interest rate uses DecimalInput with 3 decimals');
+  // Regression: API-Werte "1.200"/"10.000" (Punkt = Dezimaltrenner) duerfen
+  // beim Bearbeiten nicht als Tausenderzahl 1200/10000 vorbefuellt werden.
+  const currency = await server.ssrLoadModule('/src/currency.ts');
+  assert.equal(currency.formatStoredDecimalInput('1.200', 3), '1,200', 'stored interest rate stays 1.2');
+  assert.equal(currency.formatStoredDecimalInput('10.000', 3), '10,000', 'stored repayment rate stays 10');
+  assert.equal(currency.parseDecimalInput('1,2', 3), 1.2, 'german comma input still parses');
+  const decimalInput = (await server.ssrLoadModule('/src/DecimalInput.tsx')).default;
+  const rateHtml = renderToStaticMarkup(React.createElement(decimalInput, { name: 'interest_rate', decimals: 3, defaultValue: '1.200' }));
+  assert.match(rateHtml, /value="1,200"/, 'edit form prefills 1,200 not 1200');
+  assert.match(rateHtml, /type="hidden" name="interest_rate" value="1\.200"/, 'hidden value submits 1.200');
   assert.match(documentsSource, /propertyDocuments = selectedProperty === 'all'/, 'documents filtered client-side by property');
   assert.match(documentsSource, /Keine Dokumente für diese Ferienwohnung/, 'documents property-empty text');
   console.log('Feature module exports and routing contracts passed.');

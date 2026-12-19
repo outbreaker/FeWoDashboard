@@ -1,5 +1,5 @@
 import { InputHTMLAttributes, useEffect, useRef, useState } from 'react';
-import { formatDecimalInput, parseDecimalInput } from './currency';
+import { formatDecimalInput, formatStoredDecimalInput, parseDecimalInput } from './currency';
 
 interface DecimalInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'name' | 'defaultValue' | 'value'> {
   name: string;
@@ -12,7 +12,7 @@ interface DecimalInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 // Deutsches Dezimalfeld: type=number liest "1,2" je nach Browser als 12,
 // deshalb Textfeld mit Komma-Parsing und verstecktem Punkt-Wert fürs Formular.
 export default function DecimalInput({ name, defaultValue, value: controlledValue, onValueChange, decimals = 2, min, max, step, ...props }: DecimalInputProps) {
-  const [internalValue, setInternalValue] = useState(defaultValue === undefined || defaultValue === null || defaultValue === '' ? '' : formatDecimalInput(defaultValue, decimals));
+  const [internalValue, setInternalValue] = useState(defaultValue === undefined || defaultValue === null || defaultValue === '' ? '' : formatStoredDecimalInput(defaultValue, decimals));
   const value = controlledValue ?? internalValue;
   const parsedValue = parseDecimalInput(value, decimals);
   const inputRef = useRef<HTMLInputElement>(null);
