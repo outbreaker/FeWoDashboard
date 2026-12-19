@@ -57,7 +57,7 @@ assert.doesNotMatch(app, /LabelTotalsTable|JAHRESSUMMEN NACH LABEL/);
 assert.match(app, /selectedLabelTotals\.find\(\(row\) => row\.year === Number\(selectedYear\)\)/);
 assert.match(app, /className="finance-totals"[\s\S]*?selectedLabelYear\?\.income \?\? 0 : totals\.income_year[\s\S]*?selectedLabelYear\?\.expense \?\? 0 : totals\.expense_year[\s\S]*?selectedLabel && <span><small>Summe gesamt \(alle Jahre\)<\/small>/);
 assert.match(styles, /\.finance-label-filter:focus-visible \{ outline: 2px solid #808080;/);
-assert.match(app, /selectedLabel && !labelTotals\.some/);
+assert.match(app, /selectedLabel && !transactionData\.label_totals\.some/, 'label validated against freshly loaded totals, not initially empty list');
 
 assert.match(styles, /\.transaction-category-symbol \{[^}]*display: grid;[^}]*flex: 0 0 18px/);
 assert.match(styles, /\.amount-income \{ color: #4f805d !important; \}/);
