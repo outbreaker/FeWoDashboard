@@ -231,7 +231,7 @@ if grep -q 'Dünenblick' "$temp_dir/euer-property.csv"; then
   exit 1
 fi
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/forecast?method=average&property_id=$afa_property_id" >"$temp_dir/property-forecast.json"
-container_php '$data=json_decode(stream_get_contents(STDIN), true); $point=$data["forecast"][0] ?? []; if (($data["history_months"] ?? 0) != 36 || ($point["income"] ?? 0) != 27.78 || ($point["expense"] ?? 0) != 25) exit(1);' <"$temp_dir/property-forecast.json"
+container_php '$data=json_decode(stream_get_contents(STDIN), true); $point=$data["forecast"][0] ?? []; $months=(int)date("Y")*12+(int)date("n")-(2026*12+3)+1; if (($data["history_months"] ?? 0) != $months || ($data["history_from"] ?? "") !== "2026-03" || ($point["income"] ?? 0) != round(1000/$months, 2) || ($point["expense"] ?? 0) != round(900/$months, 2)) exit(1);' <"$temp_dir/property-forecast.json"
 
 post_json /api/loans "{\"property_id\":$property_id,\"bank\":\"Demo Bank\",\"principal\":100000,\"interest_rate\":3,\"repayment_rate\":2,\"term_months\":360,\"start_date\":\"2026-01-01\"}" >"$temp_dir/loan.json"
 loan_id="$(container_php '$data = json_decode(stream_get_contents(STDIN), true); echo $data["id"] ?? "";' <"$temp_dir/loan.json")"

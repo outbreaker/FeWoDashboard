@@ -191,9 +191,9 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .income-bar { background: #83aa8d; }
 .expense-bar { background: #e6c6ad; }
 .chart-column > small { position: absolute; bottom: 0; color: #98a29b; font-size: 8px; }
-.chart-legend { display: flex; gap: 17px; margin-top: 8px; color: #87938b; font-size: 9px; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .chart-legend span { display: flex; align-items: center; gap: 6px; }
-.legend-dot { width: 7px; height: 7px; border-radius: 50%; }
+.legend-dot { width: 9px; height: 9px; border-radius: 50%; }
 .income-dot { background: #83aa8d; }
 .expense-dot { background: #e6c6ad; }
 .forecast-dot { background: #8e88bc; }
@@ -208,7 +208,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .chart-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 15px; margin: 15px 0 5px; }
 .chart-controls input { width: 125px; }
 .analytics-chart-wrap { width: 100%; overflow-x: auto; margin-top: 8px; }
-.analytics-chart { display: block; width: 100%; height: auto; aspect-ratio: 760 / 235; overflow: visible; }
+.analytics-chart { display: block; width: 100%; height: auto; overflow: visible; }
 .forecast-table { margin-top: 12px; }
 .recurring-expenses { margin-top: 15px; padding: 19px; }
 .recurring-expenses .panel-heading { margin-bottom: 10px; }
@@ -227,7 +227,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .recurring-expense-form .button { align-self: end; }
 .recurring-expense-list .document-row { padding: 11px 0; }
 .chart-axis-line { stroke: var(--line); stroke-width: 1; }
-.chart-axis-text { fill: #243f35; font: 14px Arial, sans-serif; font-weight: 400; text-rendering: geometricPrecision; }
+.chart-axis-text { fill: var(--muted); font: 500 11.5px Arial, sans-serif; text-rendering: geometricPrecision; }
 .chart-income-bar { fill: #83aa8d; }
 .chart-expense-bar { fill: #e6c6ad; }
 .forecast-bar { opacity: .48; stroke: #807aa8; stroke-dasharray: 2 2; stroke-width: 1.5; }
@@ -349,6 +349,7 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .label-editor-control:focus-within { border-color: #808080; }
 .modal-form .label-editor-control input:not([type="hidden"]) { flex: 1; min-width: 130px; width: auto; height: 28px; padding: 3px; border: 0; background: transparent; }
 .modal-form .label-editor-control input:focus-visible { outline: none; }
+.transaction-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
 .label-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 4px 7px; border-radius: 4px; background: var(--soft-green); color: var(--ink); overflow-wrap: anywhere; font-size: 11px; }
 .label-chip button { padding: 0 3px; border: 0; background: transparent; color: inherit; font-size: 16px; line-height: 1; }
 .label-chip button:focus-visible { outline: 2px solid #808080; outline-offset: 1px; }
