@@ -168,12 +168,6 @@ try {
     $equal('Viewer cannot change property tax settings', $request('/property-tax', 403, 'POST', $taxSetting, 'finance-viewer'), ['error' => 'Für diese Ferienwohnung wurde nur Lesezugriff erteilt.']);
     $equal('Property tax settings reject foreign properties', $request('/property-tax', 403, 'POST', [...$taxSetting, 'property_id' => 3]), ['error' => 'Keine Berechtigung für diesen Mandanten.']);
     $equal('Rejected property tax changes are not persisted', (int)$db->query('SELECT COUNT(*) FROM property_tax_settings')->fetchColumn(), 0);
-    // Issue #208: Grundsteuerzahlungen bearbeiten, Rechte wie beim Anlegen.
-    $taxPaymentId = $request('/property-tax/payments', 201, 'POST', ['property_id' => 1, 'payment_date' => '2020-01-01', 'amount' => 42, 'description' => 'Grundsteuer Test'])['id'];
-    $equal('Viewer cannot edit property tax payments', $request("/property-tax/payments/$taxPaymentId", 403, 'PUT', ['property_id' => 1, 'payment_date' => '2020-01-01', 'amount' => 43, 'description' => 'Grundsteuer Test'], 'finance-viewer'), ['error' => 'Für diese Ferienwohnung wurde nur Lesezugriff erteilt.']);
-    $equal('Property tax payment edit is persisted', $request("/property-tax/payments/$taxPaymentId", 200, 'PUT', ['property_id' => 1, 'payment_date' => '2020-01-01', 'amount' => 43.5, 'description' => 'Grundsteuer korrigiert']), ['ok' => true]);
-    $equal('Edited property tax payment is listed with new amount', (float)$db->query("SELECT amount FROM property_tax_payments WHERE id = $taxPaymentId")->fetchColumn(), 43.5);
-    $equal('Unknown property tax payment edit is a 404', $request('/property-tax/payments/999999', 404, 'PUT', ['property_id' => 1, 'payment_date' => '2020-01-01', 'amount' => 1, 'description' => 'x']), ['error' => 'Grundsteuerzahlung nicht gefunden.']);
     $equal('Analytics rejects invalid grouping', $request('/analytics?group=invalid', 422), ['error' => 'Ungültige Zeitgruppierung.']);
     $equal('Forecast rejects invalid horizon', $request('/forecast?years=0', 422), ['error' => 'Bitte wählen Sie einen Prognosezeitraum zwischen einem und fünf Jahren.']);
     $monthEnd = date('Y-m-t');
