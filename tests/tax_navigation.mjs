@@ -14,7 +14,7 @@ const selector = taxView.match(/<label className="tax-detail-selector">[\s\S]*?<
 assert.ok(selector, 'tax detail selector is rendered');
 const pageConfig = features.match(/const pages = \[([\s\S]*?)\] as const;/)?.[1] ?? '';
 const labels = [...pageConfig.matchAll(/\['[^']+', '([^']+)'\]/g)].map(([, label]) => label);
-assert.deepEqual(labels, ['Nur Übersicht', 'Prognose', 'Auswertung', 'Steuergruppen & Einzelposten', 'Belegung', 'Fahrten', 'AfA', 'Kredite', 'Grundsteuer', 'Mandant & Steuerberater']);
+assert.deepEqual(labels, ['Nur Übersicht', 'Prognose', 'Auswertung', 'Steuergruppen & Einzelposten', 'Belegung', 'Fahrten', 'AfA', 'Kredite', 'Grundsteuer', 'Mandant & Steuerberater', 'Export-Historie']);
 assert.match(selector, />Detailansicht<select value=\{page\} onChange=/);
 assert.match(selector, /const id = event\.target\.value as TaxPage; setTaxNotice\(''\); setPage\(id\); if \(id === 'travel'\) setTravelVisited\(true\);/);
 assert.match(selector, /pages\.map\(\(\[id, label\]\) => <option key=\{id\} value=\{id\}>\{label\}<\/option>\)/);
@@ -47,7 +47,10 @@ assert.match(taxView, /\['summary', 'groups', 'occupancy', 'travel', 'loans'\]\.
 for (const label of ['Monatsdetails', 'Jahressummen']) assert.ok(taxView.includes(`>${label}</option>`));
 assert.match(features, /useState<TaxPage>\('overview'\)/);
 for (const metric of ['data.income', 'data.deductible_expenses', 'data.afa_total', 'data.taxable_result_after_afa']) assert.ok(metrics.includes(`taxMoney(${metric})`));
-for (const page of ['summary', 'groups', 'occupancy', 'travel', 'afa', 'loans', 'property-tax', 'profile']) assert.ok(features.includes(`page === '${page}'`), `${page} has content`);
+for (const page of ['summary', 'groups', 'occupancy', 'travel', 'afa', 'loans', 'property-tax', 'profile', 'export-history']) assert.ok(features.includes(`page === '${page}'`), `${page} has content`);
+assert.match(taxView, /Erstellte Steuerexporte[\s\S]*?entry\.export_format\.toUpperCase\(\)[\s\S]*?Steuerjahr \{entry\.tax_year\}[\s\S]*?entry\.tenant_name[\s\S]*?entry\.property_name/);
+assert.match(taxView, /api<\{ entry: \(typeof exportHistory\)\[number\] \}>[\s\S]*?tenant_id: tenantId,[\s\S]*?format,[\s\S]*?year: data\.year/);
+assert.match(taxView, /await exportTaxReport\(data, format,[\s\S]*?api<\{ entry:/);
 assert.match(features, /<div hidden=\{page !== 'forecast'\}>[\s\S]*?<TaxForecast key=\{`\$\{tenantId\}:\$\{yearInput\}:\$\{selectedProperty\}`\}/);
 assert.match(features, /<div hidden=\{page !== 'travel'\}>\{travelVisited && validYear && <TravelPanel dataRevision=\{dataRevision\}/);
 assert.match(featureRouter, /return <TaxView key=\{tenantId\}/);

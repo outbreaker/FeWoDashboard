@@ -186,6 +186,19 @@ try {
     $equal('Tenant owner saves own tax profile', $request('/tax/profile', 200, 'PUT', $profileInput, 'owner', $alpha)['profile'], $profileInput);
     $equal('Other tenant cannot read tax profile', isset($request('/tax/profile', 403, actor: 'foreign', tenant: $alpha)['error']), true);
     $equal('Other tenant tax profile remains separate', $request('/tax/profile', actor: 'foreign', tenant: $beta)['profile'], array_fill_keys(array_keys($profileInput), ''));
+    $exportInput = ['tenant_id' => $alpha, 'format' => 'pdf', 'year' => 2026, 'property_id' => $propertyA];
+    $createdExport = $request('/tax/export-history', 201, 'POST', $exportInput, 'owner', $alpha)['entry'];
+    $equal('Tax export history records format, year, scope, and tenant', [
+        $createdExport['export_format'], (int)$createdExport['tax_year'], $createdExport['property_name'], $createdExport['tenant_name'],
+    ], ['pdf', 2026, 'ALPHA-SECRET', 'Alpha']);
+    $equal('Tax export history lists only the selected tenant record', count($request('/tax/export-history', actor: 'owner', tenant: $alpha)['history']), 1);
+    $equal('Tax export history is separate per tenant', $request('/tax/export-history', actor: 'foreign', tenant: $beta)['history'], []);
+    $request('/tax/export-history', 403, 'POST', $exportInput, 'foreign', $alpha);
+    $request('/tax/export-history', 422, 'POST', [...$exportInput, 'format' => 'json'], 'owner', $alpha);
+    $request('/tax/export-history', 422, 'POST', [...$exportInput, 'year' => 2101], 'owner', $alpha);
+    $request('/tax/export-history', 403, 'POST', [...$exportInput, 'property_id' => $propertyB], 'owner', $alpha);
+    $request('/tax/export-history', 409, 'POST', [...$exportInput, 'tenant_id' => $beta], 'owner', $alpha);
+    $request('/tax/export-history', 422, 'POST', ['format' => 'pdf', 'year' => 2026], 'owner');
     $defaultInvitationSettings = $request("/tenants/$alpha/invitation-settings", actor: 'owner');
     $equal('Invitation settings expose the standard subject', $defaultInvitationSettings['subject'], 'Einladung zu Salz & Kiefer');
     $equal('Invitation settings expose default message template', str_contains($defaultInvitationSettings['email_template'], '{link}'), true);
