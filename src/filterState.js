@@ -71,3 +71,32 @@ export function nextPeriod(now = new Date()) {
   const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   return { month: String(next.getMonth() + 1), year: String(next.getFullYear()) };
 }
+
+// Letzte Wohnungsauswahl fuer Erfassungsformulare (Fahrt/Beleg, #213):
+// globale Auswahl hat Vorrang, bei nur einer bearbeitbaren Wohnung diese,
+// sonst die zuletzt gewaehlte (localStorage), sonst keine Vorauswahl.
+export function loadLastPropertyId() {
+  try {
+    return validProperty(localStorage.getItem('fewo-last-property')) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function storeLastPropertyId(propertyId) {
+  const valid = validProperty(propertyId);
+  if (!valid || valid === 'all') return;
+  try {
+    localStorage.setItem('fewo-last-property', valid);
+  } catch {
+    // Speicher voll/blockiert: Auswahl gilt dann nur fuer diese Sitzung.
+  }
+}
+
+export function preferredPropertyId(editableIds, selectedProperty, lastPropertyId = loadLastPropertyId()) {
+  const ids = editableIds.map(String);
+  if (ids.includes(String(selectedProperty))) return String(selectedProperty);
+  if (ids.length === 1) return ids[0];
+  if (ids.includes(String(lastPropertyId))) return String(lastPropertyId);
+  return '';
+}

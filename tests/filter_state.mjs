@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { currentPeriod, filterStorageKey, nextPeriod, parseFilterParams, sanitizeFilter } from '../src/filterState.js';
+import { currentPeriod, preferredPropertyId, filterStorageKey, nextPeriod, parseFilterParams, sanitizeFilter } from '../src/filterState.js';
 
 assert.equal(parseFilterParams('?view=bookings&tenant_id=1'), null, 'no filter params -> stored/default wins');
 assert.deepEqual(parseFilterParams('?property=3&month=1&year=2027&label=Bo-Test'),
@@ -64,5 +64,13 @@ const publishProperties = workspace.indexOf('setPropertiesReady(true)');
 assert.ok(publishProperties !== -1 && publishProperties < transactionsFetch, 'properties published before filtered requests complete');
 
 assert.match(workspace, /: loading \? <p role="status">Daten werden geladen/, 'no stuck loading placeholder when properties request fails');
+
+
+// #213 Punkt 2 (Kommentar outbreaker): eine Wohnung -> diese, sonst letzte Auswahl.
+assert.equal(preferredPropertyId([5], 'all', ''), '5', 'single property preselected');
+assert.equal(preferredPropertyId([5, 6], 'all', '6'), '6', 'last selection from storage');
+assert.equal(preferredPropertyId([5, 6], 'all', '99'), '', 'stored property no longer editable');
+assert.equal(preferredPropertyId([5, 6], '5', '6'), '5', 'global filter wins over last selection');
+assert.equal(preferredPropertyId([], 'all', '6'), '', 'no editable property');
 
 console.log('filter_state ok');

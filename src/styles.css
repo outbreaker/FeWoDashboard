@@ -900,3 +900,9 @@ input::placeholder { color: #aeb7b0; }
 .panel-heading h2 { white-space: normal; overflow-wrap: anywhere; }
 .table-scroll-hint { margin: 4px 0 0; color: var(--muted); font-size: 11px; text-align: right; }
 .alert-success { background: #e3f2e7; color: #245c38; border-color: #b7dcc2; }
+
+/* Issue #213/#214-Funde: Grundsteuer-Betrag mobil immer sichtbar,
+   Dokumente-Überschrift nicht umbrechen. */
+.property-tax-amount { flex: none; font-weight: 700; white-space: nowrap; }
+.documents-heading h2 { white-space: nowrap; }
+.metric-grid[aria-busy="true"] .metric-card strong { opacity: .45; }

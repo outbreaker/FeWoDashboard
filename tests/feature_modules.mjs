@@ -179,6 +179,20 @@ try {
   assert.match(rateHtml, /type="hidden" name="interest_rate" value="1\.200"/, 'hidden value submits 1.200');
   assert.match(documentsSource, /propertyDocuments = selectedProperty === 'all'/, 'documents filtered client-side by property');
   assert.match(documentsSource, /Keine Dokumente für diese Ferienwohnung/, 'documents property-empty text');
+  // Issue #213 + PR-214-Funde.
+  assert.match(loansSource, /savingExtra/, 'extra payment double-submit guard');
+  assert.doesNotMatch(travelSource, /editableProperties\[0\]/, 'trip form does not preselect first property');
+  assert.match(travelSource, /Bitte zuerst eine Ferienwohnung wählen/, 'trip form asks for property');
+  assert.doesNotMatch(documentsSource, /properties\.find\(\(property\) => property\.can_edit\)\?\.id/, 'receipt upload does not preselect first property');
+  assert.match(documentsSource, /Bitte eine Datei auswählen\./, 'german file validation');
+  const taxSource213 = await readFile(new URL('../src/features/TaxView.tsx', import.meta.url), 'utf8');
+  assert.match(taxSource213, /property-tax-amount/, 'property tax amount separate element');
+  assert.match(taxSource213, /existingSetting\?\.annual_amount/, 'property tax settings prefilled');
+  assert.match(taxSource213, /existingSetting\?\.interval_months \?\? 12/, 'property tax interval prefilled, yearly default');
+  assert.match(workspaceSource, /aria-busy=\{loading\}/, 'KPI loading state');
+  assert.match(workspaceSource, /'\/loans'/, 'search covers loans');
+  assert.match(workspaceSource, /recurring-expenses/, 'search covers recurring expenses');
+  assert.match(workspaceSource, /'\/property-tax'/, 'search covers property tax payments');
   console.log('Feature module exports and routing contracts passed.');
 } finally {
   await server.close();

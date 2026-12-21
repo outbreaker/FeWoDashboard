@@ -47,6 +47,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
   const [scheduleView, setScheduleView] = useState<'monthly' | 'yearly'>('monthly');
   const [scheduleYears, setScheduleYears] = useState<Record<number, string>>({});
   const [refresh, setRefresh] = useState(0);
+  const [savingExtra, setSavingExtra] = useState(false);
   useEffect(() => {
     let active = true;
     setLoansLoaded(false);
@@ -93,13 +94,16 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
   };
   const saveExtra = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // Doppelklick-Schutz (#213): zweiter Submit vor der Antwort darf kein Duplikat erzeugen.
+    if (savingExtra) return;
     const loanId = editExtra?.loanId ?? addExtra;
     if (loanId === null) return;
+    setSavingExtra(true);
     const form = new FormData(event.currentTarget);
     try {
       await api(`/loans/${loanId}/extra-payments${editExtra ? `/${editExtra.payment.id}` : ''}`, editExtra ? 'PUT' : 'POST', { payment_date: form.get('payment_date'), amount: Number(form.get('amount')) });
       setAddExtra(null); setEditExtra(null); setRefresh((value) => value + 1);
-    } catch (error) { onError(errorText(error)); }
+    } catch (error) { onError(errorText(error)); } finally { setSavingExtra(false); }
   };
   const deleteExtra = async (loanId: number, payment: LoanExtraPayment) => {
     if (!window.confirm(`Sondertilgung vom ${payment.payment_date} über ${euroCents(payment.amount)} wirklich löschen?`)) return;
@@ -170,7 +174,7 @@ export default function LoansView({ properties, selectedProperty, onError }: { p
       </form>
     </Modal>}
     {closeLoan && <Modal title="Kredit beenden" onClose={() => setCloseLoan(null)}><form className="modal-form" onSubmit={terminateLoan}><label>Beendigungsdatum<input name="closed_on" type="date" min={closeLoan.start_date ?? undefined} defaultValue={today()} required /></label><label>Grund<select name="close_reason" required><option value="special_cancellation">Sonderkündigung</option><option value="refinancing">Umschuldung auf neuen Kredit</option></select></label><label>Zusätzliche Ablösezahlung<CurrencyInput name="amount" min="0.01" required /></label><p className="feature-note">Bei einer Umschuldung zuerst den neuen Kredit erfassen. Der Ablösebetrag wird als Sondertilgung verbucht und der Tilgungsplan nach diesem Datum beendet.</p><button className="button button-dark full-width">Kredit beenden</button></form></Modal>}
-    {(addExtra !== null || editExtra !== null) && <Modal title={editExtra ? 'Sondertilgung bearbeiten' : 'Sondertilgung erfassen'} onClose={() => { setAddExtra(null); setEditExtra(null); }}><form className="modal-form" onSubmit={saveExtra}><label>Datum<input name="payment_date" type="date" defaultValue={editExtra?.payment.payment_date ?? today()} required /></label><label>Betrag<CurrencyInput name="amount" min="0.01" required defaultValue={editExtra?.payment.amount} /></label><button className="button button-dark full-width">{editExtra ? 'Änderungen speichern' : 'Sondertilgung speichern'}</button></form></Modal>}
+    {(addExtra !== null || editExtra !== null) && <Modal title={editExtra ? 'Sondertilgung bearbeiten' : 'Sondertilgung erfassen'} onClose={() => { setAddExtra(null); setEditExtra(null); }}><form className="modal-form" onSubmit={saveExtra}><label>Datum<input name="payment_date" type="date" defaultValue={editExtra?.payment.payment_date ?? today()} required /></label><label>Betrag<CurrencyInput name="amount" min="0.01" required defaultValue={editExtra?.payment.amount} /></label><button className="button button-dark full-width" disabled={savingExtra}>{savingExtra ? 'Speichert …' : editExtra ? 'Änderungen speichern' : 'Sondertilgung speichern'}</button></form></Modal>}
   </section>;
 }
 
