@@ -328,6 +328,10 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         }
         $db->beginTransaction();
         try {
+            // Wie Bulk/PUT/DELETE mit Mitgliedschaftsänderungen
+            // serialisieren und Berechtigung unter Sperre erneut prüfen.
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            require_property_access($db, $user, (int)$propertyId, 'edit');
             if ($documentId !== null) {
                 $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
                 $documentQuery = $db->prepare('SELECT id FROM documents WHERE id = ? AND property_id = ?' . $lock);
@@ -412,6 +416,9 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
                 throw new DomainException('Eintrag nicht gefunden.', 404);
             }
             require_property_access($db, $user, (int)$current['property_id'], 'edit');
+            // Auch die Ziel-Ferienwohnung unter Lock erneut prüfen: Die
+            // Berechtigung dort kann seit der Vorprüfung entzogen sein.
+            require_property_access($db, $user, (int)$propertyId, 'edit');
             if ((int)$current['property_id'] !== (int)$existingPropertyId) {
                 throw new DomainException('Der Eintrag wurde zwischenzeitlich geändert. Bitte erneut laden.', 409);
             }
@@ -461,6 +468,18 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         require_property_access($db, $user, (int)$propertyId, 'edit');
         $db->beginTransaction();
         try {
+            // Wie Bulk/PUT mit Mitgliedschaftsänderungen serialisieren und
+            // Berechtigung unter Sperre erneut prüfen.
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $currentQuery = $db->prepare('SELECT property_id FROM transactions WHERE id = ?' . $lock);
+            $currentQuery->execute([$transactionId]);
+            $currentPropertyId = $currentQuery->fetchColumn();
+            if ($currentPropertyId === false) {
+                throw new DomainException('Eintrag nicht gefunden.', 404);
+            }
+            require_property_access($db, $user, (int)$currentPropertyId, 'edit');
+            $propertyId = (int)$currentPropertyId;
             $delete = $db->prepare('DELETE FROM transactions WHERE id = ?');
             $delete->execute([$transactionId]);
             $pushEventId = record_audit_event($db, $userId, (int)$propertyId, 'transaction', $transactionId, 'deleted');
