@@ -906,3 +906,9 @@ input::placeholder { color: #aeb7b0; }
 .property-tax-amount { flex: none; font-weight: 700; white-space: nowrap; }
 .documents-heading h2 { white-space: nowrap; }
 .metric-grid[aria-busy="true"] .metric-card strong { opacity: .45; }
+
+.notification-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+.notification-filter button { border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); padding: 3px 9px; font-size: 11px; cursor: pointer; }
+.notification-filter button[aria-pressed="true"] { background: var(--soft-green); font-weight: 700; }
+.notification-prefs { display: grid; gap: 6px; font-size: 12px; }
+.notification-prefs fieldset { display: flex; gap: 12px; border: 1px solid var(--line); border-radius: 7px; margin: 0; padding: 6px 9px; }

@@ -71,3 +71,7 @@ assert.match(views, /detailDocument\.document_date/);
 assert.match(views, /href=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download`\)\}>Herunterladen<\/a>/);
 
 console.log('Finance document upload, crop, and progress UI checks passed.');
+
+assert.match(app, /notificationFilter/, 'notifications can be filtered by type');
+assert.match(app, /notification\.count > 1/, 'grouped notifications show their count');
+assert.match(app, /\/notifications\/preferences/, 'channel preferences are loaded and saved');
