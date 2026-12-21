@@ -16,7 +16,7 @@ function record_audit_event(PDO $db, int $actorUserId, int $propertyId, string $
     $eventId = (int)$db->lastInsertId();
     $recipients = $db->prepare('SELECT u.email FROM tenant_memberships m JOIN users u ON u.id = m.user_id
         JOIN notification_preferences pref ON pref.user_id = u.id AND pref.tenant_id = m.tenant_id AND pref.entity_type = ? AND pref.email_enabled = 1
-        WHERE m.tenant_id = ? AND m.user_id <> ? AND u.account_status = \'active\'');
+        WHERE m.tenant_id = ? AND m.user_id <> ? AND u.account_status = 'active'');
     $recipients->execute([$entityType, (int)$tenantId, $actorUserId]);
     foreach ($recipients->fetchAll(PDO::FETCH_COLUMN) as $email) {
         @mail((string)$email, 'FeWoDashboard: neue Aktivität', "Es gibt eine neue Änderung ({$entityType}: {$action}) in einer Ferienwohnung.", ['Content-Type' => 'text/plain; charset=UTF-8']);
