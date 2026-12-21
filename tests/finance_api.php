@@ -512,6 +512,57 @@ try {
     $equal('Deletion cascades all normalized labels', (int)$db->query("SELECT COUNT(*) FROM transaction_labels WHERE transaction_id = $multiId")->fetchColumn(), 0);
     $equal('Deletion removes obsolete label totals', in_array('Förderung', array_column($request('/transactions')['label_totals'], 'label'), true), false);
     $equal('Successful multiple-label deletion retains its audit event', (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'transaction' AND entity_id = $multiId AND action = 'deleted'")->fetchColumn(), 1);
+
+    // Issue #202: transaktionaler Bulk-Endpunkt für Inline-Kategorie und
+    // Mehrfachauswahl. Eigene Einträge in der Vergangenheit, damit die
+    // Monats-Kennzahlen unten unverändert bleiben; danach wieder löschen.
+    $bulkDate = '2020-01-01';
+    $bulkFirstId = $request('/transactions', 201, 'POST', ['property_id' => 1, 'kind' => 'expense', 'category' => 'Repair', 'amount' => 11, 'transaction_date' => $bulkDate, 'labels' => ['Bestand']])['id'];
+    $bulkSecondId = $request('/transactions', 201, 'POST', ['property_id' => 2, 'kind' => 'expense', 'category' => 'Repair', 'amount' => 22, 'transaction_date' => $bulkDate, 'labels' => []])['id'];
+    $bulkAuditBefore = (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'transaction' AND action = 'updated' AND entity_id IN ($bulkFirstId, $bulkSecondId)")->fetchColumn();
+    $equal('Bulk update changes category and merges labels', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkFirstId, $bulkSecondId], 'category' => 'Strom', 'add_labels' => ['bestand', 'Neu']]), ['ok' => true, 'updated' => 2]);
+    $bulkFirst = $request("/transactions?transaction_id=$bulkFirstId")['transactions'][0];
+    $bulkSecond = $request("/transactions?transaction_id=$bulkSecondId")['transactions'][0];
+    $equal('Bulk update keeps existing labels and canonicalizes new ones', [[$bulkFirst['category'], $bulkFirst['labels'], $bulkFirst['label']], [$bulkSecond['category'], $bulkSecond['labels'], $bulkSecond['label']]], [['Strom', ['Bestand', 'Neu'], 'Bestand'], ['Strom', ['Bestand', 'Neu'], 'Bestand']]);
+    $equal('Bulk update records an audit event per transaction', (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'transaction' AND action = 'updated' AND entity_id IN ($bulkFirstId, $bulkSecondId)")->fetchColumn(), $bulkAuditBefore + 2);
+    $equal('Inline category update uses the bulk endpoint with one id', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkFirstId], 'category' => 'Wasser']), ['ok' => true, 'updated' => 1]);
+    $equal('Inline category update leaves other fields untouched', [$request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['category'], $request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['labels'], (float)$request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['amount']], ['Wasser', ['Bestand', 'Neu'], 11.0]);
+    $request('/transactions/bulk?tenant_id=1', 404, 'PATCH', ['ids' => [$bulkFirstId, 999999], 'category' => 'Internet']);
+    $equal('Bulk update with a missing id rolls back completely', $request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['category'], 'Wasser');
+    foreach ([['ids' => [], 'category' => 'Strom'], ['ids' => [$bulkFirstId, $bulkFirstId], 'category' => 'Strom'], ['ids' => range(1, 101), 'category' => 'Strom'], ['ids' => [0], 'category' => 'Strom'], ['ids' => [$bulkFirstId]], ['ids' => [$bulkFirstId], 'category' => ''], ['ids' => [$bulkFirstId], 'category' => str_repeat('x', 81)], ['ids' => [$bulkFirstId], 'add_labels' => []], ['ids' => [$bulkFirstId], 'add_labels' => ['neues label']]] as $invalidBulk) {
+        $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', $invalidBulk);
+    }
+    $equal('Invalid bulk updates change nothing', $request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['category'], 'Wasser');
+    $request('/transactions/bulk?tenant_id=1', 403, 'PATCH', ['ids' => [$bulkFirstId], 'category' => 'Internet'], 'finance-viewer');
+    $request('/transactions/bulk', 403, 'PATCH', ['ids' => [$bulkFirstId, 5], 'category' => 'Internet'], 'finance-editor');
+    $equal('Bulk update without edit permission rolls back completely', $request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['category'], 'Wasser');
+    $bulkFullId = $request('/transactions', 201, 'POST', ['property_id' => 1, 'kind' => 'expense', 'category' => 'Repair', 'amount' => 33, 'transaction_date' => $bulkDate, 'labels' => array_map(static fn(int $i): string => "Bulk$i", range(1, 20))])['id'];
+    $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', ['ids' => [$bulkFirstId, $bulkFullId], 'add_labels' => ['Extra']]);
+    $equal('Bulk label limit rolls back the whole selection', [$request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['labels'], count($request("/transactions?transaction_id=$bulkFullId")['transactions'][0]['labels'])], [['Bestand', 'Neu'], 20]);
+    // Review-Funde #202: Label-only-Pfad, Typ-Validierung, bestehendes
+    // Leerzeichen-Label, Gegenart-Kategorie, No-Op ohne Audit-Event.
+    $equal('Bulk label-only update keeps the category', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkSecondId], 'add_labels' => ['NurLabel']]), ['ok' => true, 'updated' => 1]);
+    $equal('Bulk label-only update appends the label', [$request("/transactions?transaction_id=$bulkSecondId")['transactions'][0]['category'], $request("/transactions?transaction_id=$bulkSecondId")['transactions'][0]['labels']], ['Strom', ['Bestand', 'Neu', 'NurLabel']]);
+    $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', ['ids' => [$bulkFirstId], 'add_labels' => 'Neu']);
+    $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', ['ids' => [$bulkFirstId], 'category' => 123]);
+    $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', ['ids' => [$bulkFirstId], 'category' => ['Strom']]);
+    $db->prepare('INSERT INTO transaction_labels (transaction_id, label, position) VALUES (?, ?, ?)')->execute([$bulkSecondId, 'Altes Label', 3]);
+    $equal('Bulk update can add an existing label with a space', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkFirstId], 'add_labels' => ['Altes Label']]), ['ok' => true, 'updated' => 1]);
+    $equal('Existing space label was added verbatim', $request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['labels'], ['Bestand', 'Neu', 'Altes Label']);
+    $bulkIncomeId = $request('/transactions', 201, 'POST', ['property_id' => 1, 'kind' => 'income', 'category' => 'Mieteinnahmen', 'amount' => 44, 'transaction_date' => $bulkDate, 'labels' => []])['id'];
+    $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', ['ids' => [$bulkFirstId], 'category' => 'Mieteinnahmen']);
+    $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', ['ids' => [$bulkIncomeId], 'category' => 'Strom']);
+    $equal('Known category of the other kind changes nothing', [$request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['category'], $request("/transactions?transaction_id=$bulkIncomeId")['transactions'][0]['category']], ['Wasser', 'Mieteinnahmen']);
+    $request('/transactions/bulk?tenant_id=1', 422, 'PATCH', ['ids' => [$bulkIncomeId], 'category' => 'Reinigung']);
+    $equal('Reinigung is allowed for expense', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkSecondId], 'category' => 'Reinigung']), ['ok' => true, 'updated' => 1]);
+    $equal('Custom category stays allowed', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkIncomeId], 'category' => 'Eigene Kategorie']), ['ok' => true, 'updated' => 1]);
+    $bulkNoOpAuditBefore = (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'transaction' AND action = 'updated' AND entity_id = $bulkFirstId")->fetchColumn();
+    $equal('No-op bulk update reports zero updated', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkFirstId], 'category' => 'Wasser', 'add_labels' => ['Bestand']]), ['ok' => true, 'updated' => 0]);
+    $equal('No-op bulk update records no audit event', (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'transaction' AND action = 'updated' AND entity_id = $bulkFirstId")->fetchColumn(), $bulkNoOpAuditBefore);
+    $equal('Mixed no-op and change counts only the change', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkFirstId, $bulkSecondId], 'category' => 'Wasser']), ['ok' => true, 'updated' => 1]);
+    foreach ([$bulkFirstId, $bulkSecondId, $bulkFullId, $bulkIncomeId] as $bulkCleanupId) {
+        $request("/transactions/$bulkCleanupId", 200, 'DELETE');
+    }
     $request('/transactions', 422, 'POST', ['property_id' => 1, 'kind' => 'expense', 'category' => 'Too long', 'amount' => 1, 'transaction_date' => $date, 'label' => str_repeat('x', 101)]);
     $request("/transactions/$transactionId", 422, 'PUT', [...$updatedTransaction, 'amount' => 0]);
     $request("/transactions/$transactionId", 403, 'PUT', $updatedTransaction, 'finance-viewer');

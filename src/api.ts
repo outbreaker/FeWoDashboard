@@ -1,6 +1,7 @@
 import { copyDocumentUpload, documentUploadFailure } from './uploadDiagnostics.js';
 
 export const incomeCategories = ['Mieteinnahmen', 'Reinigungspauschale', 'Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen'];
+export const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 
 export interface User {
   id: number;

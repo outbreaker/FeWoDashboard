@@ -290,6 +290,21 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .transaction-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .transaction-document { display: inline-flex; width: 16px; height: 16px; flex: 0 0 16px; color: var(--accent); }
 .transaction-document svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.transaction-bulk-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #f6f8f5; color: var(--ink); font-size: 11px; }
+.transaction-bulk-bar strong { align-self: center; }
+.transaction-bulk-field { display: grid; gap: 4px; color: #69766e; font-size: 9px; font-weight: 600; }
+.transaction-bulk-field select, .transaction-bulk-field input { min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; }
+.transaction-bulk-bar .button, .transaction-bulk-bar .text-button { min-height: 36px; }
+.transaction-bulk-hint { align-self: center; color: #a73535; }
+.transaction-table-editable td:nth-child(2) { display: flex; align-items: center; gap: 8px; }
+.transaction-select-column { width: 44px; text-align: center; }
+.transaction-checkbox { width: 24px; height: 24px; margin: 0; accent-color: #477058; cursor: pointer; vertical-align: middle; }
+.transaction-checkbox-label { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; cursor: pointer; }
+.transaction-save-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.transaction-inline-copy { min-width: 0; }
+.transaction-category-select { min-height: 36px; max-width: 230px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; font-weight: 600; }
+.transaction-category-select:disabled { opacity: .55; cursor: wait; }
+.dark .transaction-bulk-bar { background: var(--surface); }
 .transaction-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: 12px; }
 .transaction-details dt { color: #87938b; }
 .transaction-details dd { margin: 0; overflow-wrap: anywhere; }
@@ -906,3 +921,22 @@ input::placeholder { color: #aeb7b0; }
 .property-tax-amount { flex: none; font-weight: 700; white-space: nowrap; }
 .documents-heading h2 { white-space: nowrap; }
 .metric-grid[aria-busy="true"] .metric-card strong { opacity: .45; }
+
+/* Issue #202: Inline-Kategorie und Bulk-Aktionen in der Finanztabelle.
+   Tabelle scrollt mobil seitlich (Produktentscheidung), Bulk-Leiste
+   bricht um, Ziele bleiben mindestens 24px groß. */
+@media (max-width: 760px) {
+  .table-scroll .transaction-table-editable { min-width: 680px; width: 680px; }
+  .transaction-table-editable th:first-child { width: 44px; }
+  .transaction-table-editable th:nth-child(2) { width: 250px; }
+  .transaction-table-editable th.transaction-property-column { width: 150px; }
+  .transaction-table-editable th.transaction-date-column { width: 82px; }
+  .transaction-table-editable th.transaction-amount-column { width: 96px; }
+  .transaction-table-editable .transaction-category-select { max-width: 190px; }
+  .transaction-table-editable .transaction-mobile-description { padding-left: 88px; }
+  .transaction-bulk-bar { align-items: stretch; }
+  .transaction-bulk-field { flex: 1 1 150px; }
+  .transaction-bulk-field select, .transaction-bulk-field input { width: 100%; box-sizing: border-box; }
+  /* 16px verhindert den Auto-Zoom von iOS Safari beim Fokussieren. */
+  .transaction-category-select, .transaction-bulk-field select, .transaction-bulk-field input { font-size: 16px; }
+}

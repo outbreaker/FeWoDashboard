@@ -29,6 +29,17 @@ function transaction_input_labels(array $input, array $existingLabels = []): ?ar
     return $labels;
 }
 
+// Bekannte Kategorien je Art, gespiegelt aus src/api.ts
+// (incomeCategories/expenseCategories). Fremd-/Custom-Kategorien bleiben
+// wie bei POST/PUT erlaubt; abgelehnt wird nur eine bekannte Kategorie
+// der Gegenart.
+function known_transaction_categories(string $kind): array
+{
+    return $kind === 'income'
+        ? ['Mieteinnahmen', 'Reinigungspauschale', 'Airbnb', 'Booking.com', 'Direktbuchung', 'Sonstige Einnahmen']
+        : ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
+}
+
 function canonical_tenant_labels(PDO $db, int $propertyId, array $labels): array
 {
     if ($labels === []) return $labels;
@@ -136,6 +147,146 @@ function handle_transaction_list_routes(string $path, string $method, PDO $db, a
 
 function handle_transaction_write_routes(string $path, string $method, PDO $db, array $user, int $userId, callable $readBody): void
 {
+    if ($path === '/transactions/bulk' && $method === 'PATCH') {
+        $input = $readBody();
+        $rawIds = $input['ids'] ?? null;
+        if (!is_array($rawIds) || !array_is_list($rawIds) || count($rawIds) < 1 || count($rawIds) > 100) {
+            respond(['error' => 'Bitte 1 bis 100 Einträge auswählen.'], 422);
+        }
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            $id = is_int($rawId) || (is_string($rawId) && ctype_digit($rawId)) ? (int)$rawId : false;
+            if (!$id || $id < 1 || in_array($id, $ids, true)) {
+                respond(['error' => 'Die Auswahl enthält ungültige oder doppelte Einträge.'], 422);
+            }
+            $ids[] = $id;
+        }
+        $hasCategory = array_key_exists('category', $input);
+        $category = $hasCategory && is_string($input['category']) ? trim($input['category']) : '';
+        if ($hasCategory && ($category === '' || mb_strlen($category) > 80)) {
+            respond(['error' => 'Bitte eine Kategorie mit höchstens 80 Zeichen angeben.'], 422);
+        }
+        $hasLabels = array_key_exists('add_labels', $input);
+        if (!$hasCategory && !$hasLabels) {
+            respond(['error' => 'Bitte eine Kategorie oder ein Label angeben.'], 422);
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $lookup = $db->prepare("SELECT id, property_id FROM transactions WHERE id IN ({$placeholders})");
+        $lookup->execute($ids);
+        $rows = $lookup->fetchAll();
+        if (count($rows) !== count($ids)) {
+            respond(['error' => 'Mindestens ein Eintrag wurde nicht gefunden.'], 404);
+        }
+        $propertyIds = array_values(array_unique(array_map(static fn(array $row): int => (int)$row['property_id'], $rows)));
+        foreach ($propertyIds as $propertyId) {
+            require_property_access($db, $user, $propertyId, 'edit');
+        }
+        $addLabels = [];
+        if ($hasLabels) {
+            $propertyPlaceholders = implode(',', array_fill(0, count($propertyIds), '?'));
+            $tenantLabels = $db->prepare("SELECT DISTINCT tl.label FROM transaction_labels tl JOIN transactions t ON t.id = tl.transaction_id JOIN properties p ON p.id = t.property_id WHERE p.tenant_id IN (SELECT tenant_id FROM properties WHERE id IN ({$propertyPlaceholders}))");
+            $tenantLabels->execute($propertyIds);
+            $addLabels = transaction_input_labels(['labels' => $input['add_labels']], $tenantLabels->fetchAll(PDO::FETCH_COLUMN)) ?? [];
+            if ($addLabels === [] && !$hasCategory) {
+                respond(['error' => 'Bitte eine Kategorie oder ein Label angeben.'], 422);
+            }
+        }
+        $pushEventIds = [];
+        $db->beginTransaction();
+        try {
+            $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $locked = $db->prepare("SELECT id, property_id, kind, category FROM transactions WHERE id IN ({$placeholders}){$lock}");
+            $locked->execute($ids);
+            $transactions = $locked->fetchAll();
+            if (count($transactions) !== count($ids)) {
+                throw new DomainException('Mindestens ein Eintrag wurde nicht gefunden.', 404);
+            }
+            // Berechtigung unter Lock erneut prüfen: Die Auswahl kann sich
+            // zwischen Vorprüfung und Sperren geändert haben (z. B. Eintrag
+            // einer anderen Ferienwohnung zugeordnet oder Rolle entzogen).
+            // require_property_access antwortet im Fehlerfall direkt mit
+            // 403/404; geschrieben wurde bis hierher nichts, die offene
+            // Transaktion rollt beim Verbindungsende zurück.
+            foreach (array_values(array_unique(array_map(static fn(array $row): int => (int)$row['property_id'], $transactions))) as $lockedPropertyId) {
+                require_property_access($db, $user, $lockedPropertyId, 'edit');
+            }
+            if ($hasCategory) {
+                foreach ($transactions as $transaction) {
+                    $ownCategories = known_transaction_categories((string)$transaction['kind']);
+                    $otherCategories = known_transaction_categories($transaction['kind'] === 'income' ? 'expense' : 'income');
+                    if (in_array($category, $otherCategories, true) && !in_array($category, $ownCategories, true)) {
+                        throw new DomainException('Die Kategorie gehört zur anderen Art (Einnahme/Ausgabe). Es wurde nichts geändert.', 422);
+                    }
+                }
+            }
+            $labelsByTransaction = [];
+            if ($addLabels !== []) {
+                $labelQuery = $db->prepare("SELECT transaction_id, label FROM transaction_labels WHERE transaction_id IN ({$placeholders}) ORDER BY position, label{$lock}");
+                $labelQuery->execute($ids);
+                foreach ($labelQuery->fetchAll() as $row) {
+                    $labelsByTransaction[(int)$row['transaction_id']][] = $row['label'];
+                }
+            }
+            // Alle Änderungen erst vollständig berechnen, damit ein
+            // Label-Limit die ganze Auswahl zurückrollt statt nur einen Teil.
+            $updates = [];
+            $canonicalByProperty = [];
+            foreach ($transactions as $transaction) {
+                $transactionId = (int)$transaction['id'];
+                $propertyId = (int)$transaction['property_id'];
+                $existingLabels = $labelsByTransaction[$transactionId] ?? [];
+                $mergedLabels = null;
+                if ($addLabels !== []) {
+                    $mergedLabels = $existingLabels;
+                    // Kanonische Schreibweise hängt nur am Mandanten der
+                    // Ferienwohnung: pro property_id cachen statt pro Eintrag
+                    // unter Lock erneut abzufragen (N+1).
+                    $canonicalByProperty[$propertyId] ??= canonical_tenant_labels($db, $propertyId, $addLabels);
+                    foreach ($canonicalByProperty[$propertyId] as $label) {
+                        if (!in_array(mb_strtolower($label), array_map('mb_strtolower', $mergedLabels), true)) {
+                            $mergedLabels[] = $label;
+                        }
+                    }
+                    if (count($mergedLabels) > 20) {
+                        throw new DomainException('Ein Eintrag hätte mehr als 20 Labels. Es wurde nichts geändert.', 422);
+                    }
+                }
+                $categoryChanged = $hasCategory && (string)$transaction['category'] !== $category;
+                $labelsChanged = $mergedLabels !== null
+                    && array_map('mb_strtolower', $mergedLabels) !== array_map('mb_strtolower', $existingLabels);
+                // No-Op überspringen: kein Update, kein Audit-Event, kein Push.
+                if (!$categoryChanged && !$labelsChanged) {
+                    continue;
+                }
+                $updates[] = [$transactionId, $propertyId, $labelsChanged ? $mergedLabels : null, $categoryChanged];
+            }
+            foreach ($updates as [$transactionId, $propertyId, $mergedLabels, $categoryChanged]) {
+                if ($categoryChanged && $mergedLabels !== null) {
+                    $db->prepare('UPDATE transactions SET category = ?, label = ? WHERE id = ?')
+                        ->execute([$category, $mergedLabels[0] ?? '', $transactionId]);
+                } elseif ($categoryChanged) {
+                    $db->prepare('UPDATE transactions SET category = ? WHERE id = ?')
+                        ->execute([$category, $transactionId]);
+                } else {
+                    $db->prepare('UPDATE transactions SET label = ? WHERE id = ?')
+                        ->execute([$mergedLabels[0] ?? '', $transactionId]);
+                }
+                if ($mergedLabels !== null) {
+                    replace_transaction_labels($db, $transactionId, $mergedLabels);
+                }
+                $pushEventIds[] = record_audit_event($db, $userId, $propertyId, 'transaction', $transactionId, 'updated');
+            }
+            $db->commit();
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) $db->rollBack();
+            throw $error;
+        }
+        foreach ($pushEventIds as $pushEventId) {
+            schedule_push_notification_delivery($db, $pushEventId);
+        }
+        respond(['ok' => true, 'updated' => count($pushEventIds)]);
+    }
+
     if ($path === '/transactions' && $method === 'POST') {
         $input = $readBody();
         $propertyId = filter_var($input['property_id'] ?? null, FILTER_VALIDATE_INT);

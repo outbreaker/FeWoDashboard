@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { api, apiUrl, AuditNotification, DashboardData, euro, incomeCategories, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
+import { api, apiUrl, AuditNotification, DashboardData, euro, expenseCategories, incomeCategories, Property, selectTenant, Tenant, tenantRoleLabels, Transaction, User } from './api';
 import { categorySymbol } from './categoryIcons';
 import AnalyticsChart from './AnalyticsChart';
 import FeatureViews, { FinanceDocumentDrop } from './FeatureViews';
@@ -22,7 +22,7 @@ import { findHelpPages, HelpDestination } from './helpSearch';
 import LabelInput from './LabelInput';
 import PushNotificationControl from './PushNotificationControl';
 import { clearTenantPushNotifications, syncPushSubscriptionTenant } from './pushNotifications';
-import TransactionTable from './TransactionTable';
+import TransactionTable, { TransactionBulkChanges } from './TransactionTable';
 import { currentPeriod, loadStoredFilter, nextPeriod, parseFilterParams, storeFilter } from './filterState';
 import Modal from './WorkspaceModal';
 
@@ -35,7 +35,6 @@ const getUrlView = (): View => {
   return urlViews.includes(view as View) ? view as View : 'overview';
 };
 
-const expenseCategories = ['Kreditrate', 'Zinsen', 'Tilgung', 'Strom', 'Wasser', 'Internet', 'Versicherungen', 'Hausgeld', 'Grundsteuer', 'Reparaturen', 'Renovierungen', 'Anschaffungen', 'Reinigung', 'Marketing', 'Provisionen', 'Plattformgebühren', 'Sonstige Kosten'];
 export default function Workspace({ user, onLogout, invitationCode }: { user: User; onLogout: () => Promise<void>; invitationCode: string }) {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [tenantReady, setTenantReady] = useState(false);
@@ -490,6 +489,25 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Eintrag konnte nicht gespeichert werden.'); }
   };
 
+  const bulkUpdateTransactions = async (ids: number[], changes: TransactionBulkChanges) => {
+    const tenantId = tenantScope.current;
+    try {
+      const result = await api<{ updated?: number }>('/transactions/bulk', 'PATCH', { ids, ...changes });
+      const updated = typeof result.updated === 'number' ? result.updated : ids.length;
+      if (tenantScope.current === tenantId) {
+        setNotice(updated === 0
+          ? 'Keine Änderung nötig – die Einträge waren bereits so gesetzt.'
+          : updated === 1 ? 'Eintrag aktualisiert.' : `${updated} Einträge aktualisiert.`);
+      }
+      await loadData();
+    } catch (issue) {
+      if (tenantScope.current === tenantId) {
+        setError(issue instanceof Error ? issue.message : 'Einträge konnten nicht aktualisiert werden.');
+      }
+      throw issue;
+    }
+  };
+
   const deleteTransaction = async (transaction: Transaction) => {
     if (!window.confirm(`Soll der Eintrag „${transaction.category}“ wirklich gelöscht werden?`)) return;
     try {
@@ -728,7 +746,7 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
                 {selectedLabel && <span><small>Summe gesamt (alle Jahre)</small><strong>{euro(selectedLabelTotals.reduce((sum, row) => sum + Number(row.total), 0))}</strong></span>}
                 <span><small>Aktuelle Kreditbeträge</small><strong>{euro(totals.loan_balance)}</strong></span>
               </div>
-              <TransactionTable transactions={transactions} loading={loading} emptyText="Keine Einträge für diese Auswahl" onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} />
+              <TransactionTable transactions={transactions} loading={loading} emptyText="Keine Einträge für diese Auswahl" onOpen={setDetailTransaction} canEdit={(transaction) => editableProperties.some((property) => property.id === transaction.property_id)} onEdit={editTransaction} onDelete={(transaction) => void deleteTransaction(transaction)} availableLabels={availableLabels} onBulkUpdate={bulkUpdateTransactions} />
             </section>
             {propertiesReady ? <RecurringExpenses properties={properties} selectedProperty={normalizedSelectedProperty} onError={reportError} /> : loading ? <p role="status">Regelmäßige Ausgaben werden geladen …</p> : null}
           </>}
