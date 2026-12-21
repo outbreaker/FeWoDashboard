@@ -502,7 +502,10 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
           ? 'Keine Änderung nötig – die Einträge waren bereits so gesetzt.'
           : updated === 1 ? 'Eintrag aktualisiert.' : `${updated} Einträge aktualisiert.`);
       }
-      await loadData();
+      // Über den Refresh-Zähler neu laden statt loadData() direkt:
+      // Der Effekt nutzt die aktuellen Filter, ein während des Requests
+      // geänderter Filter wird so nicht mit veralteten Daten überschrieben.
+      setLabelRefresh((current) => current + 1);
     } catch (issue) {
       if (tenantScope.current === tenantId) {
         setError(issue instanceof Error ? issue.message : 'Einträge konnten nicht aktualisiert werden.');

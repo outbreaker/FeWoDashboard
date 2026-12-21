@@ -86,6 +86,9 @@ assert.match(table, /disabled=\{!bulkLabelValid \|\| busy\}/);
 assert.match(workspace, /const bulkUpdateTransactions = async \(ids: number\[\], changes: TransactionBulkChanges\) => \{\s+const tenantId = tenantScope\.current;/);
 assert.match(workspace, /if \(tenantScope\.current === tenantId\) \{\s+setNotice\(/);
 assert.match(workspace, /if \(tenantScope\.current === tenantId\) \{\s+setError\(/);
+// Refresh über Zähler statt stale loadData(), damit ein während des
+// Requests geänderter Filter nicht überschrieben wird (Copilot #221).
+assert.match(workspace, /setLabelRefresh\(\(current\) => current \+ 1\);/);
 
 // K4: 16px mobil gegen iOS-Zoom, Checkbox-Trefferfläche mindestens 36px.
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.transaction-category-select, \.transaction-bulk-field select, \.transaction-bulk-field input \{ font-size: 16px; \}/);
