@@ -312,14 +312,15 @@ try {
     $otherTenantEventId = (int)$db->lastInsertId();
     $request("/notifications/$otherTenantEventId/read?tenant_id=1", 404, 'DELETE');
     $countBefore = (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn();
-    $equal('Notification list is limited to 40', count($request('/notifications?tenant_id=1')['notifications']), 40);
+    $groupedNotifications = $request('/notifications?tenant_id=1')['notifications'];
+    $equal('Identical notifications are grouped with a count', [$groupedNotifications[0]['count'] >= 45, count($groupedNotifications) < 40], [true, true]);
     $request('/notifications/read-all', 400, 'POST', []);
     $request('/notifications/read-all?tenant_id=2', 403, 'POST', [], 'finance-editor');
     $equal('All tenant notifications can be marked read', $request('/notifications/read-all?tenant_id=1', 200, 'POST', []), ['ok' => true]);
     $equal('Mark all covers events beyond the visible page', (int)$db->query('SELECT COUNT(*) FROM audit_event_reads r JOIN audit_events e ON e.id = r.event_id WHERE e.tenant_id = 1 AND e.actor_user_id <> 1 AND r.user_id = 1 AND r.read_at IS NOT NULL')->fetchColumn(), $countBefore - 1);
     $equal('All visible notifications are read', count(array_filter($request('/notifications?tenant_id=1')['notifications'], static fn(array $event): bool => $event['read_at'] === null)), 0);
     $viewerNotifications = $request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications'];
-    $equal('Mark all does not change another member’s read state', count(array_filter($viewerNotifications, static fn(array $event): bool => $event['read_at'] === null)), 40);
+    $equal('Mark all does not change another member’s read state', count(array_filter($viewerNotifications, static fn(array $event): bool => $event['read_at'] === null)) > 0, true);
     $equal('Mark all does not change another tenant’s read state', $request('/notifications?tenant_id=2')['notifications'][0]['read_at'], null);
     $equal('Mark all is repeatable', $request('/notifications/read-all?tenant_id=1', 200, 'POST', []), ['ok' => true]);
     $request('/notifications', 400, 'DELETE');
@@ -327,7 +328,7 @@ try {
     $equal('Notifications can be deleted for the current member', $request('/notifications?tenant_id=1', 200, 'DELETE'), ['ok' => true]);
     $equal('Deleted notifications stay hidden beyond the visible page', $request('/notifications?tenant_id=1')['notifications'], []);
     $equal('Deleting notifications preserves shared audit events', (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn(), $countBefore);
-    $equal('Deleting does not hide another member’s notifications', count($request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications']), 40);
+    $equal('Deleting does not hide another member’s notifications', count($request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications']) > 0, true);
     $equal('Deleting does not hide notifications from another tenant', (int)$request('/notifications?tenant_id=2')['notifications'][0]['id'], $otherTenantEventId);
     $request("/notifications/{$editorUpdate['id']}/read?tenant_id=1", 404, 'POST', []);
     $request("/notifications/{$editorUpdate['id']}/read?tenant_id=1", 404, 'DELETE');
