@@ -171,7 +171,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             respond(['error' => 'Bitte eine Kategorie oder ein Label angeben.'], 422);
         }
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
-        $lookup = $db->prepare("SELECT id, property_id FROM transactions WHERE id IN ({$placeholders})");
+        $lookup = $db->prepare("SELECT t.id, t.property_id, p.tenant_id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.id IN ({$placeholders})");
         $lookup->execute($ids);
         $rows = $lookup->fetchAll();
         if (count($rows) !== count($ids)) {
@@ -180,6 +180,12 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         $propertyIds = array_values(array_unique(array_map(static fn(array $row): int => (int)$row['property_id'], $rows)));
         foreach ($propertyIds as $propertyId) {
             require_property_access($db, $user, $propertyId, 'edit');
+        }
+        // Eine Auswahl darf nur einen Mandanten umfassen: Label-Regeln
+        // (z. B. die Ausnahme für bestehende Leerzeichen-Labels) gelten
+        // mandantenlokal und würden sonst über Mandanten hinweg vermischt.
+        if (count(array_unique(array_map(static fn(array $row): int => (int)$row['tenant_id'], $rows))) > 1) {
+            respond(['error' => 'Bitte nur Einträge eines Mandanten auswählen.'], 422);
         }
         $addLabels = [];
         if ($hasLabels) {
@@ -195,11 +201,14 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         $db->beginTransaction();
         try {
             $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-            $locked = $db->prepare("SELECT id, property_id, kind, category FROM transactions WHERE id IN ({$placeholders}){$lock}");
+            $locked = $db->prepare("SELECT t.id, t.property_id, t.kind, t.category, p.tenant_id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.id IN ({$placeholders}){$lock}");
             $locked->execute($ids);
             $transactions = $locked->fetchAll();
             if (count($transactions) !== count($ids)) {
                 throw new DomainException('Mindestens ein Eintrag wurde nicht gefunden.', 404);
+            }
+            if (count(array_unique(array_map(static fn(array $row): int => (int)$row['tenant_id'], $transactions))) > 1) {
+                throw new DomainException('Bitte nur Einträge eines Mandanten auswählen. Es wurde nichts geändert.', 422);
             }
             // Berechtigung unter Lock erneut prüfen: Die Auswahl kann sich
             // zwischen Vorprüfung und Sperren geändert haben (z. B. Eintrag

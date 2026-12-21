@@ -560,6 +560,14 @@ try {
     $equal('No-op bulk update reports zero updated', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkFirstId], 'category' => 'Wasser', 'add_labels' => ['Bestand']]), ['ok' => true, 'updated' => 0]);
     $equal('No-op bulk update records no audit event', (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'transaction' AND action = 'updated' AND entity_id = $bulkFirstId")->fetchColumn(), $bulkNoOpAuditBefore);
     $equal('Mixed no-op and change counts only the change', $request('/transactions/bulk?tenant_id=1', 200, 'PATCH', ['ids' => [$bulkFirstId, $bulkSecondId], 'category' => 'Wasser']), ['ok' => true, 'updated' => 1]);
+    // Copilot-Review #221: Auswahl über zwei Mandanten ablehnen, damit die
+    // mandantenlokale Leerzeichen-Label-Ausnahme nicht vermischt wird.
+    $db->exec("INSERT INTO tenant_memberships (tenant_id, user_id, role) VALUES (2, 1, 'user')");
+    $bulkForeignId = $request('/transactions?tenant_id=2', 201, 'POST', ['property_id' => 3, 'kind' => 'expense', 'category' => 'Repair', 'amount' => 55, 'transaction_date' => $bulkDate, 'labels' => []])['id'];
+    $request('/transactions/bulk', 422, 'PATCH', ['ids' => [$bulkFirstId, $bulkForeignId], 'add_labels' => ['Altes Label']]);
+    $equal('Cross-tenant bulk selection changes nothing', $request("/transactions?transaction_id=$bulkForeignId&tenant_id=2")['transactions'][0]['labels'], []);
+    $request("/transactions/$bulkForeignId?tenant_id=2", 200, 'DELETE');
+    $db->exec('DELETE FROM tenant_memberships WHERE tenant_id = 2 AND user_id = 1');
     foreach ([$bulkFirstId, $bulkSecondId, $bulkFullId, $bulkIncomeId] as $bulkCleanupId) {
         $request("/transactions/$bulkCleanupId", 200, 'DELETE');
     }
