@@ -4,6 +4,7 @@ import { taxMoney } from './taxReport';
 import CurrencyInput from './CurrencyInput';
 import DecimalInput from './DecimalInput';
 import ScrollableTable from './ScrollableTable';
+import { preferredPropertyId, storeLastPropertyId } from './filterState';
 import Icon from './Icon';
 
 interface Trip {
@@ -80,8 +81,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
   useEffect(() => { if (tripFormRef.current) setTripFormValid(tripFormRef.current.checkValidity()); });
   useEffect(() => {
     if (openTripRequest == null) return;
-    const editableSelectedProperty = editableProperties.find((item) => String(item.id) === selectedProperty);
-    setPropertyId(String(editableSelectedProperty?.id ?? editableProperties[0]?.id ?? ''));
+    setPropertyId(preferredPropertyId(editableProperties.map((item) => item.id), selectedProperty));
     setTripTemplate(null); setSource('auto'); setTripType('round_trip'); setRoute(null); setRouteError(''); setTripFormValid(false);
     setShowTripForm(true);
   }, [openTripRequest]);
@@ -303,8 +303,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
     setShowTripForm(true);
   };
   const startNewTrip = () => {
-    const selectedEditableProperty = editableProperties.find((item) => String(item.id) === selectedProperty);
-    setPropertyId(String(selectedEditableProperty?.id ?? editableProperties[0]?.id ?? ''));
+    setPropertyId(preferredPropertyId(editableProperties.map((item) => item.id), selectedProperty));
     setTripTemplate(null);
     setSource('auto');
     setTripType('round_trip');
@@ -373,7 +372,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
       <section className="modal" role="dialog" aria-modal="true" aria-labelledby="trip-modal-title">
       <button type="button" className="modal-close" onClick={closeTripForm} aria-label="Schließen">×</button>
       <span className="eyebrow">WOHNUNGSEINSTELLUNGEN &amp; FAHRTEN</span><h2 id="trip-modal-title">{tripTemplate ? 'Neue Fahrt aus bestehender Fahrt' : 'Fahrt zum Objekt erfassen'}</h2>
-      <label>Ferienwohnung<select disabled={busy} value={propertyId} onChange={(event) => { setPropertyId(event.target.value); setRouteError(''); }}>{editableProperties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      <label>Ferienwohnung<select disabled={busy} required value={propertyId} onChange={(event) => { setPropertyId(event.target.value); storeLastPropertyId(event.target.value); setRouteError(''); }}><option value="">Bitte wählen</option>{editableProperties.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       {property && !tripTemplate && <p className="feature-note">Ziel: {property.address || 'Bitte zuerst die Wohnungsadresse ergänzen.'}</p>}
       {tripTemplate && <p className="feature-note">Startadresse: {tripTemplate.origin_address} · Zieladresse: {tripTemplate.destination_address}</p>}
       {property?.can_edit && <>
@@ -412,7 +411,7 @@ export default function TravelPanel({ properties, selectedProperty, year, onErro
         <button className="button button-dark" disabled={busy || (!tripFormValid && !tripTemplate) || (source === 'route' && !tripTemplate && !validRoute)}>Fahrt speichern</button>
       </form>}
         </>}
-        {!property?.can_edit && <p className="feature-note">Für diese Wohnung hast du keine Bearbeitungsrechte.</p>}
+        {!property ? <p className="feature-note">Bitte zuerst eine Ferienwohnung wählen.</p> : !property.can_edit && <p className="feature-note">Für diese Wohnung hast du keine Bearbeitungsrechte.</p>}
       </section>
     </div>}
     {evidenceFor && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEvidence(); }}>

@@ -584,7 +584,11 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
       api<{ transactions: { description: string; category: string; labels?: string[] }[] }>('/transactions?export=1').catch(() => ({ transactions: [] })),
       api<{ bookings: { guest_name: string; booking_number: string; property_name: string }[] }>('/bookings').catch(() => ({ bookings: [] })),
       api<{ documents: { original_name: string; description: string | null }[] }>('/documents').catch(() => ({ documents: [] })),
-    ]).then(([transactionData, bookingData, documentData]) => {
+      api<{ loans: { bank: string; property_name: string }[] }>('/loans').catch(() => ({ loans: [] })),
+      api<{ trips: { purpose: string; property_name: string; trip_date: string }[] }>(`/trips?year=${new Date().getFullYear()}`).catch(() => ({ trips: [] })),
+      api<{ recurring_expenses: { category: string; description: string | null; property_name: string }[] }>('/recurring-expenses').catch(() => ({ recurring_expenses: [] })),
+      api<{ payments: { description: string; payment_date: string }[] }>('/property-tax').catch(() => ({ payments: [] })),
+    ]).then(([transactionData, bookingData, documentData, loanData, tripData, recurringData, taxData]) => {
       if (!active) return;
       setContentSearching(false);
       setContentHits([...local,
@@ -594,6 +598,14 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
           .map((b) => ({ label: b.guest_name || b.booking_number, detail: `Buchung · ${b.booking_number} · ${b.property_name}`, destination: 'bookings' as HelpDestination })),
         ...documentData.documents.filter((d) => `${d.original_name} ${d.description ?? ''}`.toLowerCase().includes(query)).slice(0, 4)
           .map((d) => ({ label: d.original_name, detail: 'Dokument', destination: 'documents' as HelpDestination })),
+        ...loanData.loans.filter((l) => `${l.bank} ${l.property_name}`.toLowerCase().includes(query)).slice(0, 4)
+          .map((l) => ({ label: l.bank, detail: `Kredit · ${l.property_name}`, destination: 'loans' as HelpDestination })),
+        ...tripData.trips.filter((t) => `${t.purpose} ${t.property_name}`.toLowerCase().includes(query)).slice(0, 4)
+          .map((t) => ({ label: t.purpose, detail: `Fahrt · ${t.trip_date} · ${t.property_name}`, destination: 'tax-travel' as HelpDestination })),
+        ...recurringData.recurring_expenses.filter((r) => `${r.category} ${r.description ?? ''} ${r.property_name}`.toLowerCase().includes(query)).slice(0, 4)
+          .map((r) => ({ label: r.description || r.category, detail: `Regelmäßige Ausgabe · ${r.category}`, destination: 'finances' as HelpDestination })),
+        ...taxData.payments.filter((p) => p.description.toLowerCase().includes(query)).slice(0, 4)
+          .map((p) => ({ label: p.description, detail: `Grundsteuerzahlung · ${p.payment_date}`, destination: 'tax' as HelpDestination })),
       ]);
     });
     };
@@ -688,11 +700,11 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
           {!managementView && propertyCount === 0 && !loading && !canCreateProperties && <section className="panel no-access-panel"><h2>Noch keine Ferienwohnung vorhanden</h2><p>Unter Mandanten &amp; Mitglieder kannst du einen Mandanten erstellen oder eine Einladung annehmen. Bestehende Wohnungen werden durch einen Eigentümer angelegt.</p><button className="button button-dark" onClick={() => setView('tenants')}>Mandanten &amp; Mitglieder</button></section>}
 
           {view === 'overview' && propertyCount > 0 && <>
-            <section className="metric-grid" aria-label="Kennzahlen">
-              <article className="metric-card"><div className="metric-top"><span>Einnahmen im Monat</span><span className="metric-icon green">↗</span></div><strong>{euro(totals.income_month)}</strong><small>{selectedPeriodLabel}</small></article>
-              <article className="metric-card"><div className="metric-top"><span>Ausgaben im Monat</span><span className="metric-icon rose">↘</span></div><strong>{euro(totals.expense_month)}</strong><small>{selectedPeriodLabel} · inkl. Kreditraten {euro(totals.expense_loans_month)} und regelmäßige Ausgaben {euro(totals.expense_recurring_month)}</small></article>
-              <article className="metric-card"><div className="metric-top"><span>Summe Monat</span><span className="metric-icon pale">✳</span></div><strong>{euro(monthlySum)}</strong><small>{selectedPeriodLabel} · Einnahmen abzüglich Ausgaben</small></article>
-              <article className="metric-card metric-highlight"><div className="metric-top"><span>Summe Jahr</span><span className="metric-icon pale">✳</span></div><strong>{euro(yearlySum)}</strong><small>{selectedYear} · Einnahmen abzüglich Ausgaben · inkl. Kreditraten {euro(totals.expense_loans_year)} und regelmäßige Ausgaben {euro(totals.expense_recurring_year)} im Jahr</small></article>
+            <section className="metric-grid" aria-label="Kennzahlen" aria-busy={loading}>{loading && <p role="status" className="feature-note">Kennzahlen werden geladen …</p>}
+              <article className="metric-card"><div className="metric-top"><span>Einnahmen im Monat</span><span className="metric-icon green">↗</span></div><strong>{loading ? '…' : euro(totals.income_month)}</strong><small>{selectedPeriodLabel}</small></article>
+              <article className="metric-card"><div className="metric-top"><span>Ausgaben im Monat</span><span className="metric-icon rose">↘</span></div><strong>{loading ? '…' : euro(totals.expense_month)}</strong><small>{selectedPeriodLabel} · inkl. Kreditraten {euro(totals.expense_loans_month)} und regelmäßige Ausgaben {euro(totals.expense_recurring_month)}</small></article>
+              <article className="metric-card"><div className="metric-top"><span>Summe Monat</span><span className="metric-icon pale">✳</span></div><strong>{loading ? '…' : euro(monthlySum)}</strong><small>{selectedPeriodLabel} · Einnahmen abzüglich Ausgaben</small></article>
+              <article className="metric-card metric-highlight"><div className="metric-top"><span>Summe Jahr</span><span className="metric-icon pale">✳</span></div><strong>{loading ? '…' : euro(yearlySum)}</strong><small>{selectedYear} · Einnahmen abzüglich Ausgaben · inkl. Kreditraten {euro(totals.expense_loans_year)} und regelmäßige Ausgaben {euro(totals.expense_recurring_year)} im Jahr</small></article>
             </section>
             <section className="overview-grid">
               <AnalyticsChart propertyId={normalizedSelectedProperty} dataRevision={dataRevision} />

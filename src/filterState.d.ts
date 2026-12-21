@@ -11,3 +11,6 @@ export function loadStoredFilter(tenantId: number | null): GlobalFilter | null;
 export function storeFilter(tenantId: number | null, filter: { property: string; month: string; year: string; label: string }): void;
 export function currentPeriod(now?: Date): { month: string; year: string };
 export function nextPeriod(now?: Date): { month: string; year: string };
+export function loadLastPropertyId(): string;
+export function storeLastPropertyId(propertyId: string): void;
+export function preferredPropertyId(editableIds: Array<number | string>, selectedProperty: string, lastPropertyId?: string): string;

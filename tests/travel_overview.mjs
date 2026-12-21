@@ -7,7 +7,7 @@ const [travel, styles] = await Promise.all([
 ]);
 
 assert.match(travel, /editableProperties\.length > 0 && <button className="button button-dark" disabled=\{busy\} onClick=\{startNewTrip\}>＋ Fahrt erfassen<\/button>/);
-assert.match(travel, /const startNewTrip = \(\) => \{[\s\S]*?selectedEditableProperty\?\.id \?\? editableProperties\[0\]\?\.id/);
+assert.match(travel, /const startNewTrip = \(\) => \{[\s\S]*?preferredPropertyId\(editableProperties/);
 assert.match(travel, /const source = sourceMode === 'auto' \? \(routeProviders\.openrouteservice \? 'route' : 'manual'\) : sourceMode/);
 assert.match(travel, /const routeProvider = sourceMode === 'auto' \? 'openrouteservice' : selectedRouteProvider/);
 assert.match(travel, /const startNewTrip = \(\) => \{[\s\S]*?setTripTemplate\(null\);\s*setSource\('auto'\)/);
