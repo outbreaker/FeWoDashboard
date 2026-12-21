@@ -126,6 +126,7 @@ try {
     $propertiesBefore = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/012_tenants.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/023_tenant_tax_profiles.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/040_tax_export_history.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/024_tenant_invitation_settings.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/025_invitation_details.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/019_user_session_versions.sql'));
@@ -136,6 +137,8 @@ try {
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sql'));
     $db->exec("INSERT INTO tenant_tax_profiles (tenant_id, client_name) VALUES (1, 'Tax profile fixture')");
     $equal('Tenant tax profile is stored per tenant', $db->query('SELECT client_name FROM tenant_tax_profiles WHERE tenant_id = 1')->fetchColumn(), 'Tax profile fixture');
+    $db->exec("INSERT INTO tax_export_history (tenant_id, created_by, export_format, tax_year, property_id, property_name) VALUES (1, 1, 'pdf', 2026, 1, 'First')");
+    $equal('Tax export history is stored under its tenant and scope', $db->query('SELECT export_format, tax_year, property_name FROM tax_export_history WHERE tenant_id = 1')->fetch(), ['export_format' => 'pdf', 'tax_year' => 2026, 'property_name' => 'First']);
     $db->exec("INSERT INTO tenant_invitation_settings (tenant_id, sender_email, email_template) VALUES (1, 'invite@example.test', 'Welcome {link}')");
     $equal('Tenant invitation sender and template are stored per tenant', $db->query('SELECT sender_email, email_template FROM tenant_invitation_settings WHERE tenant_id = 1')->fetch(), ['sender_email' => 'invite@example.test', 'email_template' => 'Welcome {link}']);
     $equal('User session version defaults to zero', (int)$db->query('SELECT session_version FROM users WHERE id = 1')->fetchColumn(), 0);

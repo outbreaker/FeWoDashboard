@@ -3,6 +3,64 @@ declare(strict_types=1);
 
 function handle_tax_routes(string $path, string $method, PDO $db, array $user, int $userId, string $visiblePropertySql, ?int $selectedTenantId, array $query, callable $readBody): void
 {
+    if ($path === '/tax/export-history' && in_array($method, ['GET', 'POST'], true)) {
+        if ($selectedTenantId === null) {
+            respond(['error' => 'Bitte wählen Sie zuerst einen Mandanten aus.'], 422);
+        }
+        $tenant = tenant_access($db, $user, $selectedTenantId);
+        if ($method === 'GET') {
+            $history = $db->prepare('SELECT h.id, h.export_format, h.tax_year, h.property_name, h.created_at, t.name AS tenant_name, COALESCE(u.name, ?) AS created_by_name
+                FROM tax_export_history h
+                JOIN tenants t ON t.id = h.tenant_id
+                LEFT JOIN users u ON u.id = h.created_by
+                WHERE h.tenant_id = ?
+                ORDER BY h.created_at DESC, h.id DESC
+                LIMIT 100');
+            $history->execute(['Unbekannt', $selectedTenantId]);
+            respond(['history' => $history->fetchAll()]);
+        }
+
+        $input = $readBody();
+        $expectedTenantId = filter_var($input['tenant_id'] ?? null, FILTER_VALIDATE_INT);
+        if ($expectedTenantId !== $selectedTenantId) {
+            respond(['error' => 'Der Mandant hat sich geändert. Bitte laden Sie die Steuerübersicht erneut.'], 409);
+        }
+        $format = $input['format'] ?? null;
+        $year = filter_var($input['year'] ?? null, FILTER_VALIDATE_INT);
+        $propertyId = ($input['property_id'] ?? null) === null || ($input['property_id'] ?? '') === ''
+            ? null
+            : filter_var($input['property_id'], FILTER_VALIDATE_INT);
+        if (!is_string($format) || !in_array($format, ['pdf', 'xlsx', 'csv'], true)
+            || $year === false || $year < 2000 || $year > 2100
+            || ($propertyId !== null && ($propertyId === false || $propertyId < 1))) {
+            respond(['error' => 'Bitte prüfen Sie Exportformat, Steuerjahr und Ferienwohnung.'], 422);
+        }
+        $propertyName = 'Alle Ferienwohnungen';
+        if ($propertyId !== null) {
+            require_property_access($db, $user, (int)$propertyId);
+            $property = $db->prepare('SELECT name FROM properties WHERE id = ? AND tenant_id = ?');
+            $property->execute([(int)$propertyId, $selectedTenantId]);
+            $propertyName = $property->fetchColumn();
+            if ($propertyName === false) {
+                respond(['error' => 'Die Ferienwohnung gehört nicht zum gewählten Mandanten.'], 403);
+            }
+        }
+        $insert = $db->prepare('INSERT INTO tax_export_history (tenant_id, created_by, export_format, tax_year, property_id, property_name) VALUES (?, ?, ?, ?, ?, ?)');
+        $insert->execute([$selectedTenantId, $userId, $format, $year, $propertyId, $propertyName]);
+        $id = (int)$db->lastInsertId();
+        $created = $db->prepare('SELECT created_at FROM tax_export_history WHERE id = ? AND tenant_id = ?');
+        $created->execute([$id, $selectedTenantId]);
+        respond(['entry' => [
+            'id' => $id,
+            'export_format' => $format,
+            'tax_year' => (int)$year,
+            'property_name' => $propertyName,
+            'created_at' => (string)$created->fetchColumn(),
+            'tenant_name' => $tenant['name'],
+            'created_by_name' => $user['name'],
+        ]], 201);
+    }
+
     if ($path === '/property-tax' && $method === 'GET') {
         $statement = $db->query("SELECT s.id, s.property_id, p.name AS property_name, s.annual_amount, s.interval_months, s.next_due FROM property_tax_settings s JOIN properties p ON p.id = s.property_id WHERE s.property_id IN ({$visiblePropertySql}) ORDER BY p.name");
         $payments = $db->query("SELECT id, property_id, payment_date, amount, description FROM property_tax_payments WHERE property_id IN ({$visiblePropertySql}) ORDER BY payment_date DESC, id DESC");

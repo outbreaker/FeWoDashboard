@@ -14,7 +14,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, select
   const pages = [
     ['overview', 'Nur Übersicht'], ['forecast', 'Prognose'], ['summary', 'Auswertung'],
     ['groups', 'Steuergruppen & Einzelposten'], ['occupancy', 'Belegung'], ['travel', 'Fahrten'],
-    ['afa', 'AfA'], ['loans', 'Kredite'], ['property-tax', 'Grundsteuer'], ['profile', 'Mandant & Steuerberater'],
+    ['afa', 'AfA'], ['loans', 'Kredite'], ['property-tax', 'Grundsteuer'], ['profile', 'Mandant & Steuerberater'], ['export-history', 'Export-Historie'],
   ] as const;
   type TaxPage = typeof pages[number][0];
   const [page, setPage] = useState<TaxPage>('overview');
@@ -43,6 +43,9 @@ export default function TaxView({ tenantId, properties, selectedProperty, select
   const [taxPayments, setTaxPayments] = useState<Array<{ id: number; property_id: number; payment_date: string; amount: string; description: string }>>([]);
   const [taxProfile, setTaxProfile] = useState<TaxAdvisorProfile>(emptyTaxAdvisorProfile);
   const [taxDocuments, setTaxDocuments] = useState<DocumentRecord[]>([]);
+  const [exportHistory, setExportHistory] = useState<Array<{ id: number; export_format: 'pdf' | 'xlsx' | 'csv'; tax_year: number; property_name: string; created_at: string; tenant_name: string; created_by_name: string }>>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
   const [pdfPreferences, setPdfPreferences] = useState(loadTaxPdfPreferences);
   const [preferencesSaved, setPreferencesSaved] = useState(true);
   const [showPdfOptions, setShowPdfOptions] = useState(false);
@@ -84,6 +87,20 @@ export default function TaxView({ tenantId, properties, selectedProperty, select
       .catch((error: unknown) => { if (active) { setLoadFailed(true); onError(errorText(error)); } });
     return () => { active = false; };
   }, [dataRevision, onError, refresh, selectedProperty, tenantId, validYear, year]);
+  useEffect(() => {
+    let active = true;
+    setExportHistory([]);
+    setHistoryLoaded(false);
+    setHistoryError(false);
+    if (tenantId === null) {
+      setHistoryLoaded(true);
+      return () => { active = false; };
+    }
+    api<{ history: typeof exportHistory }>('/tax/export-history')
+      .then((response) => { if (active) { setExportHistory(response.history); setHistoryLoaded(true); } })
+      .catch(() => { if (active) { setHistoryError(true); setHistoryLoaded(true); } });
+    return () => { active = false; };
+  }, [refresh, tenantId]);
   const saveTaxSetting = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); const form = new FormData(event.currentTarget);
     try { await api('/property-tax', 'POST', { property_id: Number(form.get('property_id')), annual_amount: Number(form.get('annual_amount')), interval_months: Number(form.get('interval_months')), next_due: form.get('next_due') }); setShowSettings(false); setTaxNotice('Grundsteuer-Fälligkeit gespeichert.'); setRefresh((value) => value + 1); onRefresh(); }
@@ -132,6 +149,20 @@ export default function TaxView({ tenantId, properties, selectedProperty, select
         : [];
       await exportTaxReport(data, format, format === 'pdf' ? { includedSheets, attachments } : {});
       if (format === 'pdf') setShowPdfOptions(false);
+      try {
+        const response = await api<{ entry: (typeof exportHistory)[number] }>('/tax/export-history', 'POST', {
+          tenant_id: tenantId,
+          format,
+          year: data.year,
+          property_id: selectedProperty === 'all' ? null : Number(selectedProperty),
+        });
+        setExportHistory((history) => [response.entry, ...history].slice(0, 100));
+        setHistoryLoaded(true);
+        setHistoryError(false);
+      } catch {
+        setHistoryError(true);
+        onError('Der Export wurde erstellt, konnte aber nicht in der Export-Historie gespeichert werden.');
+      }
     }
     catch (error) { if (format === 'pdf') setPdfExportError(errorText(error)); else onError(errorText(error)); }
     finally { setExporting(false); }
@@ -153,6 +184,7 @@ export default function TaxView({ tenantId, properties, selectedProperty, select
       <div className="form-row"><label>E-Mail Steuerberater<input type="email" value={taxProfile.advisor_email} maxLength={254} onChange={(event) => setTaxProfile({ ...taxProfile, advisor_email: event.target.value })} /></label><label>Telefon Steuerberater<input type="tel" value={taxProfile.advisor_phone} maxLength={80} onChange={(event) => setTaxProfile({ ...taxProfile, advisor_phone: event.target.value })} /></label></div>
       <button className="button button-dark" type="submit" disabled={!canEditTaxProfile}>Angaben speichern</button>
     </form><p className="feature-note">Diese Mandantenangaben werden im Steuerberaterexport mit ausgegeben. Steuer-ID und Steuernummer nur hinterlegen, wenn Sie sie im Export benötigen.</p></article>}
+    {page === 'export-history' && <article className="panel feature-card"><h2>Erstellte Steuerexporte</h2><p className="feature-note">Dokumentiert werden erfolgreich erstellte Exporte dieses Mandanten. Exportdateien und Inhalte werden nicht gespeichert.</p>{!historyLoaded ? <p className="feature-note">Export-Historie wird geladen …</p> : historyError && exportHistory.length === 0 ? <p className="form-error" role="alert">Export-Historie konnte nicht geladen werden.</p> : exportHistory.length === 0 ? <p className="feature-note">Noch keine Steuerexporte erstellt.</p> : exportHistory.map((entry) => <div className="document-row" key={entry.id}><div className="document-copy"><strong>{entry.export_format.toUpperCase()} · Steuerjahr {entry.tax_year}</strong><small>{new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(entry.created_at.replace(' ', 'T')))} · {entry.tenant_name} · {entry.property_name} · {entry.created_by_name}</small></div></div>)}</article>}
     <div hidden={page !== 'forecast'}>
       {data && [2025, 2026].includes(data.year) && <TaxForecast key={`${tenantId}:${yearInput}:${selectedProperty}`} year={data.year} rentalResult={data.taxable_result_after_afa} />}
       {data && ![2025, 2026].includes(data.year) && <p className="feature-note">Die vereinfachte Steuerprognose ist nur für die Steuerjahre 2025 und 2026 verfügbar.</p>}
