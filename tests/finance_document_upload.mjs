@@ -37,7 +37,7 @@ assert.match(app, /onOpen=\{setDetailTransaction\}/);
 assert.match(app, /<FinanceDocumentDrop properties=\{properties\} selectedProperty=\{normalizedSelectedProperty\} availableLabels=\{availableLabels\}/);
 assert.match(app, /<dt>Angelegt von<\/dt><dd><span className="audit-user">/);
 assert.match(app, /api<\{ notifications: AuditNotification\[\] \}>\('\/notifications'\)/);
-assert.match(app, /\/notifications\/\$\{notification\.id\}\/read/);
+assert.match(app, /\/notifications\/\$\{id\}\/read/);
 assert.match(app, /read \? 'POST' : 'DELETE'/);
 assert.match(app, /title=\{notification\.read_at === null \? 'Als gelesen markieren' : 'Als ungelesen markieren'\} aria-label=\{notification\.read_at === null \? 'Als gelesen markieren' : 'Als ungelesen markieren'\}/);
 assert.match(app, /className="icon-button notification-read-toggle"[\s\S]*?<Icon name=\{notification\.read_at === null \? 'eyeOff' : 'eye'\} \/><\/button><button type="button" className="notification-item"[^>]*onClick=\{\(\) => void openNotification\(notification\)\}/);
