@@ -6,7 +6,7 @@ Responsive Finanzübersicht für Ferienwohnungen. Das Frontend wird als statisch
 
 - PHP 8.1+ mit `pdo_mysql`, `fileinfo`, `mbstring` und `curl`
 - MySQL 8+
-- Node.js 20+ und npm nur für Entwicklung und Frontend-Build
+- Node.js ^20.19.0 oder >=22.12.0 und npm nur für Entwicklung und Frontend-Build
 
 ## Lokal starten
 
