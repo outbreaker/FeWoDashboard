@@ -58,6 +58,7 @@ $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_
 $db->exec('CREATE TABLE audit_events (id INTEGER PRIMARY KEY, tenant_id INTEGER, property_id INTEGER, actor_user_id INTEGER, entity_type TEXT, entity_id INTEGER, action TEXT, created_at TEXT)');
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sqlite.sql'));
+$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/041_notification_preferences.sqlite.sql'));
 $assert('Authenticated user can save a push subscription', save_push_subscription($db, 1, 11, $parsedSubscription), true);
 $updated = $parsedSubscription;
 $updated['auth'] = $base64url(str_repeat("\x03", 16));
