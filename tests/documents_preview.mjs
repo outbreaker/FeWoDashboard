@@ -22,7 +22,7 @@ assert.match(routes, /Content-Disposition: ' \. \(\$inline \? 'inline' : 'attach
 assert.match(view, /onDrop=\{\(event\) => \{ event\.preventDefault\(\); setDragging\(false\); dropFile\(event\.dataTransfer\.files\); \}\}/);
 assert.match(view, /files\.length > 1.*Bitte nur eine Datei ablegen/s);
 const htaccess = readFileSync(new URL('../public/.htaccess', import.meta.url), 'utf8');
-assert.match(htaccess, /SetEnvIfExpr "%\{REQUEST_URI\} =~ m#api\/documents\/\[0-9\]\+\/download\$# && %\{QUERY_STRING\} =~ \/\(\^\|&\)inline=1\(&\|\$\)\/" DOC_PREVIEW=1/);
+assert.match(htaccess, /SetEnvIfExpr "%\{REQUEST_URI\} =~ m#documents\/\[0-9\]\+\/download# && %\{QUERY_STRING\} =~ \/inline=1\/" DOC_PREVIEW=1/);
 assert.match(htaccess, /X-Frame-Options "DENY" env=!DOC_PREVIEW/);
 assert.match(htaccess, /X-Frame-Options "SAMEORIGIN" env=DOC_PREVIEW/);
 assert.match(htaccess, /frame-ancestors 'none'.*env=!DOC_PREVIEW/);

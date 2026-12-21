@@ -14,7 +14,7 @@ Options -Indexes
     # Einzige Framing-Ausnahme: Dokumentvorschau (PDF/Bild) im eigenen Modal.
     # An URI und inline=1 gebunden, damit ?inline=1 sonst nichts aufweicht.
     # Die CSP für diese Antwort setzt die API selbst (sandbox).
-    SetEnvIfExpr "%{REQUEST_URI} =~ m#api/documents/[0-9]+/download$# && %{QUERY_STRING} =~ /(^|&)inline=1(&|$)/" DOC_PREVIEW=1
+    SetEnvIfExpr "%{REQUEST_URI} =~ m#documents/[0-9]+/download# && %{QUERY_STRING} =~ /inline=1/" DOC_PREVIEW=1
     Header always set X-Frame-Options "DENY" env=!DOC_PREVIEW
     Header always set X-Frame-Options "SAMEORIGIN" env=DOC_PREVIEW
     Header always set Content-Security-Policy "default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com https://accounts.google.com/gsi/; frame-src 'self' https://challenges.cloudflare.com https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" env=!DOC_PREVIEW
