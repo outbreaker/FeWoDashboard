@@ -94,5 +94,7 @@ assert.match(workspace, /setLabelRefresh\(\(current\) => current \+ 1\);/);
 assert.match(styles, /@media \(max-width: 760px\) \{[\s\S]*?\.transaction-category-select, \.transaction-bulk-field select, \.transaction-bulk-field input \{ font-size: 16px; \}/);
 assert.match(styles, /\.transaction-checkbox-label \{ display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px;/);
 assert.equal((table.match(/className="transaction-checkbox-label"/g) ?? []).length, 2);
+// Checkbox-Zelle bleibt Tabellenzelle, sonst steht sie über dem Eintrag.
+assert.match(styles, /\.transaction-table td\.transaction-select-column \{ display: table-cell; vertical-align: middle; \}/);
 
 console.log('Finance inline category and bulk action checks passed.');
