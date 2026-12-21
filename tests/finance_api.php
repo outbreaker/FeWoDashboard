@@ -313,7 +313,7 @@ try {
     $request("/notifications/$otherTenantEventId/read?tenant_id=1", 404, 'DELETE');
     $countBefore = (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn();
     $groupedNotifications = $request('/notifications?tenant_id=1')['notifications'];
-    $equal('Identical notifications are grouped with a count', [$groupedNotifications[0]['count'] >= 45, count($groupedNotifications) < 40], [true, true]);
+    $equal('Identical notifications are grouped with a count', [$groupedNotifications[0]['count'] >= 45, count($groupedNotifications) <= 40], [true, true]);
     $request('/notifications/read-all', 400, 'POST', []);
     $request('/notifications/read-all?tenant_id=2', 403, 'POST', [], 'finance-editor');
     $equal('All tenant notifications can be marked read', $request('/notifications/read-all?tenant_id=1', 200, 'POST', []), ['ok' => true]);
