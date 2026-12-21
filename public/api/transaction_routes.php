@@ -400,6 +400,41 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         }
         $db->beginTransaction();
         try {
+            // Mit Bulk-/Inline-Updates serialisieren (gleicher Lifecycle-
+            // und Zeilen-Lock), damit ein veraltetes Edit-Formular eine
+            // parallele Kategorie-/Label-Änderung nicht still überschreibt.
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
+            $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $currentQuery = $db->prepare('SELECT property_id, category FROM transactions WHERE id = ?' . $lock);
+            $currentQuery->execute([$transactionId]);
+            $current = $currentQuery->fetch();
+            if ($current === false) {
+                throw new DomainException('Eintrag nicht gefunden.', 404);
+            }
+            require_property_access($db, $user, (int)$current['property_id'], 'edit');
+            if ((int)$current['property_id'] !== (int)$existingPropertyId) {
+                throw new DomainException('Der Eintrag wurde zwischenzeitlich geändert. Bitte erneut laden.', 409);
+            }
+            // Optimistische Prüfung: Das Edit-Formular sendet Kategorie und
+            // Labels, die es geladen hat. Weichen sie ab, war parallel ein
+            // Inline-/Bulk-Update aktiv – nicht still überschreiben.
+            if (array_key_exists('expected_category', $input)
+                && (!is_string($input['expected_category']) || $input['expected_category'] !== (string)$current['category'])) {
+                throw new DomainException('Der Eintrag wurde zwischenzeitlich geändert. Bitte erneut laden.', 409);
+            }
+            if (array_key_exists('expected_labels', $input)) {
+                $expectedLabels = transaction_input_labels(['labels' => $input['expected_labels']], $existingLabels) ?? [];
+                $currentLabelsQuery = $db->prepare('SELECT label FROM transaction_labels WHERE transaction_id = ? ORDER BY position, label' . $lock);
+                $currentLabelsQuery->execute([$transactionId]);
+                $normalize = static function (array $values): array {
+                    $normalized = array_map('mb_strtolower', $values);
+                    sort($normalized);
+                    return $normalized;
+                };
+                if ($normalize($expectedLabels) !== $normalize($currentLabelsQuery->fetchAll(PDO::FETCH_COLUMN))) {
+                    throw new DomainException('Der Eintrag wurde zwischenzeitlich geändert. Bitte erneut laden.', 409);
+                }
+            }
             $update = $db->prepare('UPDATE transactions SET property_id = ?, kind = ?, category = ?, label = COALESCE(?, label), amount = ?, transaction_date = ?, description = ? WHERE id = ?');
             $update->execute([$propertyId, $kind, $category, $label, $amount, $date, $description, $transactionId]);
             if ($labels !== null) {

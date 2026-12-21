@@ -482,6 +482,9 @@ export default function Workspace({ user, onLogout, invitationCode }: { user: Us
       await api(editingTransaction ? `/transactions/${editingTransaction.id}` : '/transactions', editingTransaction ? 'PUT' : 'POST', {
         property_id: Number(form.get('property_id')), kind: transactionKind, category: form.get('category'),
         labels: form.getAll('labels'), amount: Number(form.get('amount')), transaction_date: form.get('transaction_date'), description: form.get('description'),
+        // Geladene Kategorie/Labels mitsenden: Der Server lehnt mit 409 ab,
+        // wenn parallel ein Inline-/Bulk-Update dazwischenkam.
+        ...(editingTransaction ? { expected_category: editingTransaction.category, expected_labels: editingTransaction.labels } : {}),
       });
       setShowTransactionForm(false);
       setEditingTransaction(null);

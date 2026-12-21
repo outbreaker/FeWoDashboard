@@ -568,6 +568,12 @@ try {
     $equal('Cross-tenant bulk selection changes nothing', $request("/transactions?transaction_id=$bulkForeignId&tenant_id=2")['transactions'][0]['labels'], []);
     $request("/transactions/$bulkForeignId?tenant_id=2", 200, 'DELETE');
     $db->exec('DELETE FROM tenant_memberships WHERE tenant_id = 2 AND user_id = 1');
+    // Copilot-Review #221: Veraltetes Edit-Formular (PUT) darf ein
+    // Inline-/Bulk-Update nicht still überschreiben.
+    $stalePut = ['property_id' => 1, 'kind' => 'expense', 'category' => 'Internet', 'amount' => 11, 'transaction_date' => $bulkDate, 'description' => '', 'labels' => ['Bestand', 'Neu', 'Altes Label'], 'expected_category' => 'Strom', 'expected_labels' => ['Bestand', 'Neu', 'Altes Label']];
+    $request("/transactions/$bulkFirstId?tenant_id=1", 409, 'PUT', $stalePut);
+    $equal('Stale modal edit does not overwrite the bulk category', $request("/transactions?transaction_id=$bulkFirstId")['transactions'][0]['category'], 'Wasser');
+    $equal('Modal edit with current expected values succeeds', $request("/transactions/$bulkFirstId?tenant_id=1", 200, 'PUT', [...$stalePut, 'expected_category' => 'Wasser']), ['ok' => true]);
     foreach ([$bulkFirstId, $bulkSecondId, $bulkFullId, $bulkIncomeId] as $bulkCleanupId) {
         $request("/transactions/$bulkCleanupId", 200, 'DELETE');
     }
