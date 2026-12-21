@@ -200,6 +200,11 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
         $pushEventIds = [];
         $db->beginTransaction();
         try {
+            // Gleicher Lifecycle-Lock wie bei Mitgliedschaftsänderungen
+            // (tenant_routes.php): So kann eine Rolle nicht zwischen
+            // Berechtigungsprüfung unter Sperre und den Schreibzugriffen
+            // entzogen oder herabgestuft werden.
+            $db->exec('UPDATE admin_bootstrap_lock SET id = id WHERE id = 1');
             $lock = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
             $locked = $db->prepare("SELECT t.id, t.property_id, t.kind, t.category, p.tenant_id FROM transactions t JOIN properties p ON p.id = t.property_id WHERE t.id IN ({$placeholders}){$lock}");
             $locked->execute($ids);
@@ -239,7 +244,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             // Alle Änderungen erst vollständig berechnen, damit ein
             // Label-Limit die ganze Auswahl zurückrollt statt nur einen Teil.
             $updates = [];
-            $canonicalByProperty = [];
+            $canonicalByTenant = [];
             foreach ($transactions as $transaction) {
                 $transactionId = (int)$transaction['id'];
                 $propertyId = (int)$transaction['property_id'];
@@ -247,11 +252,12 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
                 $mergedLabels = null;
                 if ($addLabels !== []) {
                     $mergedLabels = $existingLabels;
-                    // Kanonische Schreibweise hängt nur am Mandanten der
-                    // Ferienwohnung: pro property_id cachen statt pro Eintrag
-                    // unter Lock erneut abzufragen (N+1).
-                    $canonicalByProperty[$propertyId] ??= canonical_tenant_labels($db, $propertyId, $addLabels);
-                    foreach ($canonicalByProperty[$propertyId] as $label) {
+                    // Kanonische Schreibweise hängt nur am Mandanten:
+                    // pro tenant_id cachen statt pro Eintrag oder
+                    // Ferienwohnung unter Lock erneut abzufragen (N+1).
+                    $tenantId = (int)$transaction['tenant_id'];
+                    $canonicalByTenant[$tenantId] ??= canonical_tenant_labels($db, $propertyId, $addLabels);
+                    foreach ($canonicalByTenant[$tenantId] as $label) {
                         if (!in_array(mb_strtolower($label), array_map('mb_strtolower', $mergedLabels), true)) {
                             $mergedLabels[] = $label;
                         }
