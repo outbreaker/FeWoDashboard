@@ -42,6 +42,7 @@ export interface Transaction {
   description: string;
   document_id: number | null;
   document_name: string | null;
+  document_mime_type: string | null;
   created_by_name: string;
   created_by_avatar_key: string | null;
 }

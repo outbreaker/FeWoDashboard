@@ -4,20 +4,28 @@ import { readFileSync } from 'node:fs';
 const view = readFileSync(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const htaccess = readFileSync(new URL('../public/.htaccess', import.meta.url), 'utf8');
+const preview = readFileSync(new URL('../src/features/DocumentPreview.tsx', import.meta.url), 'utf8');
+const workspace = readFileSync(new URL('../src/Workspace.tsx', import.meta.url), 'utf8');
 const routes = readFileSync(new URL('../public/api/document_routes.php', import.meta.url), 'utf8');
 
 // Vorschau: PDF als object, Bilder als img, beides über inline=1; Office ohne Vorschau.
-assert.match(view, /fetch\(apiUrl\(`\/documents\/\$\{document\.id\}\/download\?inline=1`\), \{ credentials: 'same-origin' \}\)/);
-assert.match(view, /URL\.createObjectURL\(await response\.blob\(\)\)/);
-assert.match(view, /URL\.revokeObjectURL\(objectUrl\)/);
-assert.match(view, /<object className="document-preview" data=\{url\} type="application\/pdf"/);
+assert.match(preview, /fetch\(apiUrl\(`\/documents\/\$\{documentId\}\/download\?inline=1`\), \{ credentials: 'same-origin' \}\)/);
+assert.match(preview, /URL\.createObjectURL\(await response\.blob\(\)\)/);
+assert.match(preview, /URL\.revokeObjectURL\(objectUrl\)/);
+assert.match(preview, /<object className="document-preview" data=\{url\} type="application\/pdf"/);
 assert.match(htaccess, /object-src blob:/);
-assert.match(view, /<img className="document-preview-image" src=\{url\}/);
-assert.match(view, /<DocumentPreview key=\{detailDocument\.id\} document=\{detailDocument\} \/>/);
-assert.match(view, /Für dieses Format gibt es keine Vorschau/);
+assert.match(preview, /<img className="document-preview-image" src=\{url\}/);
+assert.match(view, /documentId=\{detailDocument\.id\} documentName=\{detailDocument\.original_name\} mimeType=\{detailDocument\.mime_type\}/);
+assert.match(preview, /Für dieses Format gibt es keine Vorschau/);
 assert.match(view, /className="document-modal"/);
 assert.match(styles, /\.document-modal \{ width: min\(860px, 100%\); \}/);
 assert.match(styles, /\.document-preview \{[^}]*height: min\(65vh, 720px\)/);
+
+// Vorschau lädt erst per Button, auch in Einnahmen & Ausgaben.
+assert.match(preview, /const \[requested, setRequested\] = useState\(false\);/);
+assert.match(preview, /if \(!requested \|\| !previewable\) return;/);
+assert.match(preview, />Dokument anzeigen<\/button>/);
+assert.match(workspace, /mimeType=\{detailTransaction\.document_mime_type\}/);
 
 // Backend: inline nur für PDF/JPG/PNG, sonst attachment, immer nosniff.
 assert.match(routes, /\$inline = \$queryInt\('inline'\) === 1\s+&& in_array\(\$document\['mime_type'\], \['application\/pdf', 'image\/jpeg', 'image\/png'\], true\);/);
