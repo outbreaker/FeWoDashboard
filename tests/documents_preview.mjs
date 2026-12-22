@@ -24,7 +24,8 @@ assert.match(styles, /\.document-preview \{[^}]*height: min\(65vh, 720px\)/);
 // Vorschau lädt erst per Button-Klick, auch in Einnahmen & Ausgaben.
 assert.match(preview, /const \[requested, setRequested\] = useState\(false\);/);
 assert.match(preview, /if \(!requested \|\| !previewable\) return;/);
-assert.match(preview, />Dokument anzeigen<\/button>/);
+assert.match(preview, /className="document-preview-toggle" aria-expanded="false"/);
+assert.match(preview, /<span>Dokument anzeigen<\/span>/);
 assert.match(workspace, /mimeType=\{detailTransaction\.document_mime_type\}/);
 
 // Backend: inline nur für PDF/JPG/PNG, sonst attachment, immer nosniff.

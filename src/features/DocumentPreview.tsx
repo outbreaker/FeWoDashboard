@@ -24,7 +24,7 @@ export default function DocumentPreview({ documentId, documentName, mimeType }: 
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [documentId, previewable, requested]);
   if (!requested) {
-    return <div className="feature-actions transaction-detail-actions"><button type="button" className="button button-light" onClick={() => setRequested(true)}>Dokument anzeigen</button></div>;
+    return <button type="button" className="document-preview-toggle" aria-expanded="false" onClick={() => setRequested(true)}><span>Dokument anzeigen</span><span className="document-preview-chevron" aria-hidden="true">▾</span></button>;
   }
   if (!previewable) return <p className="feature-note">Für dieses Format gibt es keine Vorschau – bitte herunterladen.</p>;
   if (failed) return <p className="feature-note">Vorschau konnte nicht geladen werden – bitte herunterladen.</p>;
