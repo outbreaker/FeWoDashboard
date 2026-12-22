@@ -145,9 +145,14 @@ send_notification_emails($pendingMail, static function (string $to, string $subj
 });
 $assert('Notification email uses the configured sender', $sentMail, [['user2@example.invalid', 'FeWoDashboard: neue Aktivität', "From: dashboard@example.invalid\r\nContent-Type: text/plain; charset=UTF-8\r\n"]]);
 $sentMail = [];
+$mailLog = tempnam(sys_get_temp_dir(), 'mail-log-');
+$previousErrorLog = ini_set('error_log', $mailLog);
 putenv('APP_MAIL_FROM=not-an-email');
 send_notification_emails($pendingMail, static function () use (&$sentMail): bool { $sentMail[] = true; return true; });
 $assert('Invalid sender configuration sends nothing at all', $sentMail, []);
+$assert('Invalid sender configuration is logged', str_contains((string)file_get_contents($mailLog), 'Notification email configuration is invalid.'), true);
+ini_set('error_log', $previousErrorLog === false ? '' : $previousErrorLog);
+unlink($mailLog);
 putenv('APP_MAIL_FROM=dashboard@example.invalid');
 $mailAttempts = 0;
 send_notification_emails($pendingMail, static function () use (&$mailAttempts): bool { $mailAttempts++; return false; });
