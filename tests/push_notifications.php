@@ -147,7 +147,7 @@ $assert('Notification email uses the configured sender', $sentMail, [['user2@exa
 $sentMail = [];
 putenv('APP_MAIL_FROM=not-an-email');
 send_notification_emails($pendingMail, static function () use (&$sentMail): bool { $sentMail[] = true; return true; });
-$assert('Invalid sender configuration sends nothing', $sentMail, []);
+$assert('Invalid sender configuration sends nothing at all', $sentMail, []);
 putenv('APP_MAIL_FROM=dashboard@example.invalid');
 $mailAttempts = 0;
 send_notification_emails($pendingMail, static function () use (&$mailAttempts): bool { $mailAttempts++; return false; });
