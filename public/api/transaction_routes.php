@@ -63,7 +63,7 @@ function handle_transaction_list_routes(string $path, string $method, PDO $db, a
         }
         $query = "SELECT t.id, t.property_id, p.name AS property_name, t.kind, t.category, t.label, t.amount, t.transaction_date, t.description,
             u.name AS created_by_name, u.avatar_key AS created_by_avatar_key,
-            d.id AS document_id, d.original_name AS document_name
+            d.id AS document_id, d.original_name AS document_name, d.mime_type AS document_mime_type
             FROM transactions t JOIN properties p ON p.id = t.property_id JOIN users u ON u.id = t.user_id
             LEFT JOIN document_transactions dt ON dt.transaction_id = t.id
             LEFT JOIN documents d ON d.id = dt.document_id AND d.property_id = t.property_id

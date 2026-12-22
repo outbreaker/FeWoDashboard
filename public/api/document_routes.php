@@ -191,10 +191,20 @@ function handle_document_routes(string $path, string $method, PDO $db, array $us
         if (!is_file($file)) {
             respond(['error' => 'Dokumentendatei wurde nicht gefunden.'], 404);
         }
+        // Vorschau nur für Formate, die der Browser gefahrlos inline rendert;
+        // Office-Dateien bleiben Download. nosniff verhindert MIME-Sniffing.
+        $inline = $queryInt('inline') === 1
+            && in_array($document['mime_type'], ['application/pdf', 'image/jpeg', 'image/png'], true);
         header('Content-Type: ' . $document['mime_type']);
         header('Content-Length: ' . filesize($file));
-        header('Content-Disposition: attachment; filename="download"; filename*=UTF-8\'\'' . rawurlencode((string)$document['original_name']));
+        header('X-Content-Type-Options: nosniff');
+        if ($inline) {
+            // Hochgeladene PDFs können Skripte enthalten; Sandbox neutralisiert sie.
+            header("Content-Security-Policy: default-src 'none'; sandbox");
+        }
+        header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="download"; filename*=UTF-8\'\'' . rawurlencode((string)$document['original_name']));
         header('Cache-Control: private, no-store');
+        session_write_close();
         readfile($file);
         exit;
     }

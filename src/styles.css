@@ -450,10 +450,19 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .calendar-block-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-top: 20px; }
 .calendar-block-form label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; }
 .calendar-block-form input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
-.document-upload-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
+.document-upload-form { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: end; }
 .document-upload-form > button { height: 39px; }
 .document-upload-form select, .document-upload-form input { min-width: 0; max-width: 100%; }
 .document-upload-form label { min-width: 0; }
+.document-drop-overlay { position: absolute; inset: -6px; z-index: 5; display: grid; place-content: center; gap: 6px; text-align: center; border: 2px dashed #50694c; border-radius: 12px; background: rgba(232, 238, 228, .94); color: #33473a; pointer-events: none; }
+.document-drop-overlay strong { font-size: 16px; }
+.document-drop-overlay span { font-size: 12px; }
+.document-modal { width: min(860px, 100%); }
+.document-preview-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.document-preview-toggle:hover { border-color: currentColor; }
+.document-preview-chevron { font-size: 1.1em; line-height: 1; }
+.document-preview { width: 100%; height: min(65vh, 720px); margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.document-preview-image { display: block; max-width: 100%; max-height: 65vh; margin: 16px auto 0; border: 1px solid var(--line); border-radius: 8px; }
 .settings-intro { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .settings-form label { min-width: 0; }

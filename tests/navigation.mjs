@@ -69,7 +69,7 @@ assert.match(authScreen, /setVerificationEmail\(email\)/);
 const securityHeaders = await readFile(new URL('../public/.htaccess', import.meta.url), 'utf8');
 assert.match(securityHeaders, /script-src 'self' https:\/\/challenges\.cloudflare\.com/);
 assert.match(securityHeaders, /connect-src 'self' https:\/\/challenges\.cloudflare\.com/);
-assert.match(securityHeaders, /frame-src 'self' https:\/\/challenges\.cloudflare\.com/);
+assert.match(securityHeaders, /frame-src 'self' blob: https:\/\/challenges\.cloudflare\.com/);
 assert.match(authScreen, /oauthStartUrl\(provider, true\)/);
 assert.match(authScreen, /oauthStartUrl\(provider\)/);
 

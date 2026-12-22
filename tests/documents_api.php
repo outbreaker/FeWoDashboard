@@ -54,13 +54,15 @@ try {
         usleep(20000);
     }
     if (!$ready) throw new RuntimeException('API server did not become ready');
-    $request = static function (string $path, int $status = 200, string $method = 'GET', string $body = '', string $type = 'application/json', string $session = 'documents-owner', string $csrf = 'fixture-csrf', bool $json = true) use ($address): mixed {
+    $lastHeaders = [];
+    $request = static function (string $path, int $status = 200, string $method = 'GET', string $body = '', string $type = 'application/json', string $session = 'documents-owner', string $csrf = 'fixture-csrf', bool $json = true) use ($address, &$lastHeaders): mixed {
         $context = stream_context_create(['http' => [
             'header' => "Cookie: PHPSESSID=$session\r\nContent-Type: $type\r\nX-CSRF-Token: $csrf\r\n",
             'method' => $method, 'content' => $body, 'timeout' => 10, 'ignore_errors' => true,
         ]]);
         $response = file_get_contents('http://' . $address . '/api' . $path, false, $context);
         $headers = function_exists('http_get_last_response_headers') ? http_get_last_response_headers() : $http_response_header;
+        $lastHeaders = $headers ?? [];
         if ($response === false || !str_contains($headers[0] ?? '', " $status ")) {
             throw new RuntimeException("Unexpected response for $path: " . ($headers[0] ?? 'none') . ' ' . $response);
         }
@@ -87,6 +89,9 @@ try {
     $equal('Document upload creates a tenant audit event', (int)$db->query("SELECT COUNT(*) FROM audit_events WHERE entity_type = 'document' AND entity_id = $id AND actor_user_id = 1")->fetchColumn(), 1);
     $equal('New file is stored in tenant/property directories', str_starts_with($key, 'tenant-1/property-1/'), true);
     $equal('Uploaded document can be downloaded', $request("/documents/$id/download", json: false), $pdf);
+    $equal('Download stays attachment', (bool)preg_grep('/^Content-Disposition: attachment;/i', $lastHeaders), true);
+    $equal('PDF preview returns the file inline', $request("/documents/$id/download?inline=1", json: false), $pdf);
+    $equal('PDF preview is inline with nosniff', [(bool)preg_grep('/^Content-Disposition: inline;/i', $lastHeaders), (bool)preg_grep('/^X-Content-Type-Options: nosniff$/i', $lastHeaders)], [true, true]);
     $equal('No marker before booking', $request('/documents')['documents'][0]['transaction_kind'], null);
     $equal('Repeated and renamed upload returns existing ID', $upload($pdf, 'renamed.pdf', status: 200)['id'], $id);
     $equal('Only one file after duplicate upload', count(glob($directory . '/documents/tenant-1/property-1/*')), 1);
@@ -117,6 +122,9 @@ try {
     $request('/transactions?property_id=2', 403, session: 'documents-reader');
     $request("/documents/$id/download?tenant_id=1", 200, session: 'documents-reader', json: false);
     $request("/documents/{$other['id']}/download", 404, session: 'documents-reader');
+    $request("/documents/{$other['id']}/download?inline=1", 404, session: 'documents-reader');
+    $request("/documents/$id/download?inline=0", json: false);
+    $equal('inline=0 stays attachment', (bool)preg_grep('/^Content-Disposition: attachment;/i', $lastHeaders), true);
     $updated = array_merge($transaction, ['amount' => 50, 'transaction_date' => '2026-11-02', 'description' => 'Korrigiert']);
     $request("/transactions/{$booking['id']}", 200, 'PUT', json_encode($updated));
     $updatedDocument = $request('/documents?property_id=1')['documents'][0];
@@ -159,6 +167,8 @@ try {
     $office = $upload((string)file_get_contents($directory . '/office.zip'), 'document.docx');
     $equal('Office ZIP MIME type is accepted', $office['duplicate'], false);
     $equal('Office download has canonical MIME type', $db->query('SELECT mime_type FROM documents WHERE id = ' . $office['id'])->fetchColumn(), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    $request("/documents/{$office['id']}/download?inline=1", json: false);
+    $equal('Office preview request stays attachment', (bool)preg_grep('/^Content-Disposition: attachment;/i', $lastHeaders), true);
     $exactLimit = str_pad("%PDF-1.4\n", 10 * 1024 * 1024, 'x');
     $large = $upload($exactLimit);
     $equal('Exactly 10 MB is accepted', $large['duplicate'], false);
