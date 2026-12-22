@@ -6,7 +6,7 @@ const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8
 const htaccess = readFileSync(new URL('../public/.htaccess', import.meta.url), 'utf8');
 const routes = readFileSync(new URL('../public/api/document_routes.php', import.meta.url), 'utf8');
 
-// Vorschau: PDF im iframe, Bilder als img, beides über inline=1; Office ohne Vorschau.
+// Vorschau: PDF als object, Bilder als img, beides über inline=1; Office ohne Vorschau.
 assert.match(view, /fetch\(apiUrl\(`\/documents\/\$\{document\.id\}\/download\?inline=1`\), \{ credentials: 'same-origin' \}\)/);
 assert.match(view, /URL\.createObjectURL\(await response\.blob\(\)\)/);
 assert.match(view, /URL\.revokeObjectURL\(objectUrl\)/);
