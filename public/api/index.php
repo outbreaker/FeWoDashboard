@@ -921,22 +921,24 @@ try {
             ORDER BY e.created_at DESC, e.id DESC LIMIT 200');
         $notifications->execute($type === 'all' ? [$userId, $selectedTenantId, $userId] : [$userId, $selectedTenantId, $userId, $type]);
         $grouped = [];
+        $activeGroupByKey = [];
         foreach ($notifications->fetchAll() as $row) {
             $key = implode('|', [$row['actor_user_id'], $row['entity_type'], $row['action'], $row['property_id']]);
-            $last = $grouped === [] ? null : $grouped[array_key_last($grouped)];
-            if ($last !== null && $last['_key'] === $key && strtotime($last['created_at']) - strtotime($row['created_at']) <= 600) {
-                $i = array_key_last($grouped);
+            $i = $activeGroupByKey[$key] ?? null;
+            if ($i !== null && $grouped[$i]['_last_at'] - strtotime($row['created_at']) <= 600) {
                 $grouped[$i]['count']++;
                 $grouped[$i]['ids'][] = (int)$row['id'];
+                $grouped[$i]['_last_at'] = strtotime($row['created_at']);
                 if ($row['read_at'] === null) $grouped[$i]['read_at'] = null;
                 continue;
             }
             $row['id'] = (int)$row['id']; $row['entity_id'] = (int)$row['entity_id']; $row['property_id'] = (int)$row['property_id'];
-            $row['count'] = 1; $row['ids'] = [(int)$row['id']]; $row['_key'] = $key;
+            $row['count'] = 1; $row['ids'] = [(int)$row['id']]; $row['_last_at'] = strtotime($row['created_at']);
+            $activeGroupByKey[$key] = count($grouped);
             $grouped[] = $row;
-            if (count($grouped) >= 40) break;
         }
-        foreach ($grouped as &$row) unset($row['_key'], $row['actor_user_id']);
+        $grouped = array_slice($grouped, 0, 40);
+        foreach ($grouped as &$row) unset($row['_last_at'], $row['actor_user_id']);
         respond(['notifications' => $grouped]);
     }
 

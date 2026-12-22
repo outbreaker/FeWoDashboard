@@ -18,12 +18,40 @@ function record_audit_event(PDO $db, int $actorUserId, int $propertyId, string $
         JOIN notification_preferences pref ON pref.user_id = u.id AND pref.tenant_id = m.tenant_id AND pref.entity_type = ? AND pref.email_enabled = 1
         WHERE m.tenant_id = ? AND m.user_id <> ? AND u.account_status = \'active\'');
     $recipients->execute([$entityType, (int)$tenantId, $actorUserId]);
-    foreach ($recipients->fetchAll(PDO::FETCH_COLUMN) as $email) {
-        @mail((string)$email, 'FeWoDashboard: neue Aktivität', "Es gibt eine neue Änderung ({$entityType}: {$action}) in einer Ferienwohnung.", ['Content-Type' => 'text/plain; charset=UTF-8']);
+    // Collect only: callers schedule delivery after their transaction commits,
+    // so a rollback never sends mail for a change that does not exist.
+    $emails = $recipients->fetchAll(PDO::FETCH_COLUMN);
+    if ($emails !== []) {
+        $GLOBALS['pending_notification_emails'][] = ['emails' => $emails, 'entity_type' => $entityType, 'action' => $action];
     }
     if (push_configuration() !== null) {
         enqueue_push_notification($db, $eventId);
         return $eventId;
     }
     return null;
+}
+
+/** Send queued notification emails; call only after the write transaction committed. */
+function schedule_notification_email_delivery(): void
+{
+    if (empty($GLOBALS['pending_notification_emails']) || !empty($GLOBALS['notification_email_scheduled'])) {
+        return;
+    }
+    $GLOBALS['notification_email_scheduled'] = true;
+    $pending = $GLOBALS['pending_notification_emails'];
+    $GLOBALS['pending_notification_emails'] = [];
+    register_shutdown_function(static function () use ($pending): void {
+        ignore_user_abort(true);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        foreach ($pending as $item) {
+            foreach ($item['emails'] as $email) {
+                @mail((string)$email, 'FeWoDashboard: neue Aktivität', "Es gibt eine neue Änderung ({$item['entity_type']}: {$item['action']}) in einer Ferienwohnung.", ['Content-Type' => 'text/plain; charset=UTF-8']);
+            }
+        }
+    });
 }

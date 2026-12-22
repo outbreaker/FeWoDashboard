@@ -75,3 +75,5 @@ console.log('Finance document upload, crop, and progress UI checks passed.');
 assert.match(app, /notificationFilter/, 'notifications can be filtered by type');
 assert.match(app, /notification\.count > 1/, 'grouped notifications show their count');
 assert.match(app, /\/notifications\/preferences/, 'channel preferences are loaded and saved');
+assert.match(app, /\/notifications\?type=\$\{type\}/, 'notification type filter is requested from the API');
+assert.match(app, /tenantScope\.current === tenantId/, 'notification preferences are guarded against tenant switches');
