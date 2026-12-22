@@ -176,7 +176,7 @@ function DocumentPreview({ document }: { document: DocumentRecord }) {
   if (failed) return <p className="feature-note">Vorschau konnte nicht geladen werden – bitte herunterladen.</p>;
   if (!url) return <p className="feature-note" role="status">Vorschau wird geladen …</p>;
   return document.mime_type === 'application/pdf'
-    ? <iframe className="document-preview" sandbox="" src={url} title={`Vorschau: ${document.original_name}`} />
+    ? <iframe className="document-preview" sandbox="allow-scripts" src={url} title={`Vorschau: ${document.original_name}`} />
     : <img className="document-preview-image" src={url} alt={`Vorschau: ${document.original_name}`} onError={() => setFailed(true)} />;
 }
 

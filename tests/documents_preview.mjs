@@ -9,7 +9,7 @@ const routes = readFileSync(new URL('../public/api/document_routes.php', import.
 assert.match(view, /fetch\(apiUrl\(`\/documents\/\$\{document\.id\}\/download\?inline=1`\), \{ credentials: 'same-origin' \}\)/);
 assert.match(view, /URL\.createObjectURL\(await response\.blob\(\)\)/);
 assert.match(view, /URL\.revokeObjectURL\(objectUrl\)/);
-assert.match(view, /<iframe className="document-preview" sandbox="" src=\{url\}/);
+assert.match(view, /<iframe className="document-preview" sandbox="allow-scripts" src=\{url\}/);
 assert.match(view, /<img className="document-preview-image" src=\{url\}/);
 assert.match(view, /<DocumentPreview key=\{detailDocument\.id\} document=\{detailDocument\} \/>/);
 assert.match(view, /Für dieses Format gibt es keine Vorschau/);
