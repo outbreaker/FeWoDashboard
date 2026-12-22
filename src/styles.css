@@ -913,5 +913,12 @@ input::placeholder { color: #aeb7b0; }
 .notification-error { display: grid; gap: 6px; padding: 8px; font-size: 11px; }
 .notification-error p { margin: 0; color: var(--muted); }
 .notification-error button { justify-self: start; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); padding: 3px 9px; font-size: 11px; cursor: pointer; }
-.notification-prefs { display: grid; gap: 6px; font-size: 12px; }
-.notification-prefs fieldset { display: flex; gap: 12px; border: 1px solid var(--line); border-radius: 7px; margin: 0; padding: 6px 9px; }
+.notification-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.notification-settings fieldset { display: grid; align-content: start; gap: 10px; border: 1px solid var(--line); border-radius: 10px; margin: 0; padding: 14px; }
+.notification-settings legend { padding: 0 6px; font-size: 13px; font-weight: 700; }
+.notification-settings fieldset > p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.notification-settings label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.notification-settings input[type='checkbox'] { width: 18px; height: 18px; flex: 0 0 18px; margin: 1px 0 0; padding: 0; accent-color: var(--green); }
+.notification-settings label span { display: grid; gap: 2px; font-size: 12px; }
+.notification-settings label small { color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.45; }
+@media (max-width: 700px) { .notification-settings { grid-template-columns: minmax(0, 1fr); } }

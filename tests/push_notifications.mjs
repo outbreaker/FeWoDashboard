@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
-const [worker, client, control, api, vite, workflow, workspace, app, helpers, dockerfile, migration, readme, audit, workerScript, transactionRoutes, documentRoutes, queueMigration] = await Promise.all([
+const [worker, client, control, api, vite, workflow, workspace, app, helpers, dockerfile, migration, readme, audit, workerScript, transactionRoutes, documentRoutes, queueMigration, accountSettings, styles] = await Promise.all([
   readFile(new URL('../static/push-sw.js', import.meta.url), 'utf8'),
   readFile(new URL('../src/pushNotifications.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/PushNotificationControl.tsx', import.meta.url), 'utf8'),
@@ -20,6 +20,8 @@ const [worker, client, control, api, vite, workflow, workspace, app, helpers, do
   readFile(new URL('../public/api/transaction_routes.php', import.meta.url), 'utf8'),
   readFile(new URL('../public/api/document_routes.php', import.meta.url), 'utf8'),
   readFile(new URL('../database/migrations/034_push_notification_queue.sql', import.meta.url), 'utf8'),
+  readFile(new URL('../src/AccountSettings.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
 ]);
 
 assert.match(worker, /addEventListener\('push'/);
@@ -65,6 +67,16 @@ assert.match(workspace, /setFilteredNotificationsError\(null\); setFilteredNotif
 assert.match(workspace, /Erneut versuchen/, 'retry offered in the panel');
 assert.match(workspace, /setNotificationFilter\('all'\); setFilteredNotifications\(null\); setFilteredNotificationsError\(null\)/, 'tenant switch clears the filtered error');
 assert.match(workspace, /clearTenantPushNotifications\(selectedTenant/);
+// Kanal-Einstellungen gehören in die Benutzereinstellungen, nicht als
+// unverständliche Checkboxen in den Filter der Glocke.
+assert.doesNotMatch(workspace, /Kanäle|notification-prefs|toggleNotificationPrefs/, 'no channel settings in the notification panel');
+assert.match(workspace, /<AccountSettings[^>]+tenantId=\{canAccessTenantData \? selectedTenant : null\}/, 'settings receive the selected tenant');
+assert.match(accountSettings, /Wie möchtest du informiert werden\?/, 'channel settings live in account settings');
+assert.match(accountSettings, /Push-Benachrichtigung/, 'push option is labelled in full');
+assert.match(accountSettings, /An deine hinterlegte E-Mail-Adresse/, 'email option explains its target');
+assert.match(accountSettings, /Eigene Änderungen lösen keine Benachrichtigung an dich aus/, 'own changes are explained');
+assert.match(accountSettings, /api<\{ preferences: NotificationPreference\[\] \}>\('\/notifications\/preferences', 'PUT'/, 'settings save through the preferences API');
+assert.match(styles, /\.notification-settings input\[type='checkbox'\] \{ width: 18px; height: 18px;/, 'checkboxes keep a normal size');
 assert.doesNotMatch(workspace, /if \(document\.visibilityState !== 'visible'\) return/);
 assert.match(app, /disablePushNotifications\(\)/);
 assert.match(app, /currentPushSubscriptionEndpoint\(\)/);

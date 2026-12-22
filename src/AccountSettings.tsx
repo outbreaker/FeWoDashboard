@@ -1,5 +1,5 @@
 import { FormEvent, PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
-import { api, apiUrl } from './api';
+import { api, apiUrl, NotificationPreference } from './api';
 import PasswordInput from './PasswordInput';
 
 interface AccountData {
@@ -11,11 +11,13 @@ const CROP_SIZE = 240;
 const OUTPUT_SIZE = 512;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-export default function AccountSettings({ onError, avatarKey, userName, onAvatarChange }: {
+export default function AccountSettings({ onError, avatarKey, userName, onAvatarChange, tenantId, tenantName }: {
   onError: (message: string) => void;
   avatarKey: string | null;
   userName: string;
   onAvatarChange: (avatarKey: string | null) => void;
+  tenantId: number | null;
+  tenantName: string | null;
 }) {
   const [data, setData] = useState<AccountData | null>(null);
   const [cropBitmap, setCropBitmap] = useState<ImageBitmap | null>(null);
@@ -59,6 +61,44 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [passwordMessage, setPasswordMessage] = useState('');
+  const [notificationPrefs, setNotificationPrefs] = useState<NotificationPreference[] | null>(null);
+  const [notificationPrefsSaving, setNotificationPrefsSaving] = useState(false);
+  const [notificationPrefsMessage, setNotificationPrefsMessage] = useState('');
+  const notificationPrefsRequest = useRef(0);
+
+  useEffect(() => {
+    const requestId = ++notificationPrefsRequest.current;
+    setNotificationPrefs(null);
+    setNotificationPrefsMessage('');
+    if (tenantId === null) return;
+    api<{ preferences: NotificationPreference[] }>('/notifications/preferences')
+      .then((result) => { if (notificationPrefsRequest.current === requestId) setNotificationPrefs(result.preferences); })
+      .catch((issue: unknown) => { if (notificationPrefsRequest.current === requestId) onError(issue instanceof Error ? issue.message : 'Benachrichtigungseinstellungen konnten nicht geladen werden.'); });
+  }, [onError, tenantId]);
+
+  const saveNotificationPref = async (entityType: NotificationPreference['entity_type'], channel: 'push_enabled' | 'email_enabled', value: boolean) => {
+    if (!notificationPrefs || notificationPrefsSaving || tenantId === null) return;
+    const requestId = ++notificationPrefsRequest.current;
+    const previous = notificationPrefs;
+    const next = previous.map((pref) => pref.entity_type === entityType ? { ...pref, [channel]: value } : pref);
+    setNotificationPrefs(next);
+    setNotificationPrefsSaving(true);
+    setNotificationPrefsMessage('');
+    try {
+      const result = await api<{ preferences: NotificationPreference[] }>('/notifications/preferences', 'PUT', { preferences: next });
+      if (notificationPrefsRequest.current === requestId) {
+        setNotificationPrefs(result.preferences);
+        setNotificationPrefsMessage('Benachrichtigungseinstellung gespeichert.');
+      }
+    } catch (issue) {
+      if (notificationPrefsRequest.current === requestId) {
+        setNotificationPrefs(previous);
+        onError(issue instanceof Error ? issue.message : 'Benachrichtigungseinstellung konnte nicht gespeichert werden.');
+      }
+    } finally {
+      if (notificationPrefsRequest.current === requestId) setNotificationPrefsSaving(false);
+    }
+  };
 
   useEffect(() => {
     api<AccountData>('/account/google-email')
@@ -256,6 +296,24 @@ export default function AccountSettings({ onError, avatarKey, userName, onAvatar
         </div>
       </div>
       {avatarMessage && <p className="success-message" role="status">{avatarMessage}</p>}
+    </section>
+    <section className="panel feature-card">
+      <div className="panel-heading"><div><span className="eyebrow">BENACHRICHTIGUNGEN</span><h2>Wie möchtest du informiert werden?</h2></div></div>
+      {tenantId === null ? <p className="muted">Wähle zuerst einen Mandanten aus, für den du die Benachrichtigungen einstellen möchtest.</p> : !notificationPrefs ? <p className="muted">Lädt …</p> : <>
+        <p className="settings-intro">Diese Auswahl gilt für dich im Mandanten <strong>{tenantName}</strong>, wenn andere Mitglieder etwas ändern. Eigene Änderungen lösen keine Benachrichtigung an dich aus. Änderungen werden sofort gespeichert.</p>
+        <div className="notification-settings">
+          {notificationPrefs.map((pref) => {
+            const isFinance = pref.entity_type === 'transaction';
+            return <fieldset key={pref.entity_type}>
+              <legend>{isFinance ? 'Finanzeinträge' : 'Dokumente'}</legend>
+              <p>{isFinance ? 'Wenn Einnahmen oder Ausgaben angelegt, geändert oder gelöscht werden.' : 'Wenn Dokumente hochgeladen, geändert oder gelöscht werden.'}</p>
+              <label><input type="checkbox" checked={pref.push_enabled} disabled={notificationPrefsSaving} onChange={(event) => void saveNotificationPref(pref.entity_type, 'push_enabled', event.target.checked)} /><span><strong>Push-Benachrichtigung</strong><small>Auf Geräten, auf denen du Push für dieses Dashboard aktiviert hast.</small></span></label>
+              <label><input type="checkbox" checked={pref.email_enabled} disabled={notificationPrefsSaving} onChange={(event) => void saveNotificationPref(pref.entity_type, 'email_enabled', event.target.checked)} /><span><strong>E-Mail</strong><small>An deine hinterlegte E-Mail-Adresse.</small></span></label>
+            </fieldset>;
+          })}
+        </div>
+        {notificationPrefsMessage && <p className="success-message" role="status">{notificationPrefsMessage}</p>}
+      </>}
     </section>
     <section className="panel feature-card">
       <div className="panel-heading"><div><span className="eyebrow">ANMELDUNG</span><h2>Google-Anmeldung</h2></div></div>
