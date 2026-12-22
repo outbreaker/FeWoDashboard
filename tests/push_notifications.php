@@ -138,7 +138,7 @@ record_audit_event($db, 1, 1, 'transaction', 7, 'created');
 $assert('Email preference selects only opted-in members of the tenant and type', $GLOBALS['pending_notification_emails'][0]['emails'] ?? [], ['user2@example.invalid']);
 $auditSource = (string)file_get_contents(__DIR__ . '/../public/api/audit_helpers.php');
 $assert('Notification email uses the configured sender', str_contains($auditSource, "getenv('APP_MAIL_FROM')") && str_contains($auditSource, '"From: {$from}'), true);
-$assert('Notification email logs send failures', str_contains($auditSource, "error_log('Notification email could not be sent.')"), true);
+$assert('Notification email logs send failures instead of dropping them', str_contains($auditSource, "error_log('Notification email could not be sent.')"), true);
 $GLOBALS['pending_notification_emails'] = [];
 $db->exec('DELETE FROM notification_preferences');
 $db->exec("UPDATE users SET account_status = 'disabled' WHERE id = 3");
