@@ -48,9 +48,17 @@ function schedule_notification_email_delivery(): void
         if (function_exists('fastcgi_finish_request')) {
             fastcgi_finish_request();
         }
+        $from = getenv('APP_MAIL_FROM') ?: '';
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            error_log('Notification email configuration is invalid.');
+            return;
+        }
+        $headers = "From: {$from}\r\nContent-Type: text/plain; charset=UTF-8\r\n";
         foreach ($pending as $item) {
             foreach ($item['emails'] as $email) {
-                @mail((string)$email, 'FeWoDashboard: neue Aktivität', "Es gibt eine neue Änderung ({$item['entity_type']}: {$item['action']}) in einer Ferienwohnung.", ['Content-Type' => 'text/plain; charset=UTF-8']);
+                if (!@mail((string)$email, 'FeWoDashboard: neue Aktivität', "Es gibt eine neue Änderung ({$item['entity_type']}: {$item['action']}) in einer Ferienwohnung.", $headers)) {
+                    error_log('Notification email could not be sent.');
+                }
             }
         }
     });
