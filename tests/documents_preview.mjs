@@ -46,6 +46,8 @@ assert.match(view, /const transfer = new DataTransfer\(\);\s+transfer\.items\.ad
 assert.match(view, /!\/\\\.\(pdf\|jpe\?g\|png\|xlsx\|docx\)\$\/i\.test\(file\.name\)/);
 assert.match(view, /file\.size > 10 \* 1024 \* 1024/);
 assert.match(view, /document-upload-form\$\{dragging \? ' is-dragging' : ''\}/);
-assert.match(styles, /\.document-upload-form\.is-dragging \{ outline: 2px dashed/);
+assert.match(view, /document-drop-overlay/);
+assert.match(view, /Dokument hier ablegen/);
+assert.match(styles, /\.document-drop-overlay \{ position: absolute; inset: -6px;/);
 
 console.log('Document preview and drag-and-drop checks passed.');
