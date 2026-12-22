@@ -21,7 +21,7 @@ assert.match(view, /className="document-modal"/);
 assert.match(styles, /\.document-modal \{ width: min\(860px, 100%\); \}/);
 assert.match(styles, /\.document-preview \{[^}]*height: min\(65vh, 720px\)/);
 
-// Vorschau lädt erst per Button, auch in Einnahmen & Ausgaben.
+// Vorschau lädt erst per Button-Klick, auch in Einnahmen & Ausgaben.
 assert.match(preview, /const \[requested, setRequested\] = useState\(false\);/);
 assert.match(preview, /if \(!requested \|\| !previewable\) return;/);
 assert.match(preview, />Dokument anzeigen<\/button>/);
