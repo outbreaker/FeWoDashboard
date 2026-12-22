@@ -22,10 +22,10 @@ assert.match(styles, /\.document-modal \{ width: min\(860px, 100%\); \}/);
 assert.match(styles, /\.document-preview \{[^}]*height: min\(65vh, 720px\)/);
 
 // Vorschau lädt erst per Button-Klick, auch in Einnahmen & Ausgaben.
-assert.match(preview, /const \[requested, setRequested\] = useState\(false\);/);
-assert.match(preview, /if \(!requested \|\| !previewable\) return;/);
-assert.match(preview, /className="document-preview-toggle" aria-expanded="false"/);
-assert.match(preview, /<span>Dokument anzeigen<\/span>/);
+assert.match(preview, /const \[expanded, setExpanded\] = useState\(false\);/);
+assert.match(preview, /if \(!expanded \|\| !previewable\) return;/);
+assert.match(preview, /className="document-preview-toggle" aria-expanded=\{expanded\}/);
+assert.match(preview, /expanded \? 'Dokument ausblenden' : 'Dokument anzeigen'/);
 assert.match(workspace, /mimeType=\{detailTransaction\.document_mime_type\}/);
 
 // Backend: inline nur für PDF/JPG/PNG, sonst attachment, immer nosniff.
