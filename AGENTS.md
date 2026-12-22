@@ -12,9 +12,14 @@ Arbeitsweise neu erfinden zu müssen.
   zuweist. Starte keine Issues von selbst. Einzige Ausnahme:
   Sicherheitslücken (CVEs), die du selbst findest, darfst du direkt
   mit einem Fix-PR beheben.
-- outbreaker reviewt und merged. Merge nie selbst. Ausnahme nur für
+- outbreaker merged. Merge nie selbst. Ausnahme nur für
   Bo: Dependabot-Updates darf Bo nach grüner CI und Funktionstest
   selbst mergen. Diese Ausnahme gilt nicht für andere Agents.
+- Reviews darfst du selbst erkennen, bearbeiten und schließen:
+  Review-Kommentare (z. B. von Copilot) eigenständig prüfen,
+  berechtigte Punkte fixen, jeden Thread beantworten und als
+  resolved markieren – über Browser oder MCP, ohne Rückfrage bei
+  outbreaker. Nur der Merge liegt bei outbreaker.
 - Arbeite mit deinem eigenen GitHub-Account, nie als `outbreaker`.
   In nach außen sichtbaren Texten (PR-/Issue-Beschreibungen, Wiki)
   nur `outbreaker` als Namen verwenden, keine Klarnamen.
@@ -190,8 +195,9 @@ Fehler vorher finden, bei jeder nicht-trivialen Änderung vor dem
    Jeden Thread einzeln bewerten: gültige fixen, bei ungültigen
    kurz begründen, jeden Thread beantworten und als resolved
    markieren, danach offene Thread-Anzahl zurücklesen. Antwort
-   ist keine Resolution. Geprüfte Review-Threads darf der Agent
-   selbst lösen.
+   ist keine Resolution. Das Erkennen, Bearbeiten und Schließen
+   (Resolved-Markieren) von Reviews macht der Agent selbst,
+   notfalls über den Browser; nur der Merge liegt bei outbreaker.
 4. Desktop- und Mobil-Kompletttest auf der aktuellen Vorschau nach
    der letzten Änderung, alle Bereiche, nicht nur das geänderte
    Feature. Jeder Push danach macht den Test für das geänderte
