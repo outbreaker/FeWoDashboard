@@ -311,10 +311,10 @@ try {
     $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (2, 3, 2, 'transaction', 5, 'updated')");
     $otherTenantEventId = (int)$db->lastInsertId();
     $request("/notifications/$otherTenantEventId/read?tenant_id=1", 404, 'DELETE');
-    $countBefore = (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn();
     $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action, created_at) VALUES (1, 1, 3, 'transaction', $transactionId, 'updated', datetime('now', '+1 minute'))");
     $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action, created_at) VALUES (1, 1, 3, 'document', 5, 'created', datetime('now', '+2 minutes'))");
     $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action, created_at) VALUES (1, 1, 3, 'transaction', $transactionId, 'updated', datetime('now', '+3 minutes'))");
+    $countBefore = (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn();
     $groupedNotifications = $request('/notifications?tenant_id=1')['notifications'];
     $equal('Identical notifications are grouped with a count', [$groupedNotifications[0]['count'] >= 47, count($groupedNotifications) <= 40], [true, true]);
     $equal('Interleaved events still group by key', $groupedNotifications[1]['entity_type'], 'document');
