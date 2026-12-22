@@ -320,6 +320,23 @@ try {
     $equal('Interleaved events still group by key', $groupedNotifications[1]['entity_type'], 'document');
     $documentNotifications = $request('/notifications?tenant_id=1&type=document')['notifications'];
     $equal('Type filter applies before the group limit', [count($documentNotifications) > 0, count(array_filter($documentNotifications, static fn(array $event): bool => $event['entity_type'] !== 'document'))], [true, 0]);
+    $equal('Notification preferences default to push on, email off', $request('/notifications/preferences?tenant_id=1')['preferences'], [
+        ['entity_type' => 'transaction', 'push_enabled' => true, 'email_enabled' => false],
+        ['entity_type' => 'document', 'push_enabled' => true, 'email_enabled' => false],
+    ]);
+    $savedPrefs = $request('/notifications/preferences?tenant_id=1', 200, 'PUT', ['preferences' => [
+        ['entity_type' => 'transaction', 'push_enabled' => false, 'email_enabled' => true],
+    ]])['preferences'];
+    $equal('Notification preferences are saved per type', $savedPrefs[0], ['entity_type' => 'transaction', 'push_enabled' => false, 'email_enabled' => true]);
+    $equal('Notification preferences persist', $request('/notifications/preferences?tenant_id=1')['preferences'], $savedPrefs);
+    $equal('Notification preferences are tenant isolated', $request('/notifications/preferences?tenant_id=2')['preferences'][0]['push_enabled'], true);
+    $equal('Notification preferences are user isolated', $request('/notifications/preferences?tenant_id=1', 200, 'GET', null, 'finance-editor')['preferences'][0]['push_enabled'], true);
+    $request('/notifications/preferences?tenant_id=1', 422, 'PUT', ['preferences' => [['entity_type' => 'booking', 'push_enabled' => true, 'email_enabled' => false]]]);
+    $request('/notifications/preferences?tenant_id=1', 422, 'PUT', ['preferences' => [['entity_type' => 'transaction', 'push_enabled' => 'yes', 'email_enabled' => false]]]);
+    $request('/notifications/preferences?tenant_id=2', 403, 'GET', null, 'finance-editor');
+    $request('/notifications/preferences?tenant_id=1', 200, 'PUT', ['preferences' => [
+        ['entity_type' => 'transaction', 'push_enabled' => true, 'email_enabled' => false],
+    ]]);
     $request('/notifications/read-all', 400, 'POST', []);
     $request('/notifications/read-all?tenant_id=2', 403, 'POST', [], 'finance-editor');
     $equal('All tenant notifications can be marked read', $request('/notifications/read-all?tenant_id=1', 200, 'POST', []), ['ok' => true]);

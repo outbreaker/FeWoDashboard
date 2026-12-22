@@ -911,31 +911,47 @@ try {
         $type = $_GET['type'] ?? 'all';
         if (!in_array($type, ['all', 'transaction', 'document'], true)) respond(['error' => 'Ungültiger Benachrichtigungstyp.'], 422);
         $typeSql = $type === 'all' ? '' : ' AND e.entity_type = ?';
-        $notifications = $db->prepare('SELECT e.id, e.entity_type, e.entity_id, e.action, e.property_id, p.name AS property_name,
-            e.created_at, e.actor_user_id, u.name AS actor_name, u.avatar_key AS actor_avatar_key, r.read_at
-            FROM audit_events e
-            JOIN properties p ON p.id = e.property_id
-            JOIN users u ON u.id = e.actor_user_id
-            LEFT JOIN audit_event_reads r ON r.event_id = e.id AND r.user_id = ?
-            WHERE e.tenant_id = ? AND e.actor_user_id <> ? AND r.deleted_at IS NULL' . $typeSql . '
-            ORDER BY e.created_at DESC, e.id DESC LIMIT 200');
-        $notifications->execute($type === 'all' ? [$userId, $selectedTenantId, $userId] : [$userId, $selectedTenantId, $userId, $type]);
+        // created_at is stored in DB-local time (MySQL) / UTC (SQLite); return UTC so the UI does not shift it.
+        $createdAt = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? 'DATE_SUB(e.created_at, INTERVAL TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), CURRENT_TIMESTAMP) SECOND) AS created_at'
+            : 'e.created_at';
         $grouped = [];
         $activeGroupByKey = [];
-        foreach ($notifications->fetchAll() as $row) {
-            $key = implode('|', [$row['actor_user_id'], $row['entity_type'], $row['action'], $row['property_id']]);
-            $i = $activeGroupByKey[$key] ?? null;
-            if ($i !== null && $grouped[$i]['_last_at'] - strtotime($row['created_at']) <= 600) {
-                $grouped[$i]['count']++;
-                $grouped[$i]['ids'][] = (int)$row['id'];
-                $grouped[$i]['_last_at'] = strtotime($row['created_at']);
-                if ($row['read_at'] === null) $grouped[$i]['read_at'] = null;
-                continue;
+        $offset = 0;
+        // Page through raw events until the first 40 groups can no longer grow:
+        // a fixed LIMIT before grouping would truncate counts (Copilot review).
+        while (true) {
+            $notifications = $db->prepare('SELECT e.id, e.entity_type, e.entity_id, e.action, e.property_id, p.name AS property_name,
+                ' . $createdAt . ', e.actor_user_id, u.name AS actor_name, u.avatar_key AS actor_avatar_key, r.read_at
+                FROM audit_events e
+                JOIN properties p ON p.id = e.property_id
+                JOIN users u ON u.id = e.actor_user_id
+                LEFT JOIN audit_event_reads r ON r.event_id = e.id AND r.user_id = ?
+                WHERE e.tenant_id = ? AND e.actor_user_id <> ? AND r.deleted_at IS NULL' . $typeSql . '
+                ORDER BY e.created_at DESC, e.id DESC LIMIT 200 OFFSET ' . $offset);
+            $notifications->execute($type === 'all' ? [$userId, $selectedTenantId, $userId] : [$userId, $selectedTenantId, $userId, $type]);
+            $rows = $notifications->fetchAll();
+            foreach ($rows as $row) {
+                $key = implode('|', [$row['actor_user_id'], $row['entity_type'], $row['action'], $row['property_id']]);
+                $i = $activeGroupByKey[$key] ?? null;
+                if ($i !== null && $grouped[$i]['_last_at'] - strtotime($row['created_at']) <= 600) {
+                    $grouped[$i]['count']++;
+                    $grouped[$i]['ids'][] = (int)$row['id'];
+                    $grouped[$i]['_last_at'] = strtotime($row['created_at']);
+                    if ($row['read_at'] === null) $grouped[$i]['read_at'] = null;
+                    continue;
+                }
+                $row['id'] = (int)$row['id']; $row['entity_id'] = (int)$row['entity_id']; $row['property_id'] = (int)$row['property_id'];
+                $row['count'] = 1; $row['ids'] = [(int)$row['id']]; $row['_last_at'] = strtotime($row['created_at']);
+                $activeGroupByKey[$key] = count($grouped);
+                $grouped[] = $row;
             }
-            $row['id'] = (int)$row['id']; $row['entity_id'] = (int)$row['entity_id']; $row['property_id'] = (int)$row['property_id'];
-            $row['count'] = 1; $row['ids'] = [(int)$row['id']]; $row['_last_at'] = strtotime($row['created_at']);
-            $activeGroupByKey[$key] = count($grouped);
-            $grouped[] = $row;
+            if (count($rows) < 200) break;
+            $offset += 200;
+            if (count($grouped) >= 40) {
+                $tail = min(array_map(static fn(array $g): int => $g['_last_at'], array_slice($grouped, 0, 40)));
+                if (strtotime($rows[array_key_last($rows)]['created_at']) < $tail - 600) break;
+            }
         }
         $grouped = array_slice($grouped, 0, 40);
         foreach ($grouped as &$row) unset($row['_last_at'], $row['actor_user_id']);
