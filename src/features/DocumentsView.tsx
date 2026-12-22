@@ -28,7 +28,6 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
   const [dragging, setDragging] = useState(false);
   const [droppedFileName, setDroppedFileName] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [previewFailed, setPreviewFailed] = useState(false);
   const dropFile = (files: FileList) => {
     const file = files[0];
     if (!file || !fileInputRef.current || busy) return;
@@ -128,7 +127,7 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
     <article className="panel feature-card">
       <div className="panel-heading documents-heading"><div><span className="eyebrow">DEIN ARCHIV</span><h2>{documentsLoaded ? `${visibleDocuments.length} ${visibleDocuments.length === 1 ? 'Dokument' : 'Dokumente'}` : 'Dokumente'}</h2></div><input type="search" aria-label="Dokumente durchsuchen" placeholder="Dokumente durchsuchen …" value={documentQuery} onChange={(event) => setDocumentQuery(event.target.value)} /></div>
       {!documentsLoaded ? <LoadingFeature text="Dokumente werden geladen …" /> : visibleDocuments.length === 0 ? <EmptyFeature text={propertyDocuments.length === 0 ? (selectedProperty === 'all' ? 'Noch keine Dokumente hochgeladen.' : 'Keine Dokumente für diese Ferienwohnung.') : 'Kein Dokument passt zur Suche.'} /> : <div className="document-list">{visibleDocuments.map((document) => <div className="document-row" key={document.id}>
-        <button type="button" className="document-open" onClick={() => { setPreviewFailed(false); setDetailDocument(document); }}>
+        <button type="button" className="document-open" onClick={() => setDetailDocument(document)}>
           <span className="document-icon">{document.original_name.split('.').pop()?.toUpperCase().slice(0, 4)}</span>
           <span className="document-copy"><strong>{document.original_name}</strong><small>{document.document_type} · {document.description || 'Keine Beschreibung'} · {document.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${document.document_date}T12:00:00`)) : 'ohne Datum'}</small>{document.transaction_kind && <small>{document.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · <span aria-hidden="true">{categorySymbol(document.transaction_category ?? '')}</span> {document.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(document.transaction_amount))}</small>}</span>
           {document.transaction_kind && <span className="document-booked" role="img" title={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'} aria-label={document.transaction_kind === 'income' ? 'Einnahme erzeugt' : 'Ausgabe erzeugt'}>✓ €</span>}
@@ -138,7 +137,7 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
         {canEdit(document) && <button className="text-button" disabled={busy || reading !== null} onClick={() => void deleteDocument(document)}>Löschen</button>}
       </div>)}</div>}
       {saved && <p className="success-message" role="status">{saved}</p>}
-      {detailDocument && <Modal title="Dokumentdetails" className="document-modal" onClose={() => setDetailDocument(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{properties.find((property) => property.id === detailDocument.property_id)?.name ?? 'Unbekannt'}</dd><dt>Dokument</dt><dd>{detailDocument.original_name}</dd><dt>Dokumenttyp</dt><dd>{detailDocument.document_type}</dd><dt>Datum</dt><dd>{detailDocument.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${detailDocument.document_date}T12:00:00`)) : 'Kein Datum hinterlegt'}</dd><dt>Beschreibung</dt><dd>{detailDocument.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailDocument.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailDocument.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailDocument.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailDocument.created_by_name}</span></dd>{detailDocument.transaction_kind && <><dt>Buchung</dt><dd>{detailDocument.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · <span aria-hidden="true">{categorySymbol(detailDocument.transaction_category ?? '')}</span> {detailDocument.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailDocument.transaction_amount))}</dd></>}</dl>{detailDocument.mime_type === 'application/pdf' ? <iframe className="document-preview" src={apiUrl(`/documents/${detailDocument.id}/download?inline=1`)} title={`Vorschau: ${detailDocument.original_name}`} /> : detailDocument.mime_type === 'image/jpeg' || detailDocument.mime_type === 'image/png' ? previewFailed ? <p className="feature-note">Vorschau konnte nicht geladen werden – bitte herunterladen.</p> : <img className="document-preview-image" src={apiUrl(`/documents/${detailDocument.id}/download?inline=1`)} alt={`Vorschau: ${detailDocument.original_name}`} onError={() => setPreviewFailed(true)} /> : <p className="feature-note">Für dieses Format gibt es keine Vorschau – bitte herunterladen.</p>}<div className="feature-actions transaction-detail-actions"><a className="button button-dark" href={apiUrl(`/documents/${detailDocument.id}/download`)}>Herunterladen</a><button type="button" className="button button-light" onClick={() => setDetailDocument(null)}>Schließen</button></div></Modal>}
+      {detailDocument && <Modal title="Dokumentdetails" className="document-modal" onClose={() => setDetailDocument(null)}><dl className="transaction-details"><dt>Ferienwohnung</dt><dd>{properties.find((property) => property.id === detailDocument.property_id)?.name ?? 'Unbekannt'}</dd><dt>Dokument</dt><dd>{detailDocument.original_name}</dd><dt>Dokumenttyp</dt><dd>{detailDocument.document_type}</dd><dt>Datum</dt><dd>{detailDocument.document_date ? new Intl.DateTimeFormat('de-DE').format(new Date(`${detailDocument.document_date}T12:00:00`)) : 'Kein Datum hinterlegt'}</dd><dt>Beschreibung</dt><dd>{detailDocument.description || 'Keine Beschreibung'}</dd><dt>Angelegt von</dt><dd><span className="audit-user">{detailDocument.created_by_avatar_key ? <img className="avatar avatar-small avatar-image" src={apiUrl(`/account/avatar?v=${encodeURIComponent(detailDocument.created_by_avatar_key)}`)} alt="" /> : <span className="avatar avatar-small">{detailDocument.created_by_name.slice(0, 1).toUpperCase()}</span>}{detailDocument.created_by_name}</span></dd>{detailDocument.transaction_kind && <><dt>Buchung</dt><dd>{detailDocument.transaction_kind === 'income' ? 'Einnahme' : 'Ausgabe'} · <span aria-hidden="true">{categorySymbol(detailDocument.transaction_category ?? '')}</span> {detailDocument.transaction_category} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(detailDocument.transaction_amount))}</dd></>}</dl><DocumentPreview key={detailDocument.id} document={detailDocument} /><div className="feature-actions transaction-detail-actions"><a className="button button-dark" href={apiUrl(`/documents/${detailDocument.id}/download`)}>Herunterladen</a><button type="button" className="button button-light" onClick={() => setDetailDocument(null)}>Schließen</button></div></Modal>}
       {pending && <form key={pending.document.id} className="document-upload-form" onSubmit={confirmExpense}>
         <strong>Erkannten Betrag prüfen: {pending.document.original_name}</strong>
         <label>Buchungsart<select value={transactionKind} onChange={(event) => setTransactionKind(event.target.value === 'income' ? 'income' : 'expense')}><option value="expense">Ausgabe</option><option value="income">Einnahme</option></select></label>
@@ -151,6 +150,34 @@ export default function DocumentsView({ properties, selectedProperty, onError, o
       </form>}
     </article>
   </section>;
+}
+
+// Vorschau über Blob-URL: Die App verbietet Framing per X-Frame-Options/CSP,
+// ein direktes iframe auf die API würde blockiert. Fetch + Blob umgeht das,
+// ohne die Header für andere Antworten aufzuweichen.
+function DocumentPreview({ document }: { document: DocumentRecord }) {
+  const previewable = document.mime_type === 'application/pdf' || document.mime_type === 'image/jpeg' || document.mime_type === 'image/png';
+  const [url, setUrl] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!previewable) return;
+    let active = true;
+    let objectUrl = '';
+    fetch(apiUrl(`/documents/${document.id}/download?inline=1`), { credentials: 'same-origin' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        objectUrl = URL.createObjectURL(await response.blob());
+        if (active) setUrl(objectUrl); else URL.revokeObjectURL(objectUrl);
+      })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [document.id, previewable]);
+  if (!previewable) return <p className="feature-note">Für dieses Format gibt es keine Vorschau – bitte herunterladen.</p>;
+  if (failed) return <p className="feature-note">Vorschau konnte nicht geladen werden – bitte herunterladen.</p>;
+  if (!url) return <p className="feature-note" role="status">Vorschau wird geladen …</p>;
+  return document.mime_type === 'application/pdf'
+    ? <iframe className="document-preview" src={url} title={`Vorschau: ${document.original_name}`} />
+    : <img className="document-preview-image" src={url} alt={`Vorschau: ${document.original_name}`} onError={() => setFailed(true)} />;
 }
 
 export function FinanceDocumentDrop({ properties, selectedProperty, availableLabels, onError, onRefresh }: {

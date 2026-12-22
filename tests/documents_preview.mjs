@@ -6,8 +6,12 @@ const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8
 const routes = readFileSync(new URL('../public/api/document_routes.php', import.meta.url), 'utf8');
 
 // Vorschau: PDF im iframe, Bilder als img, beides über inline=1; Office ohne Vorschau.
-assert.match(view, /mime_type === 'application\/pdf'.*<iframe className="document-preview" src=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download\?inline=1`\)\}/s);
-assert.match(view, /image\/jpeg.*image\/png.*<img className="document-preview-image" src=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download\?inline=1`\)\}/s);
+assert.match(view, /fetch\(apiUrl\(`\/documents\/\$\{document\.id\}\/download\?inline=1`\), \{ credentials: 'same-origin' \}\)/);
+assert.match(view, /URL\.createObjectURL\(await response\.blob\(\)\)/);
+assert.match(view, /URL\.revokeObjectURL\(objectUrl\)/);
+assert.match(view, /<iframe className="document-preview" src=\{url\}/);
+assert.match(view, /<img className="document-preview-image" src=\{url\}/);
+assert.match(view, /<DocumentPreview key=\{detailDocument\.id\} document=\{detailDocument\} \/>/);
 assert.match(view, /Für dieses Format gibt es keine Vorschau/);
 assert.match(view, /className="document-modal"/);
 assert.match(styles, /\.document-modal \{ width: min\(860px, 100%\); \}/);
@@ -22,10 +26,11 @@ assert.match(routes, /Content-Disposition: ' \. \(\$inline \? 'inline' : 'attach
 assert.match(view, /onDrop=\{\(event\) => \{ event\.preventDefault\(\); setDragging\(false\); dropFile\(event\.dataTransfer\.files\); \}\}/);
 assert.match(view, /files\.length > 1.*Bitte nur eine Datei ablegen/s);
 const htaccess = readFileSync(new URL('../public/.htaccess', import.meta.url), 'utf8');
-assert.match(htaccess, /SetEnvIfExpr "%\{REQUEST_URI\} =~ m#documents\/\[0-9\]\+\/download# && %\{QUERY_STRING\} =~ \/inline=1\/" DOC_PREVIEW=1/);
-assert.match(htaccess, /X-Frame-Options "DENY" env=!DOC_PREVIEW/);
-assert.match(htaccess, /X-Frame-Options "SAMEORIGIN" env=DOC_PREVIEW/);
-assert.match(htaccess, /frame-ancestors 'none'.*env=!DOC_PREVIEW/);
+assert.match(htaccess, /X-Frame-Options "DENY"/);
+assert.match(htaccess, /frame-ancestors 'none'/);
+assert.match(htaccess, /img-src 'self' data: blob:/);
+assert.match(htaccess, /frame-src 'self' blob:/);
+assert.doesNotMatch(htaccess, /DOC_PREVIEW|SAMEORIGIN/);
 assert.match(routes, /Content-Security-Policy: default-src 'none'; sandbox/);
 assert.match(view, /const transfer = new DataTransfer\(\);\s+transfer\.items\.add\(file\);\s+fileInputRef\.current\.files = transfer\.files;/);
 assert.match(view, /!\/\\\.\(pdf\|jpe\?g\|png\|xlsx\|docx\)\$\/i\.test\(file\.name\)/);
