@@ -3,13 +3,15 @@ import { readFileSync } from 'node:fs';
 
 const view = readFileSync(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+const htaccess = readFileSync(new URL('../public/.htaccess', import.meta.url), 'utf8');
 const routes = readFileSync(new URL('../public/api/document_routes.php', import.meta.url), 'utf8');
 
 // Vorschau: PDF im iframe, Bilder als img, beides über inline=1; Office ohne Vorschau.
 assert.match(view, /fetch\(apiUrl\(`\/documents\/\$\{document\.id\}\/download\?inline=1`\), \{ credentials: 'same-origin' \}\)/);
 assert.match(view, /URL\.createObjectURL\(await response\.blob\(\)\)/);
 assert.match(view, /URL\.revokeObjectURL\(objectUrl\)/);
-assert.match(view, /<iframe className="document-preview" sandbox="allow-scripts" src=\{url\}/);
+assert.match(view, /<object className="document-preview" data=\{url\} type="application\/pdf"/);
+assert.match(htaccess, /object-src blob:/);
 assert.match(view, /<img className="document-preview-image" src=\{url\}/);
 assert.match(view, /<DocumentPreview key=\{detailDocument\.id\} document=\{detailDocument\} \/>/);
 assert.match(view, /Für dieses Format gibt es keine Vorschau/);
@@ -25,7 +27,6 @@ assert.match(routes, /Content-Disposition: ' \. \(\$inline \? 'inline' : 'attach
 // Drag-and-Drop im Upload-Formular füllt das Dateifeld und validiert Typ/Größe.
 assert.match(view, /onDrop=\{\(event\) => \{ event\.preventDefault\(\); setDragging\(false\); dropFile\(event\.dataTransfer\.files\); \}\}/);
 assert.match(view, /files\.length > 1.*Bitte nur eine Datei ablegen/s);
-const htaccess = readFileSync(new URL('../public/.htaccess', import.meta.url), 'utf8');
 assert.match(htaccess, /X-Frame-Options "DENY"/);
 assert.match(htaccess, /frame-ancestors 'none'/);
 assert.match(htaccess, /img-src 'self' data: blob:/);
