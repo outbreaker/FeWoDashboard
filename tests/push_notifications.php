@@ -151,7 +151,7 @@ $assert('Invalid sender configuration sends nothing', $sentMail, []);
 putenv('APP_MAIL_FROM=dashboard@example.invalid');
 $mailAttempts = 0;
 send_notification_emails($pendingMail, static function () use (&$mailAttempts): bool { $mailAttempts++; return false; });
-$assert('Send failure is attempted once and handled', $mailAttempts, 1);
+$assert('Send failure is attempted once and handled without throwing', $mailAttempts, 1);
 putenv('APP_MAIL_FROM');
 $GLOBALS['pending_notification_emails'] = [];
 $db->exec('DELETE FROM notification_preferences');
