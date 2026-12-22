@@ -56,6 +56,14 @@ assert.match(vite, /publicDir: 'static'/);
 assert.match(workflow, /VAPID_PRIVATE_KEY/);
 assert.match(workspace, /syncPushSubscriptionTenant\(selectedTenant\)/);
 assert.match(workspace, /notificationsTenant !== selectedTenant/);
+// Copilot-Review #222: Gefilterte Anfrage braucht einen Fehlerpfad, sonst
+// bleibt der Ladezustand bei einem API-Fehler endlos stehen. Fehler nur
+// für den aktuellen Filter/Mandanten übernehmen (Race-Schutz), Retry möglich.
+assert.match(workspace, /\.catch\(\(issue\) => \{ if \(active && tenantScope\.current === tenantId\) setFilteredNotificationsError\(\{ type,/, 'filtered request error is tracked for current tenant/filter only');
+assert.match(workspace, /filteredNotificationsLoading = notificationFilter !== 'all' && filteredNotifications\?\.type !== notificationFilter && filteredNotificationsError\?\.type !== notificationFilter/, 'error ends the loading state');
+assert.match(workspace, /setFilteredNotificationsError\(null\); setFilteredNotificationsRetry/, 'retry clears the error and refetches');
+assert.match(workspace, /Erneut versuchen/, 'retry offered in the panel');
+assert.match(workspace, /setNotificationFilter\('all'\); setFilteredNotifications\(null\); setFilteredNotificationsError\(null\)/, 'tenant switch clears the filtered error');
 assert.match(workspace, /clearTenantPushNotifications\(selectedTenant/);
 assert.doesNotMatch(workspace, /if \(document\.visibilityState !== 'visible'\) return/);
 assert.match(app, /disablePushNotifications\(\)/);
