@@ -135,6 +135,7 @@ try {
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/033_push_subscription_tenants.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/041_notification_preferences.sql'));
     $db->exec("INSERT INTO tenant_tax_profiles (tenant_id, client_name) VALUES (1, 'Tax profile fixture')");
     $equal('Tenant tax profile is stored per tenant', $db->query('SELECT client_name FROM tenant_tax_profiles WHERE tenant_id = 1')->fetchColumn(), 'Tax profile fixture');
     $db->exec("INSERT INTO tax_export_history (tenant_id, created_by, export_format, tax_year, property_id, property_name) VALUES (1, 1, 'pdf', 2026, 1, 'First')");
@@ -196,9 +197,11 @@ try {
     finish_push_notification($db, 99, $jobs[0]['lock_token'], true, (int)$jobs[0]['attempts']);
     $equal('MySQL queue completion removes the claimed job', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 0);
     $db->exec("INSERT INTO push_notification_queue (event_id) VALUES (99)");
+    $db->exec("INSERT INTO notification_preferences (user_id, tenant_id, entity_type, push_enabled, email_enabled) VALUES (3, 1, 'document', 0, 1)");
     $db->exec('DELETE FROM tenants WHERE id = 1');
     $equal('MySQL tenant deletion cascades queued push job', (int)$db->query('SELECT COUNT(*) FROM push_notification_queue WHERE event_id = 99')->fetchColumn(), 0);
     $equal('MySQL tenant deletion cascades push delivery receipts', (int)$db->query('SELECT COUNT(*) FROM push_notification_deliveries')->fetchColumn(), 0);
+    $equal('MySQL tenant deletion cascades notification preferences', (int)$db->query('SELECT COUNT(*) FROM notification_preferences WHERE tenant_id = 1')->fetchColumn(), 0);
     $equal('MySQL tenant deletion cascades invitation details', (int)$db->query('SELECT COUNT(*) FROM tenant_invitation_details')->fetchColumn(), 0);
     foreach (['properties' => 'tenant_id = 1', 'tenant_memberships' => 'tenant_id = 1', 'tenant_invitations' => 'tenant_id = 1', 'tenant_tax_profiles' => 'tenant_id = 1', 'tenant_invitation_settings' => 'tenant_id = 1', 'documents' => 'property_id IN (1, 2)', 'transactions' => 'property_id IN (1, 2)', 'document_file_hashes' => 'property_id IN (1, 2)'] as $table => $where) {
         $equal("MySQL tenant deletion cascades $table", (int)$db->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn(), 0);

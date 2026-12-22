@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const [views, styles, app, api] = await Promise.all([
+const [views, styles, app, api, accountSettings] = await Promise.all([
   readFile(new URL('../src/features/DocumentsView.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/styles.css', import.meta.url), 'utf8'),
   readFile(new URL('../src/Workspace.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/api.ts', import.meta.url), 'utf8'),
+  readFile(new URL('../src/AccountSettings.tsx', import.meta.url), 'utf8'),
 ]);
 
 assert.match(views, /Dokument hochladen &amp; analysieren/);
@@ -37,7 +38,7 @@ assert.match(app, /onOpen=\{setDetailTransaction\}/);
 assert.match(app, /<FinanceDocumentDrop properties=\{properties\} selectedProperty=\{normalizedSelectedProperty\} availableLabels=\{availableLabels\}/);
 assert.match(app, /<dt>Angelegt von<\/dt><dd><span className="audit-user">/);
 assert.match(app, /api<\{ notifications: AuditNotification\[\] \}>\('\/notifications'\)/);
-assert.match(app, /\/notifications\/\$\{notification\.id\}\/read/);
+assert.match(app, /\/notifications\/\$\{id\}\/read/);
 assert.match(app, /read \? 'POST' : 'DELETE'/);
 assert.match(app, /title=\{notification\.read_at === null \? 'Als gelesen markieren' : 'Als ungelesen markieren'\} aria-label=\{notification\.read_at === null \? 'Als gelesen markieren' : 'Als ungelesen markieren'\}/);
 assert.match(app, /className="icon-button notification-read-toggle"[\s\S]*?<Icon name=\{notification\.read_at === null \? 'eyeOff' : 'eye'\} \/><\/button><button type="button" className="notification-item"[^>]*onClick=\{\(\) => void openNotification\(notification\)\}/);
@@ -71,3 +72,10 @@ assert.match(views, /detailDocument\.document_date/);
 assert.match(views, /href=\{apiUrl\(`\/documents\/\$\{detailDocument\.id\}\/download`\)\}>Herunterladen<\/a>/);
 
 console.log('Finance document upload, crop, and progress UI checks passed.');
+
+assert.match(app, /notificationFilter/, 'notifications can be filtered by type');
+assert.match(app, /notification\.count > 1/, 'grouped notifications show their count');
+assert.doesNotMatch(app, /\/notifications\/preferences|Kanäle/, 'channel preferences are not in the notification panel');
+assert.match(accountSettings, /\/notifications\/preferences/, 'channel preferences are loaded and saved in account settings');
+assert.match(app, /\/notifications\?type=\$\{type\}/, 'notification type filter is requested from the API');
+assert.match(accountSettings, /notificationPrefsRequest\.current === requestId/, 'notification preferences are guarded against tenant switches');

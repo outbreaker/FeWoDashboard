@@ -57,7 +57,11 @@ export interface AuditNotification {
   actor_name: string;
   actor_avatar_key: string | null;
   read_at: string | null;
+  count: number;
+  ids: number[];
 }
+
+export interface NotificationPreference { entity_type: 'transaction' | 'document'; push_enabled: boolean; email_enabled: boolean; }
 
 export interface DashboardData {
   totals: Record<string, string>;

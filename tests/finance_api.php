@@ -311,15 +311,39 @@ try {
     $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action) VALUES (2, 3, 2, 'transaction', 5, 'updated')");
     $otherTenantEventId = (int)$db->lastInsertId();
     $request("/notifications/$otherTenantEventId/read?tenant_id=1", 404, 'DELETE');
+    $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action, created_at) VALUES (1, 1, 3, 'transaction', $transactionId, 'updated', datetime('now', '+1 minute'))");
+    $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action, created_at) VALUES (1, 1, 3, 'document', 5, 'created', datetime('now', '+2 minutes'))");
+    $db->exec("INSERT INTO audit_events (tenant_id, property_id, actor_user_id, entity_type, entity_id, action, created_at) VALUES (1, 1, 3, 'transaction', $transactionId, 'updated', datetime('now', '+3 minutes'))");
     $countBefore = (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn();
-    $equal('Notification list is limited to 40', count($request('/notifications?tenant_id=1')['notifications']), 40);
+    $groupedNotifications = $request('/notifications?tenant_id=1')['notifications'];
+    $equal('Identical notifications are grouped with a count', [$groupedNotifications[0]['count'] >= 47, count($groupedNotifications) <= 40], [true, true]);
+    $equal('Interleaved events still group by key', $groupedNotifications[1]['entity_type'], 'document');
+    $documentNotifications = $request('/notifications?tenant_id=1&type=document')['notifications'];
+    $equal('Type filter applies before the group limit', [count($documentNotifications) > 0, count(array_filter($documentNotifications, static fn(array $event): bool => $event['entity_type'] !== 'document'))], [true, 0]);
+    $equal('Notification preferences default to push on, email off', $request('/notifications/preferences?tenant_id=1')['preferences'], [
+        ['entity_type' => 'transaction', 'push_enabled' => true, 'email_enabled' => false],
+        ['entity_type' => 'document', 'push_enabled' => true, 'email_enabled' => false],
+    ]);
+    $savedPrefs = $request('/notifications/preferences?tenant_id=1', 200, 'PUT', ['preferences' => [
+        ['entity_type' => 'transaction', 'push_enabled' => false, 'email_enabled' => true],
+    ]])['preferences'];
+    $equal('Notification preferences are saved per type', $savedPrefs[0], ['entity_type' => 'transaction', 'push_enabled' => false, 'email_enabled' => true]);
+    $equal('Notification preferences persist', $request('/notifications/preferences?tenant_id=1')['preferences'], $savedPrefs);
+    $equal('Notification preferences are tenant isolated', $request('/notifications/preferences?tenant_id=2')['preferences'][0]['push_enabled'], true);
+    $equal('Notification preferences are user isolated', $request('/notifications/preferences?tenant_id=1', 200, 'GET', null, 'finance-editor')['preferences'][0]['push_enabled'], true);
+    $request('/notifications/preferences?tenant_id=1', 422, 'PUT', ['preferences' => [['entity_type' => 'booking', 'push_enabled' => true, 'email_enabled' => false]]]);
+    $request('/notifications/preferences?tenant_id=1', 422, 'PUT', ['preferences' => [['entity_type' => 'transaction', 'push_enabled' => 'yes', 'email_enabled' => false]]]);
+    $request('/notifications/preferences?tenant_id=2', 403, 'GET', null, 'finance-editor');
+    $request('/notifications/preferences?tenant_id=1', 200, 'PUT', ['preferences' => [
+        ['entity_type' => 'transaction', 'push_enabled' => true, 'email_enabled' => false],
+    ]]);
     $request('/notifications/read-all', 400, 'POST', []);
     $request('/notifications/read-all?tenant_id=2', 403, 'POST', [], 'finance-editor');
     $equal('All tenant notifications can be marked read', $request('/notifications/read-all?tenant_id=1', 200, 'POST', []), ['ok' => true]);
     $equal('Mark all covers events beyond the visible page', (int)$db->query('SELECT COUNT(*) FROM audit_event_reads r JOIN audit_events e ON e.id = r.event_id WHERE e.tenant_id = 1 AND e.actor_user_id <> 1 AND r.user_id = 1 AND r.read_at IS NOT NULL')->fetchColumn(), $countBefore - 1);
     $equal('All visible notifications are read', count(array_filter($request('/notifications?tenant_id=1')['notifications'], static fn(array $event): bool => $event['read_at'] === null)), 0);
     $viewerNotifications = $request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications'];
-    $equal('Mark all does not change another member’s read state', count(array_filter($viewerNotifications, static fn(array $event): bool => $event['read_at'] === null)), 40);
+    $equal('Mark all does not change another member’s read state', count(array_filter($viewerNotifications, static fn(array $event): bool => $event['read_at'] === null)) > 0, true);
     $equal('Mark all does not change another tenant’s read state', $request('/notifications?tenant_id=2')['notifications'][0]['read_at'], null);
     $equal('Mark all is repeatable', $request('/notifications/read-all?tenant_id=1', 200, 'POST', []), ['ok' => true]);
     $request('/notifications', 400, 'DELETE');
@@ -327,7 +351,7 @@ try {
     $equal('Notifications can be deleted for the current member', $request('/notifications?tenant_id=1', 200, 'DELETE'), ['ok' => true]);
     $equal('Deleted notifications stay hidden beyond the visible page', $request('/notifications?tenant_id=1')['notifications'], []);
     $equal('Deleting notifications preserves shared audit events', (int)$db->query('SELECT COUNT(*) FROM audit_events WHERE tenant_id = 1')->fetchColumn(), $countBefore);
-    $equal('Deleting does not hide another member’s notifications', count($request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications']), 40);
+    $equal('Deleting does not hide another member’s notifications', count($request('/notifications?tenant_id=1', 200, 'GET', null, 'finance-viewer')['notifications']) > 0, true);
     $equal('Deleting does not hide notifications from another tenant', (int)$request('/notifications?tenant_id=2')['notifications'][0]['id'], $otherTenantEventId);
     $request("/notifications/{$editorUpdate['id']}/read?tenant_id=1", 404, 'POST', []);
     $request("/notifications/{$editorUpdate['id']}/read?tenant_id=1", 404, 'DELETE');

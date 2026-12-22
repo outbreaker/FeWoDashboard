@@ -257,10 +257,14 @@ function pending_push_subscriptions(PDO $db, int $tenantId, int $actorUserId, in
         JOIN users u ON u.id = m.user_id
         WHERE s.tenant_id = ? AND m.user_id <> ? AND u.account_status = 'active'
             AND NOT EXISTS (
+                SELECT 1 FROM notification_preferences pref JOIN audit_events ev ON ev.id = ?
+                WHERE pref.user_id = s.user_id AND pref.tenant_id = ? AND pref.entity_type = ev.entity_type AND pref.push_enabled = 0
+            )
+            AND NOT EXISTS (
                 SELECT 1 FROM push_notification_deliveries d
                 WHERE d.event_id = ? AND d.subscription_id = s.id
             )");
-    $query->execute([$tenantId, $tenantId, $actorUserId, $eventId]);
+    $query->execute([$tenantId, $tenantId, $actorUserId, $eventId, $tenantId, $eventId]);
     return $query->fetchAll();
 }
 

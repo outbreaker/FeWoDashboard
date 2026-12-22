@@ -114,6 +114,7 @@ function handle_document_routes(string $path, string $method, PDO $db, array $us
             throw $error;
         }
         schedule_push_notification_delivery($db, $pushEventId);
+        schedule_notification_email_delivery();
         respond(['id' => $documentId, 'duplicate' => false], 201);
     }
 
@@ -152,6 +153,7 @@ function handle_document_routes(string $path, string $method, PDO $db, array $us
             throw $error;
         }
         schedule_push_notification_delivery($db, $pushEventId);
+        schedule_notification_email_delivery();
         if ($removedFile !== null && !unlink($removedFile)) {
             error_log('Could not remove staged document file: ' . $removedFile);
             respond(['error' => 'Der Archiveintrag wurde gelöscht, die Datei konnte jedoch nicht entfernt werden. Bitte den Betreiber kontaktieren.'], 500);
