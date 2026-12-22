@@ -21,7 +21,7 @@ assert.match(view, /className="document-modal"/);
 assert.match(styles, /\.document-modal \{ width: min\(860px, 100%\); \}/);
 assert.match(styles, /\.document-preview \{[^}]*height: min\(65vh, 720px\)/);
 
-// Vorschau klappt per Button auf und zu, auch in Einnahmen & Ausgaben.
+// Vorschau klappt per Button auf und wieder zu, auch in Einnahmen & Ausgaben.
 assert.match(preview, /const \[expanded, setExpanded\] = useState\(false\);/);
 assert.match(preview, /if \(!expanded \|\| !previewable\) return;/);
 assert.match(preview, /className="document-preview-toggle" aria-expanded=\{expanded\}/);
