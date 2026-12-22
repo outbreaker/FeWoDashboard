@@ -194,6 +194,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             throw $error;
         }
         schedule_push_notification_delivery($db, $pushEventId);
+        schedule_notification_email_delivery();
         respond(['id' => $transactionId], 201);
     }
 
@@ -246,6 +247,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             throw $error;
         }
         schedule_push_notification_delivery($db, $pushEventId);
+        schedule_notification_email_delivery();
         respond(['ok' => true]);
     }
 
@@ -269,6 +271,7 @@ function handle_transaction_write_routes(string $path, string $method, PDO $db, 
             throw $error;
         }
         schedule_push_notification_delivery($db, $pushEventId);
+        schedule_notification_email_delivery();
         respond(['ok' => true]);
     }
 }

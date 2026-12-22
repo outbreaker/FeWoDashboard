@@ -908,16 +908,86 @@ try {
         if ($selectedTenantId === null) {
             respond(['notifications' => []]);
         }
-        $notifications = $db->prepare('SELECT e.id, e.entity_type, e.entity_id, e.action, e.property_id, p.name AS property_name,
-            e.created_at, u.name AS actor_name, u.avatar_key AS actor_avatar_key, r.read_at
-            FROM audit_events e
-            JOIN properties p ON p.id = e.property_id
-            JOIN users u ON u.id = e.actor_user_id
-            LEFT JOIN audit_event_reads r ON r.event_id = e.id AND r.user_id = ?
-            WHERE e.tenant_id = ? AND e.actor_user_id <> ? AND r.deleted_at IS NULL
-            ORDER BY e.created_at DESC, e.id DESC LIMIT 40');
-        $notifications->execute([$userId, $selectedTenantId, $userId]);
-        respond(['notifications' => $notifications->fetchAll()]);
+        $type = $_GET['type'] ?? 'all';
+        if (!in_array($type, ['all', 'transaction', 'document'], true)) respond(['error' => 'Ungültiger Benachrichtigungstyp.'], 422);
+        $typeSql = $type === 'all' ? '' : ' AND e.entity_type = ?';
+        // created_at is stored in DB-local time (MySQL) / UTC (SQLite); return UTC so the UI does not shift it.
+        $createdAt = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql'
+            ? 'DATE_SUB(e.created_at, INTERVAL TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), CURRENT_TIMESTAMP) SECOND) AS created_at'
+            : 'e.created_at';
+        $grouped = [];
+        $activeGroupByKey = [];
+        $offset = 0;
+        // Page through raw events until the first 40 groups can no longer grow:
+        // a fixed LIMIT before grouping would truncate counts (Copilot review).
+        while (true) {
+            $notifications = $db->prepare('SELECT e.id, e.entity_type, e.entity_id, e.action, e.property_id, p.name AS property_name,
+                ' . $createdAt . ', e.actor_user_id, u.name AS actor_name, u.avatar_key AS actor_avatar_key, r.read_at
+                FROM audit_events e
+                JOIN properties p ON p.id = e.property_id
+                JOIN users u ON u.id = e.actor_user_id
+                LEFT JOIN audit_event_reads r ON r.event_id = e.id AND r.user_id = ?
+                WHERE e.tenant_id = ? AND e.actor_user_id <> ? AND r.deleted_at IS NULL' . $typeSql . '
+                ORDER BY e.created_at DESC, e.id DESC LIMIT 200 OFFSET ' . $offset);
+            $notifications->execute($type === 'all' ? [$userId, $selectedTenantId, $userId] : [$userId, $selectedTenantId, $userId, $type]);
+            $rows = $notifications->fetchAll();
+            foreach ($rows as $row) {
+                $key = implode('|', [$row['actor_user_id'], $row['entity_type'], $row['action'], $row['property_id']]);
+                $i = $activeGroupByKey[$key] ?? null;
+                if ($i !== null && $grouped[$i]['_last_at'] - strtotime($row['created_at']) <= 600) {
+                    $grouped[$i]['count']++;
+                    $grouped[$i]['ids'][] = (int)$row['id'];
+                    $grouped[$i]['_last_at'] = strtotime($row['created_at']);
+                    if ($row['read_at'] === null) $grouped[$i]['read_at'] = null;
+                    continue;
+                }
+                $row['id'] = (int)$row['id']; $row['entity_id'] = (int)$row['entity_id']; $row['property_id'] = (int)$row['property_id'];
+                $row['count'] = 1; $row['ids'] = [(int)$row['id']]; $row['_last_at'] = strtotime($row['created_at']);
+                $activeGroupByKey[$key] = count($grouped);
+                $grouped[] = $row;
+            }
+            if (count($rows) < 200) break;
+            $offset += 200;
+            if (count($grouped) >= 40) {
+                $tail = min(array_map(static fn(array $g): int => $g['_last_at'], array_slice($grouped, 0, 40)));
+                if (strtotime($rows[array_key_last($rows)]['created_at']) < $tail - 600) break;
+            }
+        }
+        $grouped = array_slice($grouped, 0, 40);
+        foreach ($grouped as &$row) unset($row['_last_at'], $row['actor_user_id']);
+        respond(['notifications' => $grouped]);
+    }
+
+    if ($path === '/notifications/preferences' && in_array($method, ['GET', 'PUT'], true)) {
+        if ($selectedTenantId === null) respond(['error' => 'Mandant nicht ausgewählt.'], 400);
+        if ($method === 'PUT') {
+            $input = request_data();
+            $prefs = $input['preferences'] ?? null;
+            if (!is_array($prefs)) respond(['error' => 'Einstellungen fehlen.'], 422);
+            $sqlite = $db->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+            foreach ($prefs as $pref) {
+                if (!is_array($pref) || !in_array($pref['entity_type'] ?? '', ['transaction', 'document'], true)
+                    || !is_bool($pref['push_enabled'] ?? null) || !is_bool($pref['email_enabled'] ?? null)) {
+                    respond(['error' => 'Ungültige Benachrichtigungseinstellung.'], 422);
+                }
+            }
+            foreach ($prefs as $pref) {
+                $sql = 'INSERT INTO notification_preferences (user_id, tenant_id, entity_type, push_enabled, email_enabled) VALUES (?, ?, ?, ?, ?)'
+                    . ($sqlite ? ' ON CONFLICT(user_id, tenant_id, entity_type) DO UPDATE SET push_enabled = excluded.push_enabled, email_enabled = excluded.email_enabled'
+                               : ' ON DUPLICATE KEY UPDATE push_enabled = VALUES(push_enabled), email_enabled = VALUES(email_enabled)');
+                $db->prepare($sql)->execute([$userId, $selectedTenantId, $pref['entity_type'], $pref['push_enabled'] ? 1 : 0, $pref['email_enabled'] ? 1 : 0]);
+            }
+        }
+        $stmt = $db->prepare('SELECT entity_type, push_enabled, email_enabled FROM notification_preferences WHERE user_id = ? AND tenant_id = ?');
+        $stmt->execute([$userId, $selectedTenantId]);
+        $saved = [];
+        foreach ($stmt->fetchAll() as $row) $saved[$row['entity_type']] = $row;
+        $result = [];
+        foreach (['transaction', 'document'] as $entityType) {
+            $row = $saved[$entityType] ?? null;
+            $result[] = ['entity_type' => $entityType, 'push_enabled' => $row === null || (bool)$row['push_enabled'], 'email_enabled' => $row !== null && (bool)$row['email_enabled']];
+        }
+        respond(['preferences' => $result]);
     }
 
     if (($path === '/notifications/read-all' && $method === 'POST') || ($path === '/notifications' && $method === 'DELETE')) {
