@@ -26,6 +26,7 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
   const scrollRef = useRef<HTMLDivElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const onErrorRef = useRef(onError);
+  const renderedBlobRef = useRef<Blob | null>(null);
   onErrorRef.current = onError;
   const [zoomIndex, setZoomIndex] = useState(0);
   const [progress, setProgress] = useState<{ page: number; shown: number; total: number } | null>(null);
@@ -37,9 +38,20 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
     let loadingTask: PDFDocumentLoadingTask | null = null;
     let renderTask: RenderTask | null = null;
     setReady(false);
-    // Free the previous canvases before rendering the new zoom level,
-    // otherwise old and new pages double the canvas memory.
-    pagesRef.current?.querySelectorAll('canvas').forEach((canvas) => { canvas.width = 0; canvas.height = 0; });
+    // Keep the previous zoom level visible while re-rendering the same
+    // document; each page is swapped (and the old canvas freed) as soon
+    // as its replacement is ready, so retained memory stays within the
+    // budget plus one page instead of doubling. A different document
+    // starts blank.
+    const keepPrevious = renderedBlobRef.current === blob;
+    renderedBlobRef.current = blob;
+    const previousCanvases = keepPrevious
+      ? Array.from(pagesRef.current?.querySelectorAll('canvas') ?? [])
+      : [];
+    if (!keepPrevious) {
+      pagesRef.current?.querySelectorAll('canvas').forEach((canvas) => { canvas.width = 0; canvas.height = 0; });
+      pagesRef.current?.replaceChildren();
+    }
     (async () => {
       const data = new Uint8Array(await blob.arrayBuffer());
       if (cancelled) return;
@@ -72,7 +84,6 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
       }
       const budgetWidth = Math.sqrt(MAX_CANVAS_PIXELS / Math.max(aspectSum, 0.01));
       const targetWidth = Math.min(containerWidth * zoom * pixelRatio, widthCap, budgetWidth);
-      const canvases: HTMLCanvasElement[] = [];
       for (let pageNumber = 1; pageNumber <= shown; pageNumber += 1) {
         if (cancelled) return;
         setProgress({ page: pageNumber, shown, total });
@@ -87,15 +98,29 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
         canvas.className = 'document-preview-page';
         canvas.setAttribute('role', 'img');
         canvas.setAttribute('aria-label', `Seite ${pageNumber} von ${total}: ${documentName}`);
-        renderTask = page.render({ canvas, viewport });
+        const canvasContext = canvas.getContext('2d');
+        if (!canvasContext) throw new Error('Canvas 2D context unavailable');
+        renderTask = page.render({ canvas, canvasContext, viewport });
         await renderTask.promise;
         renderTask = null;
         page.cleanup();
-        canvases.push(canvas);
+        if (cancelled) { canvas.width = 0; canvas.height = 0; return; }
+        const previous = previousCanvases[pageNumber - 1];
+        if (previous?.isConnected) {
+          previous.replaceWith(canvas);
+          previous.width = 0;
+          previous.height = 0;
+        } else {
+          pagesRef.current?.append(canvas);
+        }
       }
       if (cancelled) return;
-      // Swap pages only once all are rendered.
-      pagesRef.current?.replaceChildren(...canvases);
+      // Drop pages the new render no longer has.
+      previousCanvases.slice(shown).forEach((canvas) => {
+        canvas.remove();
+        canvas.width = 0;
+        canvas.height = 0;
+      });
       setProgress({ page: shown, shown, total });
       setReady(true);
     })().catch(() => {
