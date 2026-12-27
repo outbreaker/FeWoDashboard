@@ -24,7 +24,7 @@ assert.match(pdfPreview, /from 'pdfjs-dist'/);
 assert.match(pdfPreview, /pdfjs-dist\/build\/pdf\.worker\.min\.mjs\?url/);
 assert.match(pdfPreview, /GlobalWorkerOptions\.workerSrc = workerUrl/);
 assert.match(pdfPreview, /getDocument\(\{/);
-assert.match(pdfPreview, /isEvalSupported: false/);
+assert.doesNotMatch(pdfPreview, /enableScripting: true/);
 assert.match(pdfPreview, /useWasm: false/);
 assert.match(pdfPreview, /page\.render\(\{ canvas, viewport \}\)/);
 assert.match(pdfPreview, /const MAX_PAGES = 20;/);

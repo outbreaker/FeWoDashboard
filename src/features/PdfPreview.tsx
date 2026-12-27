@@ -39,9 +39,9 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
       if (cancelled) return;
       loadingTask = getDocument({
         data,
-        // The CSP has no 'unsafe-eval'/'wasm-unsafe-eval'; use the
-        // non-eval, non-wasm code paths instead of failing on them.
-        isEvalSupported: false,
+        // The CSP has no 'wasm-unsafe-eval'; use the non-wasm code
+        // paths instead of failing on them. No annotation layer or
+        // scripting is used, pages are only drawn to canvas.
         useWasm: false,
       });
       const pdf = await loadingTask.promise;
