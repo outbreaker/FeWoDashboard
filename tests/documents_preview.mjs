@@ -5,21 +5,49 @@ const view = readFileSync(new URL('../src/features/DocumentsView.tsx', import.me
 const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const htaccess = readFileSync(new URL('../public/.htaccess', import.meta.url), 'utf8');
 const preview = readFileSync(new URL('../src/features/DocumentPreview.tsx', import.meta.url), 'utf8');
+const pdfPreview = readFileSync(new URL('../src/features/PdfPreview.tsx', import.meta.url), 'utf8');
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const workspace = readFileSync(new URL('../src/Workspace.tsx', import.meta.url), 'utf8');
 const routes = readFileSync(new URL('../public/api/document_routes.php', import.meta.url), 'utf8');
 
-// Vorschau: PDF als object, Bilder als img, beides über inline=1; Office ohne Vorschau.
-assert.match(preview, /fetch\(apiUrl\(`\/documents\/\$\{documentId\}\/download\?inline=1`\), \{ credentials: 'same-origin' \}\)/);
-assert.match(preview, /URL\.createObjectURL\(await response\.blob\(\)\)/);
+// Vorschau: PDF per PDF.js auf Canvas (Android Chrome hat keinen Inline-
+// PDF-Viewer, Issue #231), Bilder als img, beides über inline=1; Office
+// ohne Vorschau. PDF.js wird erst bei aufgeklappter Vorschau nachgeladen.
+assert.match(preview, /fetch\(apiUrl\(`\/documents\/\$\{documentId\}\/download\?inline=1`\), \{ credentials: 'same-origin', signal: controller\.signal \}\)/);
+assert.match(preview, /URL\.createObjectURL\(blob\)/);
 assert.match(preview, /URL\.revokeObjectURL\(objectUrl\)/);
-assert.match(preview, /<object className="document-preview" data=\{url\} type="application\/pdf"/);
+assert.doesNotMatch(preview, /<object/);
+assert.match(preview, /import\('\.\/PdfPreview'\)/);
+assert.doesNotMatch(preview, /from 'pdfjs-dist'/);
+assert.ok(packageJson.dependencies['pdfjs-dist'], 'pdfjs-dist dependency missing');
+assert.match(pdfPreview, /from 'pdfjs-dist'/);
+assert.match(pdfPreview, /pdfjs-dist\/build\/pdf\.worker\.min\.mjs\?url/);
+assert.match(pdfPreview, /GlobalWorkerOptions\.workerSrc = workerUrl/);
+assert.match(pdfPreview, /getDocument\(\{/);
+assert.match(pdfPreview, /isEvalSupported: false/);
+assert.match(pdfPreview, /useWasm: false/);
+assert.match(pdfPreview, /page\.render\(\{ canvas, viewport \}\)/);
+assert.match(pdfPreview, /const MAX_PAGES = 20;/);
+assert.match(pdfPreview, /ersten \{progress\.shown\} von \{progress\.total\} Seiten/);
+assert.match(pdfPreview, /renderTask\?\.cancel\(\)/);
+assert.match(pdfPreview, /loadingTask\.destroy\(\)/);
+assert.match(pdfPreview, /aria-label=\{`Vorschau: \$\{documentName\}`\}/);
+assert.match(pdfPreview, /PDF-Vorschau vergrößern/);
+assert.match(preview, /Erneut versuchen/);
+assert.match(preview, /setRetryCount\(retryCount \+ 1\)/);
+assert.match(preview, />Öffnen<\/a>/);
+assert.match(preview, />Herunterladen<\/a>/);
+assert.match(preview, /role="alert"/);
+assert.match(htaccess, /worker-src 'self';/);
 assert.match(htaccess, /object-src blob:/);
 assert.match(preview, /<img className="document-preview-image" src=\{url\}/);
 assert.match(view, /documentId=\{detailDocument\.id\} documentName=\{detailDocument\.original_name\} mimeType=\{detailDocument\.mime_type\}/);
 assert.match(preview, /Für dieses Format gibt es keine Vorschau/);
 assert.match(view, /className="document-modal"/);
 assert.match(styles, /\.document-modal \{ width: min\(860px, 100%\); \}/);
-assert.match(styles, /\.document-preview \{[^}]*height: min\(65vh, 720px\)/);
+assert.match(styles, /\.document-preview \{[^}]*height: min\(65vh, 720px\)[^}]*overflow: auto/);
+assert.match(styles, /\.document-preview-page \{[^}]*width: 100%/);
+assert.match(styles, /\.document-preview:focus-visible \{ outline:/);
 
 // Vorschau klappt per Button auf und wieder zu, auch in Einnahmen & Ausgaben.
 assert.match(preview, /const \[expanded, setExpanded\] = useState\(false\);/);

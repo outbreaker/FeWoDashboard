@@ -461,7 +461,15 @@ td:last-child { color: #59685f; font-weight: 700; text-align: right; }
 .document-preview-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-top: 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .document-preview-toggle:hover { border-color: currentColor; }
 .document-preview-chevron { font-size: 1.1em; line-height: 1; }
-.document-preview { width: 100%; height: min(65vh, 720px); margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.document-preview { width: 100%; height: min(65vh, 720px); margin-top: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.document-preview:focus-visible { outline: 3px solid #9cc9ae; outline-offset: 2px; }
+.document-preview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; color: var(--muted); font-size: 11px; }
+.document-preview-zoom { display: inline-flex; align-items: center; gap: 8px; }
+.document-preview-zoom button { width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+.document-preview-zoom button:disabled { opacity: .4; cursor: default; }
+.document-preview-pages { display: grid; gap: 12px; box-sizing: border-box; padding: 12px; }
+.document-preview-page { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.document-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .document-preview-image { display: block; max-width: 100%; max-height: 65vh; margin: 16px auto 0; border: 1px solid var(--line); border-radius: 8px; }
 .settings-intro { margin: 0 0 14px; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
