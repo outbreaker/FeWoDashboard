@@ -17,6 +17,9 @@ export interface PdfPreviewProps {
 }
 
 const MAX_PAGES = 20;
+// Total canvas backing-store budget (~40 MB at 4 bytes/pixel) so a
+// 20-page PDF cannot exhaust Android Chrome tab memory.
+const MAX_CANVAS_PIXELS = 10_000_000;
 const ZOOM_STEPS = [1, 1.5, 2, 3];
 
 export default function PdfPreview({ blob, documentName, onError }: PdfPreviewProps) {
@@ -34,6 +37,9 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
     let loadingTask: PDFDocumentLoadingTask | null = null;
     let renderTask: RenderTask | null = null;
     setReady(false);
+    // Free the previous canvases before rendering the new zoom level,
+    // otherwise old and new pages double the canvas memory.
+    pagesRef.current?.querySelectorAll('canvas').forEach((canvas) => { canvas.width = 0; canvas.height = 0; });
     (async () => {
       const data = new Uint8Array(await blob.arrayBuffer());
       if (cancelled) return;
@@ -51,13 +57,27 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
       const containerWidth = scrollRef.current?.clientWidth || 800;
       const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
       const widthCap = shown <= 3 ? 1800 : shown <= 10 ? 1300 : 1000;
-      const targetWidth = Math.min(containerWidth * zoom * pixelRatio, widthCap);
+      // Measure all pages first, then pick one width that keeps the
+      // retained canvases within the pixel budget (pixels grow with
+      // width squared times each page's height/width ratio).
+      const viewports = [];
+      let aspectSum = 0;
+      for (let pageNumber = 1; pageNumber <= shown; pageNumber += 1) {
+        if (cancelled) return;
+        const page = await pdf.getPage(pageNumber);
+        const baseViewport = page.getViewport({ scale: 1 });
+        viewports.push(baseViewport);
+        aspectSum += baseViewport.height / baseViewport.width;
+        page.cleanup();
+      }
+      const budgetWidth = Math.sqrt(MAX_CANVAS_PIXELS / Math.max(aspectSum, 0.01));
+      const targetWidth = Math.min(containerWidth * zoom * pixelRatio, widthCap, budgetWidth);
       const canvases: HTMLCanvasElement[] = [];
       for (let pageNumber = 1; pageNumber <= shown; pageNumber += 1) {
         if (cancelled) return;
         setProgress({ page: pageNumber, shown, total });
         const page = await pdf.getPage(pageNumber);
-        const baseViewport = page.getViewport({ scale: 1 });
+        const baseViewport = viewports[pageNumber - 1];
         let scale = targetWidth / baseViewport.width;
         if (baseViewport.height * scale > 2600) scale = 2600 / baseViewport.height;
         const viewport = page.getViewport({ scale });
@@ -74,8 +94,7 @@ export default function PdfPreview({ blob, documentName, onError }: PdfPreviewPr
         canvases.push(canvas);
       }
       if (cancelled) return;
-      // Swap pages only once all are rendered, so zooming keeps the old
-      // pages visible instead of flashing an empty box.
+      // Swap pages only once all are rendered.
       pagesRef.current?.replaceChildren(...canvases);
       setProgress({ page: shown, shown, total });
       setReady(true);
