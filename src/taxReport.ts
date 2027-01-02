@@ -7,7 +7,7 @@ export interface TaxMonth {
 export interface TaxData {
   year: number; properties: Array<{
     id: number; name: string; address?: string; description?: string; purchase_price?: number;
-    building_price?: number | null; inventory_price?: number; purchase_date?: string | null;
+    building_price?: number | null; inventory_price?: number; purchase_date?: string | null; afa_start_date?: string | null;
     living_area?: number | null; building_share?: number; land_share?: number; depreciation_rate?: number;
   }>;
   tax_profile?: TaxAdvisorProfile;
@@ -16,7 +16,7 @@ export interface TaxData {
   bookings: Array<{ property_id: number; property_name: string; booking_number: string; platform: string; arrival: string; departure: string; amount: number; fees: number; payout: number }>;
   monthly: TaxMonth[];
   income: number; expenses: number; deductible_expenses: number;
-  afa: Array<{ property_id: number; property_name: string; annual_afa: number; year_afa: number; cumulative_afa: number; remaining_depreciable: number; months: number[] }>;
+  afa: Array<{ property_id: number; property_name: string; afa_start_date?: string | null; annual_afa: number; year_afa: number; cumulative_afa: number; remaining_depreciable: number; months: number[] }>;
   afa_total: number; interest_expenses: number; taxable_result_before_afa: number; taxable_result_after_afa: number; cash_result: number;
   loan_monthly: Array<{ month: string; payment: number; interest: number; principal: number; extra_payment: number }>;
   loan_entries: Array<{ loan_id: number; property_name: string; bank: string; date: string; payment: number; interest: number; principal: number; extra_payment: number; balance: number }>;
@@ -138,7 +138,7 @@ export const taxReportNotes = [
   'Alle Beträge in EUR. Nur erfasste Einnahmen, Ausgaben und Grundsteuerzahlungen; regelmäßige Kosten und Kreditpläne sind keine bezahlten Buchungen.',
   'Tilgung, unaufgeteilte Kreditraten und Anschaffungen werden nicht sofort abgezogen. Tatsächlich gezahlte Kreditzinsen als Zinsen erfassen; Anschaffungen vom Steuerberater auf Sofortabzug/Aktivierung prüfen lassen.',
   'Grundsteuerzahlungen mit identischer Wohnung, Datum und Betrag einer Grundsteuer-Transaktion werden nicht erneut gezählt.',
-  'Die vereinfachte AfA wird nur auf den Gebäudewert berechnet und ab dem Kaufmonat auf aktive Monate verteilt. Inventar ist nicht enthalten; Monatswerte ergeben centgenau die Jahres-AfA.',
+  'Die vereinfachte AfA wird nur auf den Gebäudewert berechnet und ab dem Übergabemonat (AfA-Beginn in den Objektdaten) auf aktive Monate verteilt. Ohne Übergabedatum bleibt die AfA 0. Inventar ist nicht enthalten; Monatswerte ergeben centgenau die Jahres-AfA.',
   'Kreditplanwerte einschließlich Sondertilgungen sind separat ausgewiesen und nicht in Steuer- oder Zahlungssummen enthalten.',
   'Vereinfachte Auswertung, keine Steuerberatung. Abziehbarkeit und AfA (insbesondere Inventar, Eigennutzung und Kaufnebenkosten) fachlich prüfen lassen.',
   'Mieteinnahmen und Reinigungspauschalen getrennt buchen. Alte Airbnb-/Booking.com-/Direktbuchungsbeträge bleiben unaufgeteilt. Buchungsimporte erzeugen keine Zahlung; Provisionen und Bruttoerlöse zusätzlich korrekt buchen, Nettoauszahlungen nicht doppelt zählen.',
@@ -202,9 +202,9 @@ export function taxReportSheets(data: TaxData): WorkbookSheet[] {
       ]),
     ] },
     { name: 'Objektdaten', rows: [
-      ['Ferienwohnung', 'Adresse', 'Kaufdatum', 'Kaufpreis (EUR)', 'Gebäudewert (EUR)', 'Inventar (EUR)', 'Wohnfläche (m²)', 'Gebäudeanteil (%)', 'Grundanteil (%)', 'AfA-Satz (%)', 'Beschreibung'],
+      ['Ferienwohnung', 'Adresse', 'Kaufdatum', 'Übergabedatum (AfA-Beginn)', 'Kaufpreis (EUR)', 'Gebäudewert (EUR)', 'Inventar (EUR)', 'Wohnfläche (m²)', 'Gebäudeanteil (%)', 'Grundanteil (%)', 'AfA-Satz (%)', 'Beschreibung'],
       ...data.properties.map((property) => [
-        property.name, property.address ?? '', property.purchase_date ?? '', property.purchase_price ?? 0,
+        property.name, property.address ?? '', property.purchase_date ?? '', property.afa_start_date ?? '', property.purchase_price ?? 0,
         property.building_price ?? 0, property.inventory_price ?? 0, property.living_area ?? '',
         property.building_share ?? 0, property.land_share ?? 0, property.depreciation_rate ?? 0, property.description ?? '',
       ]),
@@ -267,7 +267,7 @@ export function taxReportCsv(data: TaxData): string {
   }
   for (const property of data.properties) {
     for (const [label, value, unit] of [
-      ['Adresse', property.address ?? '', ''], ['Kaufdatum', property.purchase_date ?? '', ''],
+      ['Adresse', property.address ?? '', ''], ['Kaufdatum', property.purchase_date ?? '', ''], ['Übergabedatum (AfA-Beginn)', property.afa_start_date ?? '', ''],
       ['Kaufpreis', property.purchase_price ?? 0, 'EUR'], ['Gebäudewert', property.building_price ?? 0, 'EUR'],
       ['Inventar', property.inventory_price ?? 0, 'EUR'], ['Wohnfläche', property.living_area ?? '', 'm²'],
       ['Gebäudeanteil', property.building_share ?? 0, '%'], ['Grundanteil', property.land_share ?? 0, '%'],

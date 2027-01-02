@@ -20,6 +20,7 @@ export interface Property {
   purchase_price: string;
   building_price: string | null;
   purchase_date: string | null;
+  afa_start_date: string | null;
   living_area: string | null;
   inventory_price: string;
   building_share: string;
