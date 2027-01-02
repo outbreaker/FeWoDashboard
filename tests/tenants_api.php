@@ -37,7 +37,8 @@ try {
         $upgrade->exec((string)file_get_contents($migration));
     }
     $after = $upgrade->query('SELECT * FROM properties ORDER BY id')->fetchAll();
-    foreach ($after as &$property) unset($property['tenant_id'], $property['building_price']);
+    $equal('Upgrade leaves the AfA start date unset for legacy properties', array_column($after, 'afa_start_date'), [null, null, null]);
+    foreach ($after as &$property) unset($property['tenant_id'], $property['building_price'], $property['afa_start_date']);
     unset($property);
     $equal('Populated upgrade preserves every property field', $after, $before);
     $equal('Migration derives legacy building values from percentages', array_map('floatval', $upgrade->query('SELECT building_price FROM properties ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), [9876.54, 61234.57, 33.6]);

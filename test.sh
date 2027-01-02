@@ -204,11 +204,11 @@ if [[ "$reset_status" != 422 ]]; then
   exit 1
 fi
 
-post_json /api/properties '{"name":"AfA-Testobjekt","address":"Teststraße 1","purchase_price":250000,"purchase_date":"2025-01-15","living_area":75,"inventory_price":12000,"building_share":75,"land_share":25,"depreciation_rate":2.5}' >"$temp_dir/new-property.json"
+post_json /api/properties '{"name":"AfA-Testobjekt","address":"Teststraße 1","purchase_price":250000,"purchase_date":"2025-01-15","afa_start_date":"2025-01-15","living_area":75,"inventory_price":12000,"building_share":75,"land_share":25,"depreciation_rate":2.5}' >"$temp_dir/new-property.json"
 afa_property_id="$(container_php '$data=json_decode(stream_get_contents(STDIN), true); echo $data["id"] ?? "";' <"$temp_dir/new-property.json")"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/properties" >"$temp_dir/properties-with-afa.json"
-container_php '$data=json_decode(stream_get_contents(STDIN), true); foreach ($data["properties"] ?? [] as $property) if ($property["name"] === "AfA-Testobjekt") { if ((float)$property["inventory_price"] != 12000 || (float)$property["building_share"] != 75 || (float)$property["depreciation_rate"] != 2.5) exit(1); exit(0); } exit(1);' <"$temp_dir/properties-with-afa.json"
-post_json /api/properties '{"name":"AfA-Abschluss","purchase_price":1000,"purchase_date":"2020-01-01","building_share":100,"land_share":0,"depreciation_rate":100}' >"$temp_dir/afa-exhausted-property.json"
+container_php '$data=json_decode(stream_get_contents(STDIN), true); foreach ($data["properties"] ?? [] as $property) if ($property["name"] === "AfA-Testobjekt") { if ((float)$property["inventory_price"] != 12000 || (float)$property["building_share"] != 75 || (float)$property["depreciation_rate"] != 2.5 || ($property["afa_start_date"] ?? "") !== "2025-01-15") exit(1); exit(0); } exit(1);' <"$temp_dir/properties-with-afa.json"
+post_json /api/properties '{"name":"AfA-Abschluss","purchase_price":1000,"purchase_date":"2020-01-01","afa_start_date":"2020-01-01","building_share":100,"land_share":0,"depreciation_rate":100}' >"$temp_dir/afa-exhausted-property.json"
 exhausted_property_id="$(container_php '$data=json_decode(stream_get_contents(STDIN), true); echo $data["id"] ?? "";' <"$temp_dir/afa-exhausted-property.json")"
 curl --fail --silent --cookie "$temp_dir/cookies" "$base_url/api/tax/euer?year=2026&property_id=$exhausted_property_id" >"$temp_dir/afa-exhausted.json"
 container_php '$data=json_decode(stream_get_contents(STDIN), true); if (($data["afa_total"] ?? -1) != 0 || ($data["afa"][0]["remaining_depreciable"] ?? -1) != 0) exit(1);' <"$temp_dir/afa-exhausted.json"

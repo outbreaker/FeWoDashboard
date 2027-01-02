@@ -558,7 +558,21 @@ try {
     foreach (['day', 'week', 'month', 'quarter', 'year'] as $group) {
         $chart = $request("/analytics?property_id=1&from=$date&to=" . date('Y-m-d') . "&group=$group");
         $equal("$group chart income", array_sum(array_column($chart['points'], 'income')), 1300);
-        $equal("$group chart expenses", array_sum(array_column($chart['points'], 'expense')), 1500);
+        // The current quarter/year includes the complete planned fixed costs
+        // until the period end: 50 recurring per remaining month, the loan
+        // rate for its three schedule months (start month until closure two
+        // months later) and the 1000 closure payment when it falls inside
+        // the period, plus the booked 50 expense. Only in December does
+        // every grouping therefore total 1500.
+        $currentMonth = (int)date('n');
+        $periodEndMonth = match ($group) {
+            'quarter' => (int)ceil($currentMonth / 3) * 3,
+            'year' => 12,
+            default => $currentMonth,
+        };
+        $fixedMonths = $periodEndMonth - $currentMonth + 1;
+        $expectedExpenses = 50 + 50 * $fixedMonths + 1400 * min($fixedMonths, 3) + ($fixedMonths >= 3 ? 1000 : 0);
+        $equal("$group chart expenses", array_sum(array_column($chart['points'], 'expense')), $expectedExpenses);
     }
     $allChart = $request("/analytics?from=$date&to=" . date('Y-m-d'));
     $equal('Chart respects access and all properties', array_sum(array_column($allChart['points'], 'expense')), 1600);
@@ -611,7 +625,7 @@ try {
     $equal('Special payment uses its own date', array_sum(array_column(fixed_expense_rows($db, '1', "$month-15", "$month-15"), 'total')), 500);
     $equal('Month includes special payment once', fixed_costs_by_month($db, '1', $month, $month)[$month]['loans'], 1900);
 
-    $db->exec("INSERT INTO properties (id, user_id, tenant_id, name, purchase_price, building_price, inventory_price, building_share, depreciation_rate, purchase_date) VALUES (4, 1, 1, 'Tax cottage', 100000.63, 79000.01, 12500, 80, 2.3, '2026-04-15'), (5, 1, 1, 'Fully depreciated', 100, NULL, 0, 100, 100, '2000-01-01')");
+    $db->exec("INSERT INTO properties (id, user_id, tenant_id, name, purchase_price, building_price, inventory_price, building_share, depreciation_rate, purchase_date, afa_start_date) VALUES (4, 1, 1, 'Tax cottage', 100000.63, 79000.01, 12500, 80, 2.3, '2025-01-15', '2026-04-15'), (5, 1, 1, 'Fully depreciated', 100, NULL, 0, 100, 100, '2000-01-01', '2000-01-01')");
     $db->exec("INSERT INTO bookings (user_id, property_id, booking_number, platform, arrival, departure, amount, fees, payout) VALUES
         (1, 4, 'TAX-BOOK', 'Airbnb', '2026-01-30', '2026-02-02', 400, 40, 360),
         (1, 4, 'CROSS-YEAR', 'Direkt', '2025-12-30', '2026-01-02', 200, 0, 200)");
@@ -644,10 +658,10 @@ try {
     $equal('Tax report includes all paid items', count($report['entries']), 8);
     $equal('Tax report contains December 31 item', $report['entries'][7]['description'], 'Last annual item');
     $equal('Tax categories combine both tax sources', array_values(array_filter($report['categories'], static fn(array $row): bool => $row['category'] === 'Grundsteuer'))[0]['total'], 100.12);
-    $equal('AfA starts in purchase month', array_slice($report['afa'][0]['months'], 0, 3), [0, 0, 0]);
+    $equal('AfA starts in handover month', array_slice($report['afa'][0]['months'], 0, 3), [0, 0, 0]);
     $equal('AfA uses the exact building value', $report['afa'][0]['annual_afa'], 1817.0);
     $equal('AfA excludes inventory value', $report['afa'][0]['annual_afa'], round(79000.01 * 2.3 / 100, 2));
-    $equal('AfA purchase year is prorated', $report['afa_total'], 1362.75);
+    $equal('AfA handover year is prorated', $report['afa_total'], 1362.75);
     $equal('AfA monthly allocation reconciles to cents', round(array_sum($report['afa'][0]['months']), 2), $report['afa_total']);
     $equal('January expense total', $report['monthly'][0]['expenses'], 640.15);
     $equal('February contains paid tax only', $report['monthly'][1]['expenses'], 60.07);
@@ -661,7 +675,32 @@ try {
         $equal('Category monthly amounts equal annual amount', round(array_sum($category['months']), 2), $category['total']);
     }
     $equal('Tax result deducts AfA once', $report['taxable_result_after_afa'], -552.70);
-    $equal('Before purchase no AfA', $request('/tax/euer?property_id=4&year=2025')['afa_total'], 0);
+    $equal('Before handover no AfA', $request('/tax/euer?property_id=4&year=2025')['afa_total'], 0);
+    $equal('AfA row exposes handover date', $report['afa'][0]['afa_start_date'], '2026-04-15');
+    $equal('Tax properties expose handover date', $report['properties'][0]['afa_start_date'], '2026-04-15');
+    $db->exec('UPDATE properties SET afa_start_date = NULL WHERE id = 4');
+    $withoutHandover = $request('/tax/euer?property_id=4&year=2026');
+    $equal('Without handover date AfA stays zero', $withoutHandover['afa_total'], 0);
+    $equal('Without handover date AfA row shows zero and full remainder', [$withoutHandover['afa'][0]['year_afa'], $withoutHandover['afa'][0]['cumulative_afa'], $withoutHandover['afa'][0]['remaining_depreciable'], $withoutHandover['afa'][0]['afa_start_date']], [0.0, 0.0, 79000.01, null]);
+    $equal('Without handover date monthly AfA stays zero', array_sum(array_column($withoutHandover['monthly'], 'afa')), 0);
+    $db->exec("UPDATE properties SET afa_start_date = '2026-10-01' WHERE id = 4");
+    $lateHandover = $request('/tax/euer?property_id=4&year=2026');
+    $equal('AfA counts only from handover month', $lateHandover['afa_total'], 454.25);
+    $equal('AfA months before handover stay zero', array_slice($lateHandover['afa'][0]['months'], 0, 9), array_fill(0, 9, 0.0));
+    $db->exec("UPDATE properties SET afa_start_date = '2026-13-01' WHERE id = 4");
+    $invalidHandover = $request('/tax/euer?property_id=4&year=2026');
+    $equal('Invalid handover date keeps AfA at zero', $invalidHandover['afa_total'], 0);
+    $equal('Invalid handover date is normalized to null in AfA row', $invalidHandover['afa'][0]['afa_start_date'], null);
+    $equal('Invalid handover date is normalized to null in tax properties', $invalidHandover['properties'][0]['afa_start_date'], null);
+    $propertyPayload = ['name' => 'Tax cottage', 'address' => '', 'purchase_price' => 100000.63, 'building_price' => 79000.01, 'inventory_price' => 12500, 'building_share' => 80, 'depreciation_rate' => 2.3, 'purchase_date' => '2025-01-15'];
+    $equal('Property update rejects invalid handover date', isset($request('/properties/4', 422, 'PUT', [...$propertyPayload, 'afa_start_date' => '2026-13-01'])['error']), true);
+    $equal('Rejected handover date is not persisted', $db->query('SELECT afa_start_date FROM properties WHERE id = 4')->fetchColumn(), '2026-13-01');
+    $equal('Property create rejects invalid handover date', isset($request('/properties?tenant_id=1', 422, 'POST', [...$propertyPayload, 'name' => 'Invalid handover', 'afa_start_date' => '2026-02-30'])['error']), true);
+    $request('/properties/4', 200, 'PUT', [...$propertyPayload, 'afa_start_date' => '2026-04-15']);
+    $equal('Property update accepts valid handover date', $db->query('SELECT afa_start_date FROM properties WHERE id = 4')->fetchColumn(), '2026-04-15');
+    $request('/properties/4', 200, 'PUT', [...$propertyPayload, 'afa_start_date' => null]);
+    $equal('Property update accepts null handover date', $db->query('SELECT afa_start_date FROM properties WHERE id = 4')->fetchColumn(), null);
+    $db->exec("UPDATE properties SET afa_start_date = '2026-04-15' WHERE id = 4");
     $fullyDepreciated = $request('/tax/euer?property_id=5&year=2026');
     $equal('Fully depreciated property has zero current AfA', $fullyDepreciated['afa_total'], 0);
     $equal('Tax export derives missing building value from building share', $fullyDepreciated['properties'][0]['building_price'], 100.0);

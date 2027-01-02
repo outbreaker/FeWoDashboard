@@ -138,7 +138,7 @@ try {
     year: 2026, properties: [{
       id: 4, name: 'Dünenblick & Meer', address: 'Deichstraße 1, 12345 Küstenort',
       description: 'Ferienwohnung', purchase_price: 150000, building_price: 110000, inventory_price: 12000,
-      purchase_date: '2021-06-15', living_area: 65, building_share: 73.33, land_share: 26.67, depreciation_rate: 2,
+      purchase_date: '2021-06-15', afa_start_date: '2021-07-01', living_area: 65, building_share: 73.33, land_share: 26.67, depreciation_rate: 2,
     }],
     tax_profile: {
       client_name: 'Erika Muster', client_address: 'Musterstraße 1, 12345 Musterstadt',
@@ -206,7 +206,8 @@ try {
   assert.equal(sheets[11].rows[1][1], 'BOOK-123');
   assert.equal(sheets[11].rows[1][7], 270);
   assert.equal(sheets[12].rows[1][0], 'Dünenblick & Meer');
-  assert.equal(sheets[12].rows[1][4], 110000);
+  assert.equal(sheets[12].rows[1][3], '2021-07-01');
+  assert.equal(sheets[12].rows[1][5], 110000);
   assert.equal(sheets[13].rows[1][1], 'Erika Muster');
   assert.equal(sheets[5].rows[1][13], 1000.11);
   assert.equal(sheets[6].rows[2][13], 235.75);
@@ -238,6 +239,7 @@ try {
   assert.ok(csv.includes('OpenRouteService'));
   assert.ok(csv.includes('"2026";"Vermietungen (keine Zahlungen)";"Dünenblick & Meer";"2026-02-01 – 2026-02-04";"Buchungsnummer";"BOOK-123"'));
   assert.ok(csv.includes('"2026";"Objektdaten";"Dünenblick & Meer";"2026";"Gebäudewert";"110000";"EUR"'));
+  assert.ok(csv.includes('"2026";"Objektdaten";"Dünenblick & Meer";"2026";"Übergabedatum (AfA-Beginn)";"2021-07-01";""'));
   assert.ok(csv.includes('"2026";"Mandant & Steuerberater";"Erika Muster";"2026";"tax_id";"12345678901"'));
   assert.ok(csv.includes('"2026";"Fahrtbelege";"Dünenblick & Meer";"2026-01-31";"Rechnung: Trip purchase";"12,34";"EUR"'));
   for (const expected of ['TRIP-PURPOSE', 'Belegung', 'Mieteinnahmen', 'Reinigungspauschalen', '235,75', 'LAST-ANNUAL-ITEM', 'receipt.pdf']) assert.ok(csv.includes(expected));

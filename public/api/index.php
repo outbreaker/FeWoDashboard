@@ -66,10 +66,20 @@ function calculate_afa(array $property, int $year): array
         : (float)$property['purchase_price'] * (float)$property['building_share'] / 100;
     $base = $buildingPrice;
     $annual = $base * (float)$property['depreciation_rate'] / 100;
-    $purchaseYear = (int)substr((string)$property['purchase_date'], 0, 4);
-    $purchaseMonth = (int)substr((string)$property['purchase_date'], 5, 2);
-    $firstYear = $annual * (13 - $purchaseMonth) / 12;
-    $elapsedYears = $year - $purchaseYear;
+    $afaStartDate = $property['afa_start_date'] ?? null;
+    if (!is_string($afaStartDate) || !valid_date($afaStartDate) || $year < (int)substr($afaStartDate, 0, 4)) {
+        // Without a handover date (AfA start) no depreciation is calculated yet.
+        return [
+            'annual_afa' => round($annual, 2),
+            'year_afa' => 0.0,
+            'cumulative_afa' => 0.0,
+            'remaining_depreciable' => round(max(0, $base), 2),
+        ];
+    }
+    $startYear = (int)substr($afaStartDate, 0, 4);
+    $startMonth = (int)substr($afaStartDate, 5, 2);
+    $firstYear = $annual * (13 - $startMonth) / 12;
+    $elapsedYears = $year - $startYear;
     $previous = $elapsedYears > 0 ? $firstYear + max(0, $elapsedYears - 1) * $annual : 0;
     $yearAfa = $elapsedYears === 0 ? $firstYear : $annual;
     $yearAfa = min($yearAfa, max(0, $base - $previous));
@@ -1151,7 +1161,7 @@ try {
     require __DIR__ . '/travel_routes.php';
 
     if ($path === '/properties' && $method === 'GET') {
-        $statement = $db->query("SELECT p.id, p.tenant_id, p.name, p.address, p.purchase_price, p.building_price, p.purchase_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN m.role IN ('owner', 'user') THEN 1 ELSE 0 END AS can_edit FROM properties p JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = {$userId} WHERE p.id IN ({$visiblePropertySql}) ORDER BY p.created_at");
+        $statement = $db->query("SELECT p.id, p.tenant_id, p.name, p.address, p.purchase_price, p.building_price, p.purchase_date, p.afa_start_date, p.living_area, p.description, p.active, p.inventory_price, p.building_share, p.land_share, p.depreciation_rate, CASE WHEN m.role IN ('owner', 'user') THEN 1 ELSE 0 END AS can_edit FROM properties p JOIN tenant_memberships m ON m.tenant_id = p.tenant_id AND m.user_id = {$userId} WHERE p.id IN ({$visiblePropertySql}) ORDER BY p.created_at");
         $properties = $statement->fetchAll();
         foreach ($properties as &$property) {
             $property['can_edit'] = (bool)$property['can_edit'];
@@ -1175,6 +1185,7 @@ try {
         $address = trim((string)($input['address'] ?? ''));
         $price = filter_var($input['purchase_price'] ?? 0, FILTER_VALIDATE_FLOAT);
         $purchaseDate = $input['purchase_date'] ?? null;
+        $afaStartDate = $input['afa_start_date'] ?? null;
         $inventoryPrice = filter_var($input['inventory_price'] ?? 0, FILTER_VALIDATE_FLOAT);
         $area = ($input['living_area'] ?? '') === '' ? null : filter_var($input['living_area'], FILTER_VALIDATE_FLOAT);
         $buildingShare = filter_var($input['building_share'] ?? 80, FILTER_VALIDATE_FLOAT);
@@ -1188,20 +1199,21 @@ try {
             || $buildingShare === false || $buildingShare < 0 || $buildingShare > 100
             || $buildingPrice === false || $buildingPrice < 0 || ($price !== false && $buildingPrice > $price)
             || $depreciationRate === false || $depreciationRate <= 0 || $depreciationRate > 100
-            || ($purchaseDate !== null && $purchaseDate !== '' && !valid_date($purchaseDate))) {
-            respond(['error' => 'Bitte prüfen Sie Name, Adresse, Kaufpreis und Kaufdatum.'], 422);
+            || ($purchaseDate !== null && $purchaseDate !== '' && !valid_date($purchaseDate))
+            || ($afaStartDate !== null && $afaStartDate !== '' && !valid_date($afaStartDate))) {
+            respond(['error' => 'Bitte prüfen Sie Name, Adresse, Kaufpreis, Kaufdatum und Übergabedatum (AfA-Beginn).'], 422);
         }
         if (isset($input['building_price']) && $price > 0) {
             $buildingShare = round($buildingPrice / $price * 100, 2);
             $landShare = round(100 - $buildingShare, 2);
         }
         if ($updating) {
-            $statement = $db->prepare('UPDATE properties SET name = ?, address = ?, purchase_price = ?, building_price = ?, purchase_date = ?, living_area = ?, inventory_price = ?, building_share = ?, land_share = ?, depreciation_rate = ? WHERE id = ?');
-            $statement->execute([$name, $address, $price, $buildingPrice, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate, $propertyId]);
+            $statement = $db->prepare('UPDATE properties SET name = ?, address = ?, purchase_price = ?, building_price = ?, purchase_date = ?, afa_start_date = ?, living_area = ?, inventory_price = ?, building_share = ?, land_share = ?, depreciation_rate = ? WHERE id = ?');
+            $statement->execute([$name, $address, $price, $buildingPrice, $purchaseDate ?: null, $afaStartDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate, $propertyId]);
             respond(['id' => $propertyId]);
         }
-        $statement = $db->prepare('INSERT INTO properties (user_id, tenant_id, name, address, purchase_price, building_price, purchase_date, living_area, inventory_price, building_share, land_share, depreciation_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $statement->execute([$userId, $selectedTenantId, $name, $address, $price, $buildingPrice, $purchaseDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate]);
+        $statement = $db->prepare('INSERT INTO properties (user_id, tenant_id, name, address, purchase_price, building_price, purchase_date, afa_start_date, living_area, inventory_price, building_share, land_share, depreciation_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $statement->execute([$userId, $selectedTenantId, $name, $address, $price, $buildingPrice, $purchaseDate ?: null, $afaStartDate ?: null, $area, $inventoryPrice, $buildingShare, $landShare, $depreciationRate]);
         respond(['id' => (int)$db->lastInsertId()], 201);
     }
 

@@ -136,6 +136,8 @@ try {
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/034_push_notification_queue.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/035_push_notification_deliveries.sql'));
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/041_notification_preferences.sql'));
+    $apply((string)file_get_contents(__DIR__ . '/../database/migrations/042_property_afa_start_date.sql'));
+    $equal('MySQL properties schema stores AfA start date', (int)$db->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'properties' AND column_name = 'afa_start_date'")->fetchColumn(), 1);
     $db->exec("INSERT INTO tenant_tax_profiles (tenant_id, client_name) VALUES (1, 'Tax profile fixture')");
     $equal('Tenant tax profile is stored per tenant', $db->query('SELECT client_name FROM tenant_tax_profiles WHERE tenant_id = 1')->fetchColumn(), 'Tax profile fixture');
     $db->exec("INSERT INTO tax_export_history (tenant_id, created_by, export_format, tax_year, property_id, property_name) VALUES (1, 1, 'pdf', 2026, 1, 'First')");
@@ -151,7 +153,8 @@ try {
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/013_trip_evidence.sql'));
     $equal('Trip migration retry preserves edited return date', $db->query("SELECT return_date FROM property_trip_returns WHERE trip_id = $tripId")->fetchColumn(), '2026-02-01');
     $propertiesAfter = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
-    foreach ($propertiesAfter as &$property) unset($property['tenant_id']);
+    $equal('MySQL upgrade leaves the AfA start date unset for legacy properties', array_column($propertiesAfter, 'afa_start_date'), [null, null, null]);
+    foreach ($propertiesAfter as &$property) unset($property['tenant_id'], $property['afa_start_date']);
     unset($property);
     $equal('Tenant upgrade preserves complete MySQL property rows', $propertiesAfter, $propertiesBefore);
     $equal('Tenant upgrade groups properties by legacy owner', array_map('intval', $db->query('SELECT tenant_id FROM properties ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), [1, 1, 2]);
