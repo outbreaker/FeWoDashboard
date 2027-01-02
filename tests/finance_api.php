@@ -558,7 +558,21 @@ try {
     foreach (['day', 'week', 'month', 'quarter', 'year'] as $group) {
         $chart = $request("/analytics?property_id=1&from=$date&to=" . date('Y-m-d') . "&group=$group");
         $equal("$group chart income", array_sum(array_column($chart['points'], 'income')), 1300);
-        $equal("$group chart expenses", array_sum(array_column($chart['points'], 'expense')), 1500);
+        // The current quarter/year includes the complete planned fixed costs
+        // until the period end: 50 recurring per remaining month, the loan
+        // rate for its three schedule months (start month until closure two
+        // months later) and the 1000 closure payment when it falls inside
+        // the period, plus the booked 50 expense. Only in December does
+        // every grouping therefore total 1500.
+        $currentMonth = (int)date('n');
+        $periodEndMonth = match ($group) {
+            'quarter' => (int)ceil($currentMonth / 3) * 3,
+            'year' => 12,
+            default => $currentMonth,
+        };
+        $fixedMonths = $periodEndMonth - $currentMonth + 1;
+        $expectedExpenses = 50 + 50 * $fixedMonths + 1400 * min($fixedMonths, 3) + ($fixedMonths >= 3 ? 1000 : 0);
+        $equal("$group chart expenses", array_sum(array_column($chart['points'], 'expense')), $expectedExpenses);
     }
     $allChart = $request("/analytics?from=$date&to=" . date('Y-m-d'));
     $equal('Chart respects access and all properties', array_sum(array_column($allChart['points'], 'expense')), 1600);
