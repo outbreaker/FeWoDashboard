@@ -153,7 +153,8 @@ try {
     $apply((string)file_get_contents(__DIR__ . '/../database/migrations/013_trip_evidence.sql'));
     $equal('Trip migration retry preserves edited return date', $db->query("SELECT return_date FROM property_trip_returns WHERE trip_id = $tripId")->fetchColumn(), '2026-02-01');
     $propertiesAfter = $db->query('SELECT * FROM properties ORDER BY id')->fetchAll();
-    foreach ($propertiesAfter as &$property) unset($property['tenant_id']);
+    $equal('MySQL upgrade leaves the AfA start date unset for legacy properties', array_column($propertiesAfter, 'afa_start_date'), [null, null, null]);
+    foreach ($propertiesAfter as &$property) unset($property['tenant_id'], $property['afa_start_date']);
     unset($property);
     $equal('Tenant upgrade preserves complete MySQL property rows', $propertiesAfter, $propertiesBefore);
     $equal('Tenant upgrade groups properties by legacy owner', array_map('intval', $db->query('SELECT tenant_id FROM properties ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)), [1, 1, 2]);
