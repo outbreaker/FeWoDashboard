@@ -133,7 +133,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
             $groups[] = ['kind' => $kind, 'group' => $name, 'months' => array_map(static fn(int $v): float => $v / 100, $values), 'total' => array_sum($values) / 100];
         }
     }
-    $properties = $db->query("SELECT id, name, address, description, purchase_price, building_price, inventory_price, purchase_date, afa_start_date, living_area, building_share, land_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
+    $properties = $db->query("SELECT id, name, address, description, purchase_price, building_price, inventory_price, purchase_date, living_area, building_share, land_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter}) ORDER BY name")->fetchAll();
     $bookingsQuery = $db->prepare("SELECT b.property_id, p.name AS property_name, b.booking_number, b.platform, b.arrival, b.departure, b.amount, b.fees, b.payout
         FROM bookings b JOIN properties p ON p.id = b.property_id
         WHERE b.property_id IN ({$propertyFilter}) AND b.status = 'active' AND b.arrival < ? AND b.departure > ?
@@ -145,9 +145,11 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     ], $bookingsQuery->fetchAll());
     $afa = [];
     foreach ($properties as $property) {
+        if (!$property['purchase_date'] || substr($property['purchase_date'], 0, 4) > (string)$year) {
+            continue;
+        }
         $depreciation = calculate_afa($property, $year);
-        $afaStartDate = $property['afa_start_date'] ?? null;
-        $firstMonth = is_string($afaStartDate) && valid_date($afaStartDate) && substr($afaStartDate, 0, 4) === (string)$year ? (int)substr($afaStartDate, 5, 2) : 1;
+        $firstMonth = substr($property['purchase_date'], 0, 4) === (string)$year ? (int)substr($property['purchase_date'], 5, 2) : 1;
         $count = 13 - $firstMonth;
         $cents = (int)round($depreciation['year_afa'] * 100);
         $monthly = array_fill(0, 12, 0.0);
@@ -157,7 +159,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
             $months[$month]['afa'] += $value;
             $monthly[$month] = $value / 100;
         }
-        $afa[] = ['property_id' => (int)$property['id'], 'property_name' => $property['name'], 'afa_start_date' => $afaStartDate, ...$depreciation, 'months' => $monthly];
+        $afa[] = ['property_id' => (int)$property['id'], 'property_name' => $property['name'], ...$depreciation, 'months' => $monthly];
     }
     $monthly = [];
     foreach ($months as $index => $values) {
@@ -256,7 +258,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
             'id' => (int)$p['id'], 'name' => $p['name'], 'address' => $p['address'], 'description' => $p['description'],
             'purchase_price' => (float)$p['purchase_price'], 'building_price' => $p['building_price'] === null
                 ? (float)$p['purchase_price'] * (float)$p['building_share'] / 100 : (float)$p['building_price'],
-            'inventory_price' => (float)$p['inventory_price'], 'purchase_date' => $p['purchase_date'], 'afa_start_date' => $p['afa_start_date'] ?? null,
+            'inventory_price' => (float)$p['inventory_price'], 'purchase_date' => $p['purchase_date'],
             'living_area' => $p['living_area'] === null ? null : (float)$p['living_area'],
             'building_share' => (float)$p['building_share'], 'land_share' => (float)$p['land_share'],
             'depreciation_rate' => (float)$p['depreciation_rate'],

@@ -226,9 +226,9 @@ function handle_tax_csv_route(string $path, string $method, PDO $db, array $user
                 $writeRow([$payment['payment_date'], $payment['name'], 'Ausgabe', 'Grundsteuer', $payment['amount'], $payment['description']]);
             }
         }
-        $properties = $db->query("SELECT name, purchase_price, building_price, inventory_price, purchase_date, afa_start_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
+        $properties = $db->query("SELECT name, purchase_price, building_price, inventory_price, purchase_date, building_share, depreciation_rate FROM properties WHERE id IN ({$propertyFilter})");
         foreach ($properties->fetchAll() as $property) {
-            if (empty($property['afa_start_date']) || substr((string)$property['afa_start_date'], 0, 4) > (string)$year) {
+            if (!$property['purchase_date'] || substr((string)$property['purchase_date'], 0, 4) > (string)$year) {
                 continue;
             }
             $depreciation = calculate_afa($property, $year);
