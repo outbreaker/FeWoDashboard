@@ -206,7 +206,8 @@ try {
   assert.equal(sheets[11].rows[1][1], 'BOOK-123');
   assert.equal(sheets[11].rows[1][7], 270);
   assert.equal(sheets[12].rows[1][0], 'Dünenblick & Meer');
-  assert.equal(sheets[12].rows[1][4], 110000);
+  assert.equal(sheets[12].rows[1][3], '2021-07-01');
+  assert.equal(sheets[12].rows[1][5], 110000);
   assert.equal(sheets[13].rows[1][1], 'Erika Muster');
   assert.equal(sheets[5].rows[1][13], 1000.11);
   assert.equal(sheets[6].rows[2][13], 235.75);
