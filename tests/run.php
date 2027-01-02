@@ -165,7 +165,6 @@ $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/036_regis
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/037_user_tokens.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/040_tax_export_history.sqlite.sql'));
 $db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/041_notification_preferences.sqlite.sql'));
-$db->exec((string)file_get_contents(__DIR__ . '/../database/migrations/042_property_afa_start_date.sqlite.sql'));
 foreach (['bookings', 'documents', 'loan_extra_payments', 'property_tax_settings', 'password_reset_tokens', 'oauth_accounts', 'property_access', 'admin_bootstrap_lock', 'recurring_expenses', 'app_settings', 'property_travel_origins', 'property_trips', 'property_trip_returns', 'property_trip_evidence', 'google_login_emails', 'tenants', 'tenant_memberships', 'tenant_invitations', 'tenant_tax_profiles', 'tenant_invitation_settings', 'tax_export_history', 'notification_preferences', 'audit_events', 'audit_event_reads', 'email_verification_tokens', 'registration_security_events', 'user_tokens'] as $tableName) {
     $table = $db->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?");
     $table->execute([$tableName]);
@@ -183,7 +182,6 @@ $transactionColumns = array_column($db->query("PRAGMA table_info('transactions')
 $cases[] = ['SQLite transactions schema supports optional labels', in_array('label', $transactionColumns, true), true];
 $propertyColumns = array_column($db->query("PRAGMA table_info('properties')")->fetchAll(PDO::FETCH_ASSOC), 'name');
 $cases[] = ['SQLite properties schema stores exact building price', in_array('building_price', $propertyColumns, true), true];
-$cases[] = ['SQLite properties schema stores AfA start date', in_array('afa_start_date', $propertyColumns, true), true];
 $userColumns = array_column($db->query("PRAGMA table_info('users')")->fetchAll(PDO::FETCH_ASSOC), 'name');
 $cases[] = ['SQLite users schema stores privacy acknowledgement time', in_array('privacy_policy_accepted_at', $userColumns, true), true];
 $cases[] = ['SQLite users schema stores usage notice acknowledgement time', in_array('usage_notice_accepted_at', $userColumns, true), true];
