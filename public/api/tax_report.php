@@ -147,7 +147,7 @@ function build_tax_report(PDO $db, string $propertyFilter, int $year): array
     foreach ($properties as $property) {
         $depreciation = calculate_afa($property, $year);
         $afaStartDate = $property['afa_start_date'] ?? null;
-        $firstMonth = is_string($afaStartDate) && substr($afaStartDate, 0, 4) === (string)$year ? (int)substr($afaStartDate, 5, 2) : 1;
+        $firstMonth = is_string($afaStartDate) && valid_date($afaStartDate) && substr($afaStartDate, 0, 4) === (string)$year ? (int)substr($afaStartDate, 5, 2) : 1;
         $count = 13 - $firstMonth;
         $cents = (int)round($depreciation['year_afa'] * 100);
         $monthly = array_fill(0, 12, 0.0);
